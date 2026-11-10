@@ -142,6 +142,14 @@ func TestConvertToolToGoogle_FromToolDefinition_GetLogs(t *testing.T) {
 				Type:        genai.TypeBoolean,
 				Description: "Return previous terminated container logs (Optional)",
 			},
+			"since": {
+				Type:        genai.TypeString,
+				Description: "Only return logs from this time on: an RFC3339 timestamp (e.g., '2026-01-02T15:04:05Z') or a duration before 'to' or now (e.g., '30m', '2h', '1d'). Optional",
+			},
+			"to": {
+				Type:        genai.TypeString,
+				Description: "Only return logs up to this RFC3339 timestamp (e.g., '2026-01-02T16:04:05Z'). Optional. Without 'since', the range starts 30 minutes earlier. The last 'tail' lines of the range are returned.",
+			},
 			"clusterName": {
 				Type:        genai.TypeString,
 				Description: "Optional cluster name. Defaults to the cluster name in the Kiali configuration.",
