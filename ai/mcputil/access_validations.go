@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/prometheus/common/model"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/kiali/kiali/business"
@@ -64,17 +63,12 @@ func ValidateNamespaceAccess(ctx context.Context, businessLayer *business.Layer,
 // maxPointsPerSeries is kept below the 11,000 points Prometheus allows per series in a range query.
 const maxPointsPerSeries = 10000
 
-// metricsTimeWindow returns the start and end of the metrics query. `to` is an RFC3339 timestamp
-// and defaults to now. `since` is either an RFC3339 timestamp or a duration before `to`, such as
-// "2h" or "1d". Without them, the older `queryTime` (Unix seconds) and `duration` arguments apply.
+// metricsTimeWindow returns the start and end of the metrics query from the `since` and `to`
+// arguments (see ParseSinceTo). Without them, the older `queryTime` (Unix seconds) and
+// `duration` arguments apply.
 func metricsTimeWindow(args map[string]interface{}, now time.Time) (time.Time, time.Time, error) {
 	end := now
-	if GetStringArg(args, "to") != "" {
-		end = GetTimeArg(args, "to")
-		if end.IsZero() {
-			return time.Time{}, time.Time{}, errors.New("bad request, query parameter 'to' must be an RFC3339 timestamp such as '2026-01-02T15:04:05Z'")
-		}
-	} else if queryTime := GetStringArg(args, "queryTime"); queryTime != "" {
+	if queryTime := GetStringArg(args, "queryTime"); queryTime != "" && GetStringArg(args, "to") == "" {
 		num, err := strconv.ParseInt(queryTime, 10, 64)
 		if err != nil {
 			return time.Time{}, time.Time{}, errors.New("bad request, cannot parse query parameter 'queryTime'")
@@ -82,15 +76,17 @@ func metricsTimeWindow(args map[string]interface{}, now time.Time) (time.Time, t
 		end = time.Unix(num, 0)
 	}
 
+	since, to, err := ParseSinceTo(args, end)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if to != nil {
+		end = *to
+	}
+
 	var start time.Time
-	if since := GetStringArg(args, "since"); since != "" {
-		if parsed := GetTimeArg(args, "since"); !parsed.IsZero() {
-			start = parsed
-		} else if d, err := model.ParseDuration(since); err == nil && d > 0 {
-			start = end.Add(-time.Duration(d))
-		} else {
-			return time.Time{}, time.Time{}, errors.New("bad request, query parameter 'since' must be an RFC3339 timestamp or a duration such as '30m', '2h' or '1d'")
-		}
+	if since != nil {
+		start = *since
 	} else {
 		var duration time.Duration
 		dur := GetStringOrDefault(args, DefaultDuration, "duration")
