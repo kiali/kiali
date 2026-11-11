@@ -102,6 +102,8 @@ Gets logs from a Kubernetes Pod or workload. If the pod name is not found, it re
 - `tail` (integer, optional): Number of lines from the end. Default 50, max 200.
 - `severity` (string, optional): Client-side filter — `"ERROR"`, `"WARN"`, or `"ERROR,WARN"`.
 - `previous` (boolean, optional): Return logs from previous terminated container.
+- `since` (string, optional): Only return logs from this time on, as an RFC3339 timestamp or a duration before `to` (or now) such as `"30m"`, `"2h"` or `"1d"`.
+- `to` (string, optional): Only return logs up to this RFC3339 timestamp. Without `since`, the range starts 30 minutes earlier. The last `tail` lines of the range are returned, but at most 256 KiB of logs are read from the start of the range.
 - `clusterName` (string, optional): Cluster name.
 - `format` (string, optional): `"codeblock"` (recommended) or `"plain"`.
 
