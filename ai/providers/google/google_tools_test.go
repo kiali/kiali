@@ -148,7 +148,7 @@ func TestConvertToolToGoogle_FromToolDefinition_GetLogs(t *testing.T) {
 			},
 			"to": {
 				Type:        genai.TypeString,
-				Description: "Only return logs up to this RFC3339 timestamp (e.g., '2026-01-02T16:04:05Z'). Optional. Without 'since', the range starts 30 minutes earlier. The last 'tail' lines of the range are returned.",
+				Description: "Only return logs up to this RFC3339 timestamp (e.g., '2026-01-02T16:04:05Z'). Optional. Without 'since', the range starts 30 minutes earlier. The last 'tail' lines of the range are returned, but at most 256 KiB of logs are read from the start of the range, so keep the range short for a busy pod.",
 			},
 			"clusterName": {
 				Type:        genai.TypeString,
