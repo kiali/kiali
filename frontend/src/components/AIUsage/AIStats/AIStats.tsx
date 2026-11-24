@@ -94,13 +94,13 @@ const useContainerWidth = (): [number, (node: HTMLDivElement | null) => void] =>
 
   return [width, setNode];
 };
-
 export type AIStatsProps = {
   budget?: ChatSessionUsageBudget | null;
   hideTimeRange?: boolean;
   onWindowChange?: (window: DurationInSeconds, step: DurationInSeconds) => void;
   summary: AIUsageResponse['summary'] | null;
   timeSeries: AIUsageResponse['timeSeries'] | null;
+  valueKind?: UsageValueKind;
   window?: DurationInSeconds;
 };
 
@@ -110,6 +110,7 @@ export const AIStats: React.FC<AIStatsProps> = ({
   onWindowChange,
   summary,
   timeSeries,
+  valueKind = 'tokens',
   window = 86400
 }) => {
   const { t } = useKialiTranslation();
@@ -122,15 +123,25 @@ export const AIStats: React.FC<AIStatsProps> = ({
     return ['All', ...providers];
   }, [summary]);
   const providersKey = providersOptions.slice(1).join(',');
-  const [providerVisible, setProviderVisible] = React.useState<string>('All');
+  const [selectedProvider, setSelectedProvider] = React.useState<string>('All');
   const [trackedProvidersKey, setTrackedProvidersKey] = React.useState(providersKey);
-  const [valueKind, setValueKind] = React.useState<UsageValueKind>('tokens');
 
   // Reset provider filter when the available providers change.
   if (trackedProvidersKey !== providersKey) {
     setTrackedProvidersKey(providersKey);
-    setProviderVisible('All');
+    setSelectedProvider('All');
   }
+
+  const providerVisible = React.useMemo(() => {
+    if (selectedProvider === 'All') {
+      return 'All';
+    }
+    const valid = selectedProvider
+      .split(',')
+      .map(p => p.trim())
+      .filter(p => providersOptions.includes(p));
+    return valid.length > 0 ? valid.join(',') : 'All';
+  }, [providersOptions, selectedProvider]);
 
   const handleWindowChange = (newWindow: DurationInSeconds, newStep: DurationInSeconds): void => {
     onWindowChange?.(newWindow, newStep);
@@ -197,9 +208,7 @@ export const AIStats: React.FC<AIStatsProps> = ({
                 : t('Consumption of LLM')
             }
             hideTimeRange={hideTimeRange}
-            onValueKindChange={setValueKind}
             onWindowChange={handleWindowChange}
-            valueKind={valueKind}
             window={window}
           />
         </GridItem>
@@ -207,7 +216,7 @@ export const AIStats: React.FC<AIStatsProps> = ({
         <GridItem span={12}>
           <AIKPI
             metric="totalTokens"
-            onProviderChange={setProviderVisible}
+            onProviderChange={setSelectedProvider}
             summary={summary ?? { byModel: [], byProvider: [] }}
             valueKind={valueKind}
           />
@@ -267,7 +276,7 @@ export const AIStats: React.FC<AIStatsProps> = ({
                     <ChartAxis dependentAxis showGrid tickFormat={(tick: number) => formatValue(tick)} />
                     <ChartGroup>
                       {seriesData.map(points => (
-                        <ChartLine key={points[0]?.name} data={points} />
+                        <ChartLine key={points[0]?.name ?? 'line'} data={points} />
                       ))}
                     </ChartGroup>
                   </Chart>
@@ -304,7 +313,7 @@ export const AIStats: React.FC<AIStatsProps> = ({
                     <ChartAxis dependentAxis showGrid tickFormat={(tick: number) => formatValue(tick)} />
                     <ChartStack>
                       {stackSeries.map(points => (
-                        <ChartBar key={points[0]?.name} data={points} />
+                        <ChartBar key={points[0]?.name ?? 'bar'} data={points} />
                       ))}
                     </ChartStack>
                     {thresholdData.length > 0 && (
