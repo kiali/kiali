@@ -18,6 +18,7 @@ import { t } from 'utils/I18nUtils';
 import type { RouteObject } from 'react-router';
 import { WildcardRoute } from 'routes/WildcardRoute';
 import { NamespaceDetailsRoute } from 'routes/NamespaceDetailsRoute';
+import { TroubleshootingPage } from 'pages/Troubleshooting/TroubleshootingPage';
 /**
  * Return array of objects that describe vertical menu
  * @return {array}
@@ -37,9 +38,15 @@ const navMenuItems: MenuItem[] = [
   },
   {
     id: 'mesh',
-    separator: true,
     title: t('Mesh'),
     to: `/${Paths.MESH}`
+  },
+  {
+    id: 'troubleshooting',
+    separator: true,
+    title: t('Troubleshooting'),
+    to: `/${Paths.TROUBLESHOOTING}`,
+    pathsActive: [new RegExp(`^/${Paths.TROUBLESHOOTING}(?:\\?.*)?$`)]
   },
   {
     id: 'namespaces',
@@ -80,6 +87,10 @@ const navMenuItems: MenuItem[] = [
 ];
 
 const pathRoutes: RouteObject[] = [
+  {
+    path: `/${Paths.TROUBLESHOOTING}`,
+    element: <TroubleshootingPage />
+  },
   {
     path: `/${Paths.OVERVIEW}`,
     element: <OverviewPage />
