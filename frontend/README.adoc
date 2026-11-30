@@ -237,7 +237,7 @@ If possible, include a new language test case scenario in the language selector 
 locales: ['en', 'zh', /* add new language code here */],
 ----
 
-3. Execute `yarn build` to generate the new locale file.
+3. Run `make i18n` from the repository root (or `yarn i18n` from `frontend/`) to generate the new locale file.
 4. Modify the generated locale file as outlined in the next section.
 
 **Modify an existing language translation**
