@@ -10,13 +10,11 @@ import {
   StackItem,
   Tooltip
 } from '@patternfly/react-core';
-import { ChatAIActions } from 'actions/ChatAIActions';
-import { useChatAIEnabled } from 'components/ChatBot/hooks/useChatAIEnabled';
-import { isKiosk } from 'components/Kiosk/KioskActions';
 import { KialiLink } from 'components/Link/KialiLink';
 import { CustomTimeTabsContext } from 'components/Tab/CustomTimeTabs';
 import { createIcon, KialiIcon } from 'config/KialiIcon';
-import { useKialiDispatch, useKialiSelector } from 'hooks/redux';
+import { useAIInteraction } from 'hooks/aiInteraction';
+import { useKialiSelector } from 'hooks/redux';
 import type { HealthHistoryType } from 'services/Api';
 import { kialiStyle } from 'styles/StyleUtils';
 import { PFSpacer } from 'styles/PfSpacer';
@@ -73,13 +71,10 @@ const timeRangeStyle = kialiStyle({
 });
 
 export const HealthHistoryActions: React.FC<HealthHistoryActionsProps> = props => {
-  const dispatch = useKialiDispatch();
-  const chatAIEnabled = useChatAIEnabled();
   const { t } = useKialiTranslation();
+  const { chatAllowed, chatEnabled, troubleshoot } = useAIInteraction();
   const { onSelect, tabs } = React.useContext(CustomTimeTabsContext);
-  const chatAllowed = useKialiSelector(state => state.ai.chat.allowed);
-  const kiosk = useKialiSelector(state => state.globalState.kiosk);
-  const chatAvailable = chatAIEnabled && chatAllowed && !isKiosk(kiosk);
+  const chatAvailable = chatEnabled && chatAllowed;
   const graphDuration = useKialiSelector(state => state.userSettings.duration);
   const anchorRef = React.useRef<HTMLSpanElement>(null);
   const [selection, setSelection] = React.useState<{
@@ -125,10 +120,11 @@ export const HealthHistoryActions: React.FC<HealthHistoryActionsProps> = props =
       range,
       props.cluster
     );
-    dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
-    dispatch(ChatAIActions.setChatContext(chatContext));
-    dispatch(ChatAIActions.setQuery(query));
-    dispatch(ChatAIActions.setChatVisible(true));
+    // Same path as Troubleshooting / InteractAI: pendingPrompt + reviewPromptBeforeSend.
+    troubleshoot({
+      chatContext,
+      prompt: query
+    });
     setSelection(undefined);
   };
 

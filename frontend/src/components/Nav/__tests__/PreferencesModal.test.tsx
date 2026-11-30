@@ -331,4 +331,27 @@ describe('PreferencesModal AI settings', () => {
       expect(localStorage.getItem(KIALI_CHAT_REVIEW_PROMPT_BEFORE_SEND)).toBe('true');
     });
   });
+
+  it('highlights the AI settings section when opened from chat', () => {
+    const { rerender } = renderPreferences({ preferencesSection: 'ai' });
+
+    expect(screen.getByTestId('preferences-ai-settings')).toHaveAttribute('data-highlighted', 'true');
+
+    rerender(
+      <PreferencesModalComponent
+        alwaysNavigate={false}
+        chatEnabled={true}
+        colorScheme={ColorScheme.LIGHT}
+        contrastMode={ContrastMode.DEFAULT}
+        isOpen={true}
+        language={Language.ENGLISH}
+        onClose={() => {}}
+        preferencesSection={undefined}
+        reviewPromptBeforeSend={false}
+        theme={Theme.DEFAULT}
+      />
+    );
+
+    expect(screen.getByTestId('preferences-ai-settings')).not.toHaveAttribute('data-highlighted');
+  });
 });

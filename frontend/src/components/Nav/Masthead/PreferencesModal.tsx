@@ -54,6 +54,7 @@ type ReduxProps = {
   colorScheme: string;
   contrastMode: string;
   language: string;
+  preferencesSection?: string;
   reviewPromptBeforeSend: boolean;
   theme: string;
 };
@@ -94,6 +95,18 @@ const selectStyle = kialiStyle({
 
 const sectionTitleStyle = kialiStyle({
   margin: 0
+});
+
+const aiSectionStyle = kialiStyle({
+  borderRadius: 'var(--pf-t--global--border--radius--small)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--pf-t--global--spacer--lg)'
+});
+
+const aiSectionHighlightStyle = kialiStyle({
+  backgroundColor: 'var(--pf-t--global--background--color--secondary--default)',
+  padding: 'var(--pf-t--global--spacer--md)'
 });
 
 const helpButtonStyle = kialiStyle({
@@ -210,10 +223,13 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
   isOpen,
   language: languageProp,
   onClose,
+  preferencesSection,
   reviewPromptBeforeSend,
   theme: themeProp
 }: PreferencesModalProps) => {
   const { t } = useKialiTranslation();
+  const aiSectionRef = React.useRef<HTMLDivElement>(null);
+  const highlightAISettings = preferencesSection === 'ai';
   const colorScheme = isColorScheme(colorSchemeProp) ? colorSchemeProp : getKialiColorScheme();
   const contrastMode = isContrastMode(contrastModeProp) ? contrastModeProp : getKialiContrastMode();
   const language = isLanguagePreference(languageProp) ? languageProp : getDefaultLanguagePreference();
@@ -235,6 +251,17 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
       applyTimeoutRef.current = undefined;
     }
   };
+
+  React.useEffect(() => {
+    if (!isOpen || !highlightAISettings) {
+      return;
+    }
+
+    const id = window.requestAnimationFrame(() => {
+      aiSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [highlightAISettings, isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -428,43 +455,50 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
           {chatEnabled && (
             <>
               {showAppearance && <Divider />}
-              <Title headingLevel="h2" size="md" className={sectionTitleStyle}>
-                {t('AI settings')}
-              </Title>
-              <FormGroup fieldId="preferences-always-navigate">
-                <Switch
-                  id="preferences-always-navigate"
-                  data-test="preferences-always-navigate"
-                  label={
-                    <PreferenceSwitchLabel
-                      label={t('Allow Chatbot to navigate')}
-                      helpAriaLabel={t('More information about Allow Chatbot to navigate')}
-                      helpContent={t(
-                        'When enabled, the chatbot can automatically open Kiali pages it suggests during a conversation. When disabled, those suggestions appear as links you can open yourself.'
-                      )}
-                    />
-                  }
-                  isChecked={alwaysNavigate}
-                  onChange={handleAlwaysNavigateChange}
-                />
-              </FormGroup>
-              <FormGroup fieldId="preferences-review-prompt-before-send">
-                <Switch
-                  id="preferences-review-prompt-before-send"
-                  data-test="preferences-review-prompt-before-send"
-                  label={
-                    <PreferenceSwitchLabel
-                      label={t('Review prompts before sending')}
-                      helpAriaLabel={t('More information about Review prompts before sending')}
-                      helpContent={t(
-                        'When enabled, prompts started from Kiali pages (such as Troubleshooting) are placed in the chat input so you can edit them before sending. When disabled, those prompts are sent to the chatbot immediately.'
-                      )}
-                    />
-                  }
-                  isChecked={reviewPromptBeforeSend}
-                  onChange={handleReviewPromptBeforeSendChange}
-                />
-              </FormGroup>
+              <div
+                className={highlightAISettings ? `${aiSectionStyle} ${aiSectionHighlightStyle}` : aiSectionStyle}
+                data-highlighted={highlightAISettings ? 'true' : undefined}
+                data-test="preferences-ai-settings"
+                ref={aiSectionRef}
+              >
+                <Title headingLevel="h2" size="md" className={sectionTitleStyle}>
+                  {t('AI settings')}
+                </Title>
+                <FormGroup fieldId="preferences-always-navigate">
+                  <Switch
+                    id="preferences-always-navigate"
+                    data-test="preferences-always-navigate"
+                    label={
+                      <PreferenceSwitchLabel
+                        label={t('Allow Chatbot to navigate')}
+                        helpAriaLabel={t('More information about Allow Chatbot to navigate')}
+                        helpContent={t(
+                          'When enabled, the chatbot can automatically open Kiali pages it suggests during a conversation. When disabled, those suggestions appear as links you can open yourself.'
+                        )}
+                      />
+                    }
+                    isChecked={alwaysNavigate}
+                    onChange={handleAlwaysNavigateChange}
+                  />
+                </FormGroup>
+                <FormGroup fieldId="preferences-review-prompt-before-send">
+                  <Switch
+                    id="preferences-review-prompt-before-send"
+                    data-test="preferences-review-prompt-before-send"
+                    label={
+                      <PreferenceSwitchLabel
+                        label={t('Review prompts before sending')}
+                        helpAriaLabel={t('More information about Review prompts before sending')}
+                        helpContent={t(
+                          'When enabled, prompts started from Kiali pages (such as Troubleshooting) are placed in the chat input so you can edit them before sending. When disabled, those prompts are sent to the chatbot immediately.'
+                        )}
+                      />
+                    }
+                    isChecked={reviewPromptBeforeSend}
+                    onChange={handleReviewPromptBeforeSendChange}
+                  />
+                </FormGroup>
+              </div>
             </>
           )}
         </Form>
@@ -485,6 +519,7 @@ const mapStateToProps = (state: KialiAppState): ReduxProps => {
     colorScheme: state.globalState.colorScheme,
     contrastMode: state.globalState.contrastMode,
     language: state.globalState.language,
+    preferencesSection: state.globalState.preferencesSection,
     reviewPromptBeforeSend: state.ai.chat.reviewPromptBeforeSend,
     theme: state.globalState.theme
   };
