@@ -85,7 +85,7 @@ jobs:
         EOF
 
     - name: Configure kiali-bot git
-      uses: ./.github/actions/configure-kiali-bot-git
+      uses: kiali/kiali/.github/actions/configure-kiali-bot-git@master
       with:
         signing-key: ${{ secrets.KIALI_BOT_SIGNING_KEY }}
 

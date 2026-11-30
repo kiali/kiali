@@ -386,7 +386,7 @@ jobs:
 
     - name: Configure kiali-bot git
       if: ${{ needs.initialize.outputs.release_type != 'publish' }}
-      uses: ./.github/actions/configure-kiali-bot-git
+      uses: kiali/kiali/.github/actions/configure-kiali-bot-git@master
       with:
         signing-key: ${{ secrets.KIALI_BOT_SIGNING_KEY }}
 
