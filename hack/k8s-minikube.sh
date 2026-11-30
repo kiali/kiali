@@ -490,11 +490,25 @@ install_olm() {
   export MINIKUBE_EXEC_WITH_PROFILE
   export -f kubectl
 
-  # Run the downloaded script (no retry - fail immediately if it fails)
-  echo "Running OLM install script..."
-  echo "$olm_install_script" | bash -s ${OLM_VERSION}
-  [ "$?" != "0" ] && echo "ERROR: Failed to install OLM" && exit 1
+  # Run the downloaded script. The install script fetches the OLM manifests from
+  # GitHub release URLs via kubectl; those fetches can fail transiently (e.g. a
+  # proxy intermittently returning an error status), so retry a few times before
+  # giving up.
+  olm_installed="false"
+  for i in 1 2 3; do
+    echo "Running OLM install script (attempt $i/3)..."
+    echo "$olm_install_script" | bash -s ${OLM_VERSION}
+    if [ "$?" == "0" ]; then
+      olm_installed="true"
+      break
+    fi
+    sleep 30
+  done
   unset -f kubectl
+  if [ "${olm_installed}" != "true" ]; then
+    echo "ERROR: Failed to install OLM"
+    exit 1
+  fi
 
   echo "OLM ${OLM_VERSION} is installed."
 }

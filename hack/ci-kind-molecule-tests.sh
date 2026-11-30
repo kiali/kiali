@@ -749,10 +749,51 @@ if [ "${OLM_ENABLED}" == "true" ]; then
       ${CLIENT_EXE} -n ${operator_namespace} patch "${csv_name}" --type=json -p "[{\"op\":\"replace\",\"path\":\"/spec/install/spec/deployments/0/spec/template/spec/containers/0/env/${env_index}/value\",\"value\":\"true\"}]"
     fi
   done
-  sleep 5
 
-  infomsg "Waiting for the Kiali Operator to be ready."
-  ${CLIENT_EXE} wait --for condition=available --timeout=300s -n ${operator_namespace} deployments kiali-operator
+  # Configure the CR namespace allow-list for the external-operator molecule tests:
+  # istio-system is approved (the external-mode CR namespace) and everything else -
+  # including the rejection fixture namespace (default) - is not. Set the value by
+  # name: the CSV already declares this env var (with an empty value, which approves
+  # only the operator namespace), so adding it only when absent would change nothing.
+  infomsg "Configuring the Kiali operator allow-list (KIALI_CR_ALLOWED_NAMESPACES=istio-system)."
+  allowlist_env_index="$(echo "${csv_env_names}" | tr ' ' '\n' | nl -ba | awk -v name="KIALI_CR_ALLOWED_NAMESPACES" '$2 == name {print $1; exit}')"
+  if [ -n "${allowlist_env_index}" ]; then
+    allowlist_env_index=$((allowlist_env_index - 1))
+    ${CLIENT_EXE} -n ${operator_namespace} patch "${csv_name}" --type=json -p "[{\"op\":\"replace\",\"path\":\"/spec/install/spec/deployments/0/spec/template/spec/containers/0/env/${allowlist_env_index}/value\",\"value\":\"istio-system\"}]"
+  else
+    ${CLIENT_EXE} -n ${operator_namespace} patch "${csv_name}" --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/install/spec/deployments/0/spec/template/spec/containers/0/env/-\",\"value\":{\"name\":\"KIALI_CR_ALLOWED_NAMESPACES\",\"value\":\"istio-system\"}}]"
+  fi
+
+  # The published CSV runs the released operator; when testing dev images, point the
+  # CSV at the dev operator image pushed to the cluster registry by cluster-push so
+  # the operator under test (the one with the allow-list support) is exercised.
+  intended_operator_image="$(${CLIENT_EXE} -n ${operator_namespace} get "${csv_name}" -o jsonpath='{.spec.install.spec.deployments[0].spec.template.spec.containers[0].image}')"
+  if [ "${USE_DEV_IMAGES}" == "true" ]; then
+    infomsg "Pointing the operator CSV at the dev operator image."
+    intended_operator_image="localhost:5000/kiali/kiali-operator:dev"
+    ${CLIENT_EXE} -n ${operator_namespace} patch "${csv_name}" --type=json -p "[{\"op\":\"replace\",\"path\":\"/spec/install/spec/deployments/0/spec/template/spec/containers/0/image\",\"value\":\"${intended_operator_image}\"}]"
+  fi
+
+  # An availability check alone can pass against the previous operator revision
+  # while OLM rolls out the patched CSV: wait until the deployment template really
+  # carries the intended image and allow-list, then wait for that rollout to finish.
+  infomsg "Waiting for the Kiali operator deployment to run the intended configuration."
+  operator_config_ok="false"
+  for _ in $(seq 1 200); do
+    operator_image="$(${CLIENT_EXE} -n ${operator_namespace} get deployment kiali-operator -o jsonpath='{.spec.template.spec.containers[0].image}')"
+    operator_allowlist="$(${CLIENT_EXE} -n ${operator_namespace} get deployment kiali-operator -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KIALI_CR_ALLOWED_NAMESPACES")].value}')"
+    if [ "${operator_image}" == "${intended_operator_image}" ] && [ "${operator_allowlist}" == "istio-system" ]; then
+      operator_config_ok="true"
+      break
+    fi
+    sleep 3
+  done
+  if [ "${operator_config_ok}" != "true" ]; then
+    infomsg "ERROR: The Kiali operator deployment never reached the intended configuration (image=${intended_operator_image}, allow-list=istio-system)."
+    exit 1
+  fi
+  infomsg "Waiting for the Kiali operator rollout to finish."
+  ${CLIENT_EXE} -n ${operator_namespace} rollout status deployment kiali-operator --timeout=300s
 fi
 
 if [ "${OPERATOR_INSTALLER}" != "skip" ]; then
