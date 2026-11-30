@@ -33,8 +33,6 @@ Git writes should not use `GITHUB_TOKEN` on protected release branches (rulesets
 
 Release workflows default to `permissions: read-all`. Only the jobs that run `gh release` or `gh pr` need extra write scopes on that job (`contents: write` and/or `pull-requests: write`). Git pushes use the bot token, not `GITHUB_TOKEN` write access.
 
-**`KIALI_API_TOKEN`** is separate (community metrics API) and is not part of release automation.
-
 ---
 
 # Day 1 — Main Release (Sunday)
