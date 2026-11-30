@@ -155,14 +155,23 @@ func (in *IstioConfigService) GetIstioConfigMap(ctx context.Context, namespace s
 		)
 		if namespace == meta_v1.NamespaceAll {
 			singleClusterConfigList, err = in.GetIstioConfigList(ctx, cluster, criteria)
-			if err != nil {
-				return nil, err
-			}
 		} else {
 			singleClusterConfigList, err = in.GetIstioConfigListForNamespace(ctx, cluster, namespace, criteria)
-			if err != nil {
-				return nil, err
+		}
+		if err != nil {
+			// A cluster whose cache cannot serve reads (degraded, uncached, or
+			// unreachable) must not fail the whole aggregate: the mesh graph and the
+			// other cross-cluster views render the remaining clusters, the same
+			// degradation GetGateways applies. Any other error - an authorization
+			// denial for this user, a malformed request - is a real failure and
+			// still fails the call.
+			if goerrors.Is(err, cache.ErrClusterDegraded) ||
+				goerrors.Is(err, cache.ErrClusterNotCached) ||
+				goerrors.Is(err, cache.ErrClusterUnreachable) {
+				log.Warningf("GetIstioConfigMap: skipping cluster [%s], its cache cannot serve reads: %s", cluster, err.Error())
+				continue
 			}
+			return nil, err
 		}
 
 		istioConfigMap[cluster] = *singleClusterConfigList

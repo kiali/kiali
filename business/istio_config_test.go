@@ -3,6 +3,7 @@ package business
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -20,7 +21,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	kubeclienttesting "k8s.io/client-go/testing"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/kubernetes/kubetest"
@@ -333,6 +336,14 @@ func TestGetIstioConfigPermissionsWildcardResources(t *testing.T) {
 }
 
 func mockGetIstioConfigList(t *testing.T) IstioConfigService {
+	conf := config.NewConfig()
+	return NewLayerBuilder(t, conf).WithClient(fakeIstioConfigClient(t)).Build().IstioConfig
+}
+
+// fakeIstioConfigClient builds the fake client holding the standard config
+// fixtures (gateways, virtual services, destination rules, service entries).
+func fakeIstioConfigClient(t *testing.T) *kubetest.FakeK8sClient {
+	t.Helper()
 	fakeIstioObjects := []runtime.Object{&core_v1.Namespace{ObjectMeta: meta_v1.ObjectMeta{Name: "test"}}}
 	for _, g := range fakeGetGateways() {
 		fakeIstioObjects = append(fakeIstioObjects, g.DeepCopyObject())
@@ -351,10 +362,89 @@ func mockGetIstioConfigList(t *testing.T) IstioConfigService {
 	)
 	k8s.OpenShift = true
 	k8s.AllowAllSelfSubjectAccessReviews()
+	return k8s
+}
 
+// TestGetIstioConfigMapSkipsDegradedCluster pins the aggregate's degradation policy: a
+// cluster whose cache cannot serve reads (here: degraded through the real public path,
+// a revocation confirmed by the access check) is skipped with a warning while the healthy
+// clusters' config is still returned. Before the fix, any single cluster's unavailable
+// cache failed the whole aggregate, and the mesh graph's CheckError on that error failed
+// the entire graph for one degraded remote.
+func TestGetIstioConfigMapSkipsDegradedCluster(t *testing.T) {
+	assert := assert.New(t)
 	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "east"
+	config.Set(conf)
 
-	return NewLayerBuilder(t, conf).WithClient(k8s).Build().IstioConfig
+	clients := map[string]kubernetes.UserClientInterface{
+		"east": fakeIstioConfigClient(t),
+		"west": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("test")),
+	}
+
+	// Degrade west through the real public path: the access check concludes a full
+	// revocation, exactly as the watch-error handler would after the SA lost its roles.
+	clusterAccess := cache.NewClusterAccess(func(ctx context.Context, cluster, group, resource string) (cache.DeniedAccess, error) {
+		if cluster == "west" {
+			return cache.DeniedAccess{Cluster: true}, nil
+		}
+		return cache.DeniedAccess{}, nil
+	})
+	assert.True(clusterAccess.ConfirmRevoked(context.TODO(), "west", "apps", "deployments"), "the check must confirm the revocation")
+
+	readers := map[string]ctrlclient.Reader{}
+	for cluster, c := range clients {
+		readers[cluster] = c
+	}
+	kialiCache, err := cache.NewKialiCache(context.TODO(), kubernetes.ConvertFromUserClients(clients), readers, *conf, cache.WithClusterAccess(clusterAccess))
+	require.NoError(t, err)
+
+	layer := NewLayerBuilder(t, conf).WithClients(clients).WithCache(kialiCache).Build()
+
+	configMap, err := layer.IstioConfig.GetIstioConfigMap(context.TODO(), meta_v1.NamespaceAll, IstioConfigCriteria{IncludeGateways: true})
+
+	assert.NoError(err, "a degraded cluster must not fail the aggregate")
+	assert.NotContains(configMap, "west", "the degraded cluster must be skipped")
+	eastList, found := configMap["east"]
+	assert.True(found, "the healthy cluster must still be served")
+	assert.Equal(2, len(eastList.Gateways))
+}
+
+// failingGatewayReader delegates everything to the wrapped fake client except gateway
+// lists, which fail with a plain error: neither a degraded, uncached, nor unreachable
+// cluster, so the aggregate must not skip it.
+type failingGatewayReader struct {
+	*kubetest.FakeK8sClient
+}
+
+func (f *failingGatewayReader) List(ctx context.Context, list ctrlclient.ObjectList, opts ...ctrlclient.ListOption) error {
+	if _, ok := list.(*networking_v1.GatewayList); ok {
+		return errors.New("a plain read failure")
+	}
+	return f.FakeK8sClient.List(ctx, list, opts...)
+}
+
+// TestGetIstioConfigMapFailsOnNonSentinelError pins the skip's boundary: only a cluster
+// whose cache cannot serve reads is skipped. Any other failure - here, a plain read
+// error on a healthy cluster's cache - is a real error and still fails the aggregate,
+// preserving the fail-loud behavior for everything that is not the degradation path.
+func TestGetIstioConfigMapFailsOnNonSentinelError(t *testing.T) {
+	assert := assert.New(t)
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "east"
+	config.Set(conf)
+
+	east := fakeIstioConfigClient(t)
+	clients := map[string]kubernetes.UserClientInterface{"east": east}
+
+	kialiCache, err := cache.NewKialiCache(context.TODO(), kubernetes.ConvertFromUserClients(clients), map[string]ctrlclient.Reader{"east": &failingGatewayReader{FakeK8sClient: east}}, *conf)
+	require.NoError(t, err)
+
+	layer := NewLayerBuilder(t, conf).WithClients(clients).WithCache(kialiCache).Build()
+
+	_, err = layer.IstioConfig.GetIstioConfigMap(context.TODO(), meta_v1.NamespaceAll, IstioConfigCriteria{IncludeGateways: true})
+
+	assert.Error(err, "a non-sentinel read failure must fail the aggregate")
 }
 
 func fakeGetGateways() []*networking_v1.Gateway {
