@@ -38,10 +38,11 @@ import { AIStats } from './AIStats';
 import { BudgetBulletCard, CurrentWeekThresholdChart } from './AIUsageCharts';
 import { getWeekNumber } from './AIStats/calculationData';
 import { TokensMillionsValue } from './TokensMillionsValue';
-import { formatBudgetIntervalTitle } from './aiDashboardUtils';
+import { formatBudgetIntervalTitle } from 'pages/AIDashboard/aiDashboardUtils';
 
 const contentStyle = kialiStyle({
-  minHeight: 0
+  minHeight: 0,
+  paddingBottom: PFSpacer.lg
 });
 
 const galleryStyle = kialiStyle({

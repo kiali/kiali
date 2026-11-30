@@ -19,7 +19,7 @@ import type { UsageValueKind } from 'types/Chatbot';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { buildMonthRangeOptions, buildWeekRangeOptions } from '../aiDashboardUtils';
 
-// Sticks to the top of the consumption tab, which scrolls inside a padded container.
+// Sticks to the top of the consumption view, which scrolls inside a padded container.
 const headerStyle = kialiStyle({
   alignItems: 'center',
   backgroundColor: PFColors.BackgroundColor100,

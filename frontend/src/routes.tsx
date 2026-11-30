@@ -81,7 +81,7 @@ const navMenuItems: MenuItem[] = [
   },
   {
     id: 'ai',
-    title: t('AI Dashboard'),
+    title: t('AI Consumption'),
     to: '/ai',
     pathsActive: [/^\/ai\/(.*)/]
   }

@@ -1,14 +1,7 @@
 import * as React from 'react';
 import { Card, CardBody, CardTitle, EmptyState, EmptyStateBody, Grid, GridItem } from '@patternfly/react-core';
-import type {
-  AIUsageResponse,
-  ChatSessionUsageBudget,
-  UsageValueKind
-} from 'types/Chatbot';
-import {
-  formatCost,
-  formatTokensInMillions
-} from 'types/Chatbot';
+import type { AIUsageResponse, ChatSessionUsageBudget, UsageValueKind } from 'types/Chatbot';
+import { formatCost, formatTokensInMillions } from 'types/Chatbot';
 import {
   Chart,
   ChartAxis,
@@ -30,7 +23,10 @@ import { kialiStyle } from 'styles/StyleUtils';
 import { PFColors } from 'components/Pf/PfColors';
 
 const chartsStyle = kialiStyle({
-  marginTop: PFSpacer.md
+  marginTop: PFSpacer.md,
+  paddingBottom: PFSpacer.lg,
+  paddingLeft: PFSpacer.lg,
+  paddingRight: PFSpacer.lg
 });
 
 const chartBoxStyle = kialiStyle({

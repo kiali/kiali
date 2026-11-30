@@ -42,7 +42,7 @@ const router = createMemoryRouter([
         colorScheme={ColorScheme.LIGHT}
         showNotificationCenter={false}
         chatbotEnabled={false}
-        ai={false}
+        aiConsumption={false}
       />
     ),
     children: pathRoutes

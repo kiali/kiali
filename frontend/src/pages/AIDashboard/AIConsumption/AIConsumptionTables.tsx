@@ -7,7 +7,7 @@ import { kialiStyle } from 'styles/StyleUtils';
 import type { AITopModelRow, AITopUserRow, AIUsageResponse, UsageValueKind } from 'types/Chatbot';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { formatAICost } from '../aiDashboardUtils';
-import { TokensMillionsValue } from '../TokensMillionsValue';
+import { TokensMillionsValue } from 'components/AIUsage/TokensMillionsValue';
 
 const tablesToolbarStyle = kialiStyle({
   alignItems: 'center',

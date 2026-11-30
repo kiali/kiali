@@ -1,5 +1,5 @@
 /**
- * Provider/model colour palette for the AI Dashboard charts.
+ * Provider/model colour palette for the AI Usage charts.
  *
  * Each provider is assigned one of the PROVIDER_PALETTES in order of its
  * position in the providers list.  The first shade is the "main" colour used

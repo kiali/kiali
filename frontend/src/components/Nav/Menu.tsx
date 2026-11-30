@@ -43,7 +43,8 @@ const ExternalLink = ({ href, name }: { href: string; name: string }): React.Rea
 );
 
 type MenuProps = {
-  ai?: boolean;
+  /** Show AI Consumption nav item when consumption metrics are enabled and allowed. */
+  aiConsumption?: boolean;
   externalServices: ExternalServiceInfo[];
   isNavOpen: boolean;
 };
@@ -110,7 +111,7 @@ export const Menu: React.FC<MenuProps> = (props: MenuProps) => {
     };
 
     const renderNavItem = (item: MenuItem): React.ReactNode => {
-      if (item.id === 'ai' && !props.ai) {
+      if (item.id === 'ai' && !props.aiConsumption) {
         return null;
       }
 

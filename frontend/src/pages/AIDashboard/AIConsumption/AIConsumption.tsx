@@ -4,13 +4,13 @@ import * as API from 'services/Api';
 import { formatTokensInMillions } from 'types/Chatbot';
 import type { AIUsageResponse, UsageValueKind } from 'types/Chatbot';
 import { Chart, ChartAxis, ChartBar, ChartStack, ChartVoronoiContainer } from '@patternfly/react-charts/victory';
-import { getLineChartData } from '../AIStats/calculationData';
+import { getLineChartData } from 'components/AIUsage/AIStats/calculationData';
 import { onAIResponseReceived } from 'utils/aiEvents';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 import { AIConsumptionHeader } from './AIConsumptionHeader';
-import { AIKPI } from '../AIStats/AIKPI';
+import { AIKPI } from 'components/AIUsage/AIStats/AIKPI';
 import { AIConsumptionTables } from './AIConsumptionTables';
 import { formatAICost, formatConsumptionRangeTitle } from '../aiDashboardUtils';
 

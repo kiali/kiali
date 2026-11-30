@@ -32,9 +32,10 @@ import { isKiosk } from '../Kiosk/KioskActions';
 import { NotificationCenter } from 'components/NotificationCenter/NotificationCenter';
 import { ChatBot } from 'components/ChatBot/ChatBot';
 import { ParentAppearanceSync } from 'components/Kiosk/ParentAppearanceSync';
+import { showAIConsumption } from 'pages/AIDashboard/AIDashboardPage';
 
 type ReduxStateProps = {
-  ai: boolean;
+  aiConsumption: boolean;
   chatbotEnabled: boolean;
   colorScheme: string;
   externalServices: ExternalServiceInfo[];
@@ -146,7 +147,9 @@ export const NavigationComponent: React.FC<NavigationProps> = (props: Navigation
     </Masthead>
   );
 
-  const menu = <Menu isNavOpen={isNavOpen} externalServices={props.externalServices} ai={props.ai} />;
+  const menu = (
+    <Menu isNavOpen={isNavOpen} externalServices={props.externalServices} aiConsumption={props.aiConsumption} />
+  );
 
   const Sidebar = kioskMode ? undefined : (
     <PageSidebar isSidebarOpen={isNavOpen}>
@@ -173,7 +176,7 @@ export const NavigationComponent: React.FC<NavigationProps> = (props: Navigation
 
 const mapStateToProps = (state: KialiAppState): ReduxStateProps => ({
   chatbotEnabled: state.ai.enabled && state.ai.chat.enabled,
-  ai: state.ai.enabled,
+  aiConsumption: showAIConsumption(state.ai),
   externalServices: state.statusState.externalServices,
   kiosk: state.globalState.kiosk,
   navCollapsed: state.userSettings.interface.navCollapse,
