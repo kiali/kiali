@@ -1143,7 +1143,7 @@ func (in *Discovery) Mesh(ctx context.Context) (*models.Mesh, error) {
 	}
 
 	// Build namespaceMap from the post-filter ManagedNamespaces so discoverySelectors and custom
-	// Ambient control plane revisions are respected across multiple meshes.
+	// Ambient control plane revisions are respected across multiple meshes and clusters.
 	in.namespaceMap = map[string]*models.ControlPlane{}
 	for _, cp := range controlPlanes {
 		for _, ns := range cp.ManagedNamespaces {
@@ -1153,10 +1153,18 @@ func (in *Discovery) Mesh(ctx context.Context) (*models.Mesh, error) {
 			}
 			mapKey := in.namespaceMapKey(clusterName, ns.Name)
 			in.namespaceMap[mapKey] = cp
-			if cp.Cluster != nil && clusterName != cp.Cluster.Name {
-				homeKey := in.namespaceMapKey(cp.Cluster.Name, ns.Name)
-				if _, exists := in.namespaceMap[homeKey]; !exists {
-					in.namespaceMap[homeKey] = cp
+		}
+		if cp.Tag != nil && cp.Cluster != nil && cp.Tag.Cluster != cp.Cluster.Name {
+			key := clusterRevisionKey{Cluster: cp.Cluster.Name, Revision: cp.Tag.Name}
+			if homeNamespaces, ok := namespacesByClusterAndRev[key]; ok {
+				if cp.MeshConfig.DiscoverySelectors != nil {
+					homeNamespaces = FilterNamespacesWithDiscoverySelectors(homeNamespaces, convertToDiscoverySelectors(cp.MeshConfig.DiscoverySelectors))
+				}
+				for _, homeNS := range homeNamespaces {
+					homeKey := in.namespaceMapKey(cp.Cluster.Name, homeNS.Name)
+					if _, exists := in.namespaceMap[homeKey]; !exists {
+						in.namespaceMap[homeKey] = cp
+					}
 				}
 			}
 		}
@@ -1176,7 +1184,6 @@ func (in *Discovery) namespaceMapKey(cluster, namespace string) string {
 // label to the Ambient-enabled ControlPlane managing their cluster (respecting MeshConfig.DiscoverySelectors).
 // When no ControlPlane on the cluster advertises PILOT_ENABLE_AMBIENT=true, it falls back to matching
 // the "default" revision/tag for backward compatibility.
-// Assisted-by: Google Antigravity
 func assignUnlabeledAmbientNamespaces(controlPlanes []*models.ControlPlane, unlabeledAmbientByCluster map[string][]models.Namespace) {
 	for clusterName, ambientNamespaces := range unlabeledAmbientByCluster {
 		if len(ambientNamespaces) == 0 {

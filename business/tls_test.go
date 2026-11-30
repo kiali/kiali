@@ -543,7 +543,6 @@ func fakeMeshPeerAuthentication(name string, mtls *api_security_v1.PeerAuthentic
 	return []*security_v1.PeerAuthentication{data.CreateEmptyMeshPeerAuthentication(name, mtls)}
 }
 
-// Assisted-by: Google Antigravity
 func TestAmbientNamespaceMTLSWithCustomIstioCRRevision(t *testing.T) {
 	assert := assert.New(t)
 	conf := config.NewConfig()
@@ -633,5 +632,64 @@ func TestAmbientNamespaceMTLSWithCustomIstioCRRevision(t *testing.T) {
 		}
 		assert.Equal("prod", resolveNamespaceRevision(conf.KubernetesConfig.ClusterName, unlabeledNS, taggedCP))
 		assert.Equal("prod", resolveNamespaceRevision(conf.KubernetesConfig.ClusterName, nil, taggedCP))
+	})
+
+	t.Run("ignores same-named managed namespaces from remote clusters in MeshWidemTLSStatus", func(t *testing.T) {
+		// "shared-name" on the primary cluster is NOT part of the mesh and has a DISABLE DestinationRule,
+		// while a namespace also named "shared-name" IS managed by the control plane on "cluster-remote".
+		// MeshWidemTLSStatus on the primary cluster must not falsely match the local un-enrolled "shared-name".
+		disabledDR := []*networking_v1.DestinationRule{
+			data.AddTrafficPolicyToDestinationRule(
+				data.CreateDisabledMTLSTrafficPolicyForDestinationRules(),
+				data.CreateEmptyDestinationRule("shared-name", "disable-mtls", "*.local"),
+			),
+		}
+		mcObjs := []runtime.Object{
+			kubetest.FakeNamespace("istio-custom"),
+			kubetest.FakeNamespaceWithLabels("orders-ambient", ambientLabels),
+			kubetest.FakeNamespace("shared-name"),
+		}
+		mcObjs = append(mcObjs, kubernetes.ToRuntimeObjects(meshPA)...)
+		mcObjs = append(mcObjs, kubernetes.ToRuntimeObjects(disabledDR)...)
+
+		mcK8s := kubetest.NewFakeK8sClient(mcObjs...)
+		mcDiscovery := &istiotest.FakeDiscovery{
+			MeshReturn: models.Mesh{
+				ControlPlanes: []models.ControlPlane{{
+					Cluster:         &models.KubeCluster{Name: conf.KubernetesConfig.ClusterName},
+					IsAmbient:       true,
+					IstiodName:      "istiod-custom-mesh",
+					IstiodNamespace: "istio-custom",
+					ManagedClusters: []*models.KubeCluster{
+						{Name: conf.KubernetesConfig.ClusterName},
+						{Name: "cluster-remote"},
+					},
+					ManagedNamespaces: []models.Namespace{
+						{
+							Cluster:   conf.KubernetesConfig.ClusterName,
+							IsAmbient: true,
+							Labels:    ambientLabels,
+							Name:      "orders-ambient",
+							Revision:  "custom-mesh",
+						},
+						{
+							Cluster:   "cluster-remote",
+							IsAmbient: true,
+							Labels:    ambientLabels,
+							Name:      "shared-name",
+							Revision:  "custom-mesh",
+						},
+					},
+					MeshConfig:    meshConfigWithAutomTLSEnabled,
+					Revision:      "custom-mesh",
+					RootNamespace: "istio-custom",
+				}},
+			},
+		}
+
+		mcTLSService := NewLayerBuilder(t, conf).WithClient(mcK8s).WithDiscovery(mcDiscovery).Build().TLS
+		status, err := mcTLSService.MeshWidemTLSStatus(context.Background(), conf.KubernetesConfig.ClusterName, "custom-mesh")
+		assert.NoError(err)
+		assert.Equal(MTLSEnabled, status.Status)
 	})
 }

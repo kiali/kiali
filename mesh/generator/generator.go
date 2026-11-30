@@ -440,7 +440,6 @@ func BuildMeshMap(ctx context.Context, o mesh.Options, gi *mesh.GlobalInfo) (mes
 // resolveMeshWorkloadRevision returns the explicit istio.io/rev label when set on the resource,
 // otherwise the effective revision of the ControlPlane managing namespace in cluster, falling
 // back to DefaultRevisionLabel.
-// Assisted-by: Google Antigravity
 func resolveMeshWorkloadRevision(meshDef *models.Mesh, cluster, namespace string, labels map[string]string) string {
 	if rev, ok := labels[config.IstioRevisionLabel]; ok && rev != "" {
 		return rev
@@ -457,7 +456,6 @@ func resolveMeshWorkloadRevision(meshDef *models.Mesh, cluster, namespace string
 // on cluster, matching either the control plane's effective revision (tag when set) or its
 // underlying revision (e.g. when a workload carries an explicit istio.io/rev equal to cp.Revision
 // while cp.Tag is set to a tag name).
-// Assisted-by: Google Antigravity
 func cpMatchesRevision(cp models.ControlPlane, cluster, workloadRev string) bool {
 	if workloadRev == "" {
 		return false

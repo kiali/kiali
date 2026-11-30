@@ -85,13 +85,21 @@ func (in *TLSService) MeshWidemTLSStatus(ctx context.Context, cluster string, re
 
 	managedNamespaces := make(map[string]struct{}, len(controlPlane.ManagedNamespaces))
 	for _, mns := range controlPlane.ManagedNamespaces {
-		managedNamespaces[mns.Name] = struct{}{}
+		mnsCluster := mns.Cluster
+		if mnsCluster == "" && controlPlane.Cluster != nil {
+			mnsCluster = controlPlane.Cluster.Name
+		}
+		managedNamespaces[models.ClusterNamespaceKey(mnsCluster, mns.Name)] = struct{}{}
 	}
 
-	// Include namespaces managed by this control plane (including Ambient namespaces without istio.io/rev),
+	// Include namespaces managed by this control plane on this cluster (including Ambient namespaces without istio.io/rev),
 	// explicit revision matches, and legacy istio-injection=enabled for the default revision.
 	namespacesForRevision := sliceutil.Filter(namespaces, func(ns models.Namespace) bool {
-		_, isManaged := managedNamespaces[ns.Name]
+		nsCluster := ns.Cluster
+		if nsCluster == "" {
+			nsCluster = cluster
+		}
+		_, isManaged := managedNamespaces[models.ClusterNamespaceKey(nsCluster, ns.Name)]
 		return isManaged ||
 			ns.Revision == revision ||
 			ns.Labels[config.IstioRevisionLabel] == revision ||
@@ -281,7 +289,6 @@ func (in *TLSService) ClusterWideNSmTLSStatus(ctx context.Context, namespaces []
 // namespace revision/labels, then the owning ControlPlane's effective revision from mesh discovery
 // (e.g. custom-named Sail Operator Ambient Istio CRs or tagged control planes where namespaces have no
 // istio.io/rev label), and finally DefaultRevisionLabel.
-// Assisted-by: Google Antigravity
 func resolveNamespaceRevision(cluster string, ns *models.Namespace, cp *models.ControlPlane) string {
 	if ns != nil {
 		if ns.Revision != "" {

@@ -188,7 +188,6 @@ func TestFindManagingIstiod(t *testing.T) {
 		assert.Same(t, istiodA, result)
 	})
 
-	// Assisted-by: Google Antigravity
 	t.Run("matches custom Istio CR revision without tag when ztunnel has explicit rev", func(t *testing.T) {
 		meshMap := mesh.NewMeshMap()
 		customIstiod := newIstiod("istio-custom", "istiod-custom-mesh", "", "1.24.0")
@@ -242,7 +241,6 @@ func TestFindManagingIstiod(t *testing.T) {
 	})
 }
 
-// Assisted-by: Google Antigravity
 func TestBuildMeshMapWaypointEdges(t *testing.T) {
 	cluster := "cluster-primary"
 
@@ -342,7 +340,6 @@ func TestBuildMeshMapWaypointEdges(t *testing.T) {
 	})
 }
 
-// Assisted-by: Google Antigravity
 func TestBuildMeshMapIstioGatewayEdges(t *testing.T) {
 	cluster := "cluster-primary"
 	ambientLabels := map[string]string{config.IstioAmbientNamespaceLabel: config.IstioAmbientNamespaceLabelValue}
@@ -428,7 +425,6 @@ func TestBuildMeshMapIstioGatewayEdges(t *testing.T) {
 	})
 }
 
-// Assisted-by: Google Antigravity
 func TestBuildMeshMapK8sGatewayEdges(t *testing.T) {
 	cluster := "cluster-primary"
 	ambientLabels := map[string]string{config.IstioAmbientNamespaceLabel: config.IstioAmbientNamespaceLabelValue}

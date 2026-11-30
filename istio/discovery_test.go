@@ -3434,7 +3434,6 @@ func TestGetMeshSkipsRemoteWithFailedIstiodList(t *testing.T) {
 	require.Error(err, "the home cluster's istiod list failing is fatal")
 }
 
-// Assisted-by: Google Antigravity
 func TestDiscoverAmbientCustomIstioCRAndMultiMesh(t *testing.T) {
 	t.Run("custom Sail Operator Istio CR revision manages unlabeled ambient namespaces", func(t *testing.T) {
 		require := require.New(t)
@@ -3618,5 +3617,71 @@ func TestDiscoverAmbientCustomIstioCRAndMultiMesh(t *testing.T) {
 		require.Equal("istio-sidecar", discovery.GetRootNamespace(context.Background(), conf.KubernetesConfig.ClusterName, "legacy-app"))
 		require.Equal("istio-ambient", discovery.GetRootNamespace(context.Background(), conf.KubernetesConfig.ClusterName, "modern-ambient-app"))
 		require.Empty(discovery.GetRootNamespace(context.Background(), conf.KubernetesConfig.ClusterName, "unselected-ambient-app"))
+	})
+
+	t.Run("primary-remote ambient control plane scopes namespaceMap strictly by cluster", func(t *testing.T) {
+		require := require.New(t)
+		conf := config.NewConfig()
+		conf.KubernetesConfig.ClusterName = "primary"
+		conf.ExternalServices.Istio.IstioAPIEnabled = false
+
+		primaryIstiod := fakeIstiodDeployment("primary", true)
+		primaryIstiod.Name = "istiod-custom-mesh"
+		primaryIstiod.Namespace = "istio-custom"
+		primaryIstiod.Labels[config.IstioRevisionLabel] = "custom-mesh"
+		primaryIstiod.Spec.Template.Spec.Containers[0].Env = append(
+			primaryIstiod.Spec.Template.Spec.Containers[0].Env,
+			core_v1.EnvVar{Name: "PILOT_ENABLE_AMBIENT", Value: "true"},
+		)
+
+		primaryCM := &core_v1.ConfigMap{
+			ObjectMeta: v1.ObjectMeta{
+				Name:      "istio-custom-mesh",
+				Namespace: "istio-custom",
+				Labels:    map[string]string{config.IstioRevisionLabel: "custom-mesh"},
+			},
+			Data: map[string]string{
+				"mesh": "enableAutoMtls: true\nrootNamespace: istio-custom\n",
+			},
+		}
+
+		primaryObjects := []runtime.Object{
+			primaryIstiod,
+			primaryCM,
+			certtest.FakeIstioCertificateConfigMap("istio-custom"),
+			&core_v1.Namespace{ObjectMeta: v1.ObjectMeta{Name: "istio-custom"}},
+			// Same-named namespace on primary is NOT enrolled in the mesh.
+			&core_v1.Namespace{ObjectMeta: v1.ObjectMeta{Name: "shared-app"}},
+		}
+
+		remoteObjects := []runtime.Object{
+			certtest.FakeIstioCertificateConfigMap("istio-custom"),
+			&core_v1.Namespace{ObjectMeta: v1.ObjectMeta{
+				Name:        "istio-custom",
+				Annotations: map[string]string{"topology.istio.io/controlPlaneClusters": "primary"},
+			}},
+			// "shared-app" is Ambient-enrolled ONLY on the remote cluster.
+			&core_v1.Namespace{ObjectMeta: v1.ObjectMeta{
+				Name:   "shared-app",
+				Labels: map[string]string{config.IstioAmbientNamespaceLabel: config.IstioAmbientNamespaceLabelValue},
+			}},
+		}
+
+		clients := map[string]kubernetes.ClientInterface{
+			"primary": kubetest.NewFakeK8sClient(primaryObjects...),
+			"remote":  kubetest.NewFakeK8sClient(remoteObjects...),
+		}
+		kialiCache := cache.NewTestingCacheWithClients(t, clients, *conf)
+		discovery := istio.NewDiscovery(clients, kialiCache, conf)
+
+		mesh, err := discovery.Mesh(context.Background())
+		require.NoError(err)
+		require.Len(mesh.ControlPlanes, 1)
+		require.Len(mesh.ControlPlanes[0].ManagedNamespaces, 1)
+		require.Equal("remote", mesh.ControlPlanes[0].ManagedNamespaces[0].Cluster)
+		require.Equal("shared-app", mesh.ControlPlanes[0].ManagedNamespaces[0].Name)
+
+		require.Equal("istio-custom", discovery.GetRootNamespace(context.Background(), "remote", "shared-app"))
+		require.Empty(discovery.GetRootNamespace(context.Background(), "primary", "shared-app"))
 	})
 }
