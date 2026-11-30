@@ -542,3 +542,154 @@ func fakeMeshPeerAuthenticationWithMtlsMode(name, mTLSmode string) []*security_v
 func fakeMeshPeerAuthentication(name string, mtls *api_security_v1.PeerAuthentication_MutualTLS) []*security_v1.PeerAuthentication {
 	return []*security_v1.PeerAuthentication{data.CreateEmptyMeshPeerAuthentication(name, mtls)}
 }
+
+func TestAmbientNamespaceMTLSWithCustomIstioCRRevision(t *testing.T) {
+	assert := assert.New(t)
+	conf := config.NewConfig()
+	conf.Deployment.ClusterWideAccess = true
+	kubernetes.SetConfig(t, *conf)
+
+	ambientLabels := map[string]string{config.IstioAmbientNamespaceLabel: config.IstioAmbientNamespaceLabelValue}
+	meshPA := fakeStrictPeerAuthn("default", "istio-custom")
+
+	objs := []runtime.Object{
+		kubetest.FakeNamespace("istio-custom"),
+		kubetest.FakeNamespaceWithLabels("orders-ambient", ambientLabels),
+	}
+	objs = append(objs, kubernetes.ToRuntimeObjects(meshPA)...)
+
+	k8s := kubetest.NewFakeK8sClient(objs...)
+	discovery := &istiotest.FakeDiscovery{
+		MeshReturn: models.Mesh{
+			ControlPlanes: []models.ControlPlane{{
+				Cluster:         &models.KubeCluster{Name: conf.KubernetesConfig.ClusterName},
+				IsAmbient:       true,
+				IstiodName:      "istiod-custom-mesh",
+				IstiodNamespace: "istio-custom",
+				ManagedNamespaces: []models.Namespace{
+					{
+						Cluster:   conf.KubernetesConfig.ClusterName,
+						IsAmbient: true,
+						Labels:    ambientLabels,
+						Name:      "orders-ambient",
+						Revision:  "custom-mesh",
+					},
+				},
+				MeshConfig:    meshConfigWithAutomTLSEnabled,
+				Revision:      "custom-mesh",
+				RootNamespace: "istio-custom",
+			}},
+		},
+	}
+
+	tlsService := NewLayerBuilder(t, conf).WithClient(k8s).WithDiscovery(discovery).Build().TLS
+
+	meshWide, err := tlsService.MeshWidemTLSStatus(context.Background(), conf.KubernetesConfig.ClusterName, "custom-mesh")
+	assert.NoError(err)
+	assert.Equal(MTLSEnabled, meshWide.Status)
+
+	nsStatus, err := tlsService.NamespaceWidemTLSStatus(context.Background(), "orders-ambient", conf.KubernetesConfig.ClusterName)
+	assert.NoError(err)
+	assert.Equal(MTLSUnsetInheritedStrict, nsStatus.Status)
+
+	clusterStatuses, err := tlsService.ClusterWideNSmTLSStatus(
+		context.Background(),
+		[]models.Namespace{
+			{Name: "istio-custom"},
+			{Name: "orders-ambient", IsAmbient: true, Labels: ambientLabels},
+		},
+		conf.KubernetesConfig.ClusterName,
+	)
+	assert.NoError(err)
+	assert.Len(clusterStatuses, 2)
+	statusByNS := map[string]string{}
+	for _, s := range clusterStatuses {
+		statusByNS[s.Namespace] = s.Status
+	}
+	assert.Equal(MTLSEnabled, statusByNS["istio-custom"])
+	assert.Equal(MTLSUnsetInheritedStrict, statusByNS["orders-ambient"])
+
+	t.Run("falls back to ControlPlane EffectiveRevision when Tag is set and namespace Revision is empty", func(t *testing.T) {
+		taggedCP := &models.ControlPlane{
+			Cluster:         &models.KubeCluster{Name: conf.KubernetesConfig.ClusterName},
+			IsAmbient:       true,
+			IstiodName:      "istiod-1-28-0",
+			IstiodNamespace: "istio-custom",
+			Revision:        "1-28-0",
+			RootNamespace:   "istio-custom",
+			Tag: &models.Tag{
+				Cluster:  conf.KubernetesConfig.ClusterName,
+				Name:     "prod",
+				Revision: "1-28-0",
+			},
+		}
+		// Unlabeled namespace (no ns.Revision and no istio.io/rev label) resolves to tag "prod" via EffectiveRevision.
+		unlabeledNS := &models.Namespace{
+			Cluster:   conf.KubernetesConfig.ClusterName,
+			IsAmbient: true,
+			Labels:    ambientLabels,
+			Name:      "orders-ambient",
+		}
+		assert.Equal("prod", resolveNamespaceRevision(conf.KubernetesConfig.ClusterName, unlabeledNS, taggedCP))
+		assert.Equal("prod", resolveNamespaceRevision(conf.KubernetesConfig.ClusterName, nil, taggedCP))
+	})
+
+	t.Run("ignores same-named managed namespaces from remote clusters in MeshWidemTLSStatus", func(t *testing.T) {
+		// "shared-name" on the primary cluster is NOT part of the mesh and has a DISABLE DestinationRule,
+		// while a namespace also named "shared-name" IS managed by the control plane on "cluster-remote".
+		// MeshWidemTLSStatus on the primary cluster must not falsely match the local un-enrolled "shared-name".
+		disabledDR := []*networking_v1.DestinationRule{
+			data.AddTrafficPolicyToDestinationRule(
+				data.CreateDisabledMTLSTrafficPolicyForDestinationRules(),
+				data.CreateEmptyDestinationRule("shared-name", "disable-mtls", "*.local"),
+			),
+		}
+		mcObjs := []runtime.Object{
+			kubetest.FakeNamespace("istio-custom"),
+			kubetest.FakeNamespaceWithLabels("orders-ambient", ambientLabels),
+			kubetest.FakeNamespace("shared-name"),
+		}
+		mcObjs = append(mcObjs, kubernetes.ToRuntimeObjects(meshPA)...)
+		mcObjs = append(mcObjs, kubernetes.ToRuntimeObjects(disabledDR)...)
+
+		mcK8s := kubetest.NewFakeK8sClient(mcObjs...)
+		mcDiscovery := &istiotest.FakeDiscovery{
+			MeshReturn: models.Mesh{
+				ControlPlanes: []models.ControlPlane{{
+					Cluster:         &models.KubeCluster{Name: conf.KubernetesConfig.ClusterName},
+					IsAmbient:       true,
+					IstiodName:      "istiod-custom-mesh",
+					IstiodNamespace: "istio-custom",
+					ManagedClusters: []*models.KubeCluster{
+						{Name: conf.KubernetesConfig.ClusterName},
+						{Name: "cluster-remote"},
+					},
+					ManagedNamespaces: []models.Namespace{
+						{
+							Cluster:   conf.KubernetesConfig.ClusterName,
+							IsAmbient: true,
+							Labels:    ambientLabels,
+							Name:      "orders-ambient",
+							Revision:  "custom-mesh",
+						},
+						{
+							Cluster:   "cluster-remote",
+							IsAmbient: true,
+							Labels:    ambientLabels,
+							Name:      "shared-name",
+							Revision:  "custom-mesh",
+						},
+					},
+					MeshConfig:    meshConfigWithAutomTLSEnabled,
+					Revision:      "custom-mesh",
+					RootNamespace: "istio-custom",
+				}},
+			},
+		}
+
+		mcTLSService := NewLayerBuilder(t, conf).WithClient(mcK8s).WithDiscovery(mcDiscovery).Build().TLS
+		status, err := mcTLSService.MeshWidemTLSStatus(context.Background(), conf.KubernetesConfig.ClusterName, "custom-mesh")
+		assert.NoError(err)
+		assert.Equal(MTLSEnabled, status.Status)
+	})
+}
