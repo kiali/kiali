@@ -6,6 +6,7 @@ import { classes } from 'typestyle';
 import { location, router } from '../../app/History';
 import { PFColors } from 'components/Pf/PfColors';
 import { isKioskMode } from '../../utils/SearchParamUtils';
+import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 import { contrastContentNest } from 'styles/ThemeSurfaces';
 import { CustomTimeTabsProvider } from './CustomTimeTabs';
@@ -35,18 +36,43 @@ const tabStyle = kialiStyle({
   $nest: contrastContentNest()
 });
 
+// Grid layout: the tab row and the actions toolbar share the first row as separate
+// columns, so the toolbar sits beside the tabs in normal flow instead of floating
+// over them. The old absolute overlay covered the rightmost tabs, making them
+// unclickable whenever the toolbar was rendered.
 const flexTabWrapperStyle = kialiStyle({
-  display: 'flex',
+  display: 'grid',
   flex: 1,
-  flexDirection: 'column',
+  gridTemplateColumns: 'minmax(0, 1fr) auto',
+  gridTemplateRows: 'auto minmax(0, 1fr)',
   minHeight: 0,
-  position: 'relative'
+  position: 'relative',
+  $nest: {
+    '& > .pf-v6-c-tabs': {
+      gridColumn: '1 / 2',
+      gridRow: 1
+    },
+    '& > .pf-v6-c-tab-content': {
+      gridColumn: '1 / -1',
+      gridRow: 2
+    },
+    '&::after': {
+      alignSelf: 'end',
+      borderBlockEnd: 'var(--pf-t--global--border--width--regular) solid var(--pf-t--global--border--color--default)',
+      content: '""',
+      gridColumn: '2 / -1',
+      gridRow: 1,
+      pointerEvents: 'none'
+    }
+  }
 });
 
 const actionsToolbarStyle = kialiStyle({
-  position: 'absolute',
-  right: 0,
-  top: 0,
+  alignSelf: 'center',
+  gridColumn: '2 / -1',
+  gridRow: 1,
+  justifySelf: 'end',
+  paddingLeft: PFSpacer.sm,
   zIndex: 1
 });
 
