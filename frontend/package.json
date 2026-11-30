@@ -91,7 +91,7 @@
     "prepare": "cd .. && husky frontend/.husky",
     "prettier": "prettier --write \"**/*.{ts,tsx,scss,json}\"",
     "start": "npm run start:kiali",
-    "start:kiali": "npm run i18n && REACT_APP_VERSION=$npm_package_version REACT_APP_NAME=$npm_package_name REACT_APP_GIT_HASH=$(git rev-parse HEAD) rsbuild dev",
+    "start:kiali": "REACT_APP_VERSION=$npm_package_version REACT_APP_NAME=$npm_package_name REACT_APP_GIT_HASH=$(git rev-parse HEAD) rsbuild dev",
     "msw:init": "[ -f public/mockServiceWorker.js ] || npx msw init public/ --save=false",
     "start:mock": "npm run generate:chatbot-conversations && npm run msw:init && REACT_APP_MOCK_API=true npm run start:kiali",
     "test": "TZ=UTC tsc -p . && TZ=UTC TEST_RUNNER=1 rstest run",
