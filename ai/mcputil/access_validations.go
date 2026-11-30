@@ -69,12 +69,11 @@ const maxPointsPerSeries = 10000
 // "2h" or "1d". Without them, the older `queryTime` (Unix seconds) and `duration` arguments apply.
 func metricsTimeWindow(args map[string]interface{}, now time.Time) (time.Time, time.Time, error) {
 	end := now
-	if to := GetStringArg(args, "to"); to != "" {
-		parsed, err := time.Parse(time.RFC3339, to)
-		if err != nil {
+	if GetStringArg(args, "to") != "" {
+		end = GetTimeArg(args, "to")
+		if end.IsZero() {
 			return time.Time{}, time.Time{}, errors.New("bad request, query parameter 'to' must be an RFC3339 timestamp such as '2026-01-02T15:04:05Z'")
 		}
-		end = parsed
 	} else if queryTime := GetStringArg(args, "queryTime"); queryTime != "" {
 		num, err := strconv.ParseInt(queryTime, 10, 64)
 		if err != nil {
@@ -85,7 +84,7 @@ func metricsTimeWindow(args map[string]interface{}, now time.Time) (time.Time, t
 
 	var start time.Time
 	if since := GetStringArg(args, "since"); since != "" {
-		if parsed, err := time.Parse(time.RFC3339, since); err == nil {
+		if parsed := GetTimeArg(args, "since"); !parsed.IsZero() {
 			start = parsed
 		} else if d, err := model.ParseDuration(since); err == nil && d > 0 {
 			start = end.Add(-time.Duration(d))
@@ -134,9 +133,9 @@ func extractBaseMetricsQueryParams(args map[string]interface{}, q *prometheus.Ra
 	} else {
 		return errors.New("bad request, cannot parse query parameter 'step'")
 	}
-	// A long since/to window at the default step can exceed the Prometheus limit on points per
-	// series, so widen the step unless the caller set one.
-	if GetStringArg(args, "step") == "" && q.Step > 0 {
+	// A long since/to window can exceed the Prometheus limit on points per series, so widen the
+	// step when needed, also when the caller passed one (models often copy the default of 15).
+	if q.Step > 0 {
 		if minStep := q.End.Sub(q.Start) / maxPointsPerSeries; minStep > q.Step {
 			q.Step = (minStep/time.Second + 1) * time.Second
 		}
@@ -188,8 +187,9 @@ func extractBaseMetricsQueryParams(args map[string]interface{}, q *prometheus.Ra
 		}
 	}
 
-	// Adjust start & end times to be a multiple of step
-	if q.Step.Seconds() > 0 {
+	// Adjust start & end times to be a multiple of step. An absolute `since` is kept as given,
+	// so the query does not reach back before the requested window.
+	if q.Step.Seconds() > 0 && GetTimeArg(args, "since").IsZero() {
 		stepInSecs := int64(q.Step.Seconds())
 		q.Start = time.Unix((q.Start.Unix()/stepInSecs)*stepInSecs, 0)
 	}

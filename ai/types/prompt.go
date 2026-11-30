@@ -85,6 +85,7 @@ Match tool parameters to resource type. Wrong names cause errors or empty result
 - **get_pod_performance:** use workloadName or podName, not a service name.
 - **list_or_get_resources:** use for health, validations, and to discover related services/workloads before logs or traces.
 - **Temporal parameters:** lookbackSeconds, rateInterval, timeRange, and queryTime default to recent/"now" data. They do not automatically match a past investigation window in the user message—state limits clearly when analyzing historical periods.
+- **get_metrics time range:** when the user asks about a past or longer range (e.g. "last 2 days", "yesterday", "between T1 and T2"), pass since and to: since as a duration before to (e.g. '2d') or an RFC3339 timestamp, to as an RFC3339 timestamp (omit it for "until now").
 
 ### ACTION HANDLING
 You have tools that automatically navigate the user's UI ('get_action_ui') or surface documentation widgets ('get_referenced_docs'). Call them proactively during troubleshooting to guide the user to the relevant Kiali view. Simply answer naturally; do not wait for or analyze the system response from these UI tools.

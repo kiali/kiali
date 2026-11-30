@@ -71,6 +71,11 @@ func TestMetricsTimeWindow(t *testing.T) {
 			wantStart: time.Unix(1773043200, 0).Add(-10 * time.Minute),
 			wantEnd:   time.Unix(1773043200, 0),
 		},
+		"since and to with fractional seconds": {
+			args:      map[string]interface{}{"since": "2026-03-09T06:30:00.5Z", "to": "2026-03-09T08:00:00.250Z"},
+			wantStart: time.Date(2026, time.March, 9, 6, 30, 0, 500000000, time.UTC),
+			wantEnd:   time.Date(2026, time.March, 9, 8, 0, 0, 250000000, time.UTC),
+		},
 		"invalid to": {
 			args:    map[string]interface{}{"to": "yesterday"},
 			wantErr: "'to' must be an RFC3339 timestamp",
@@ -134,15 +139,48 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 		assert.LessOrEqual(t, int(q.End.Sub(q.Start)/q.Step), maxPointsPerSeries)
 	})
 
-	t.Run("keeps a step the caller set", func(t *testing.T) {
+	t.Run("widens a step the caller set when the range is too long for it", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
 		err := extractBaseMetricsQueryParams(map[string]interface{}{
 			"since": "7d",
 			"to":    "2026-03-09T08:00:00Z",
-			"step":  "30",
+			"step":  "15",
 		}, &q, ns)
 		require.NoError(t, err)
-		assert.Equal(t, 30*time.Second, q.Step)
+		assert.Greater(t, q.Step, 15*time.Second)
+		assert.LessOrEqual(t, int(q.End.Sub(q.Start)/q.Step), maxPointsPerSeries)
+	})
+
+	t.Run("keeps a step the caller set when it fits", func(t *testing.T) {
+		q := prometheus.RangeQuery{}
+		err := extractBaseMetricsQueryParams(map[string]interface{}{
+			"since": "7d",
+			"to":    "2026-03-09T08:00:00Z",
+			"step":  "300",
+		}, &q, ns)
+		require.NoError(t, err)
+		assert.Equal(t, 300*time.Second, q.Step)
+	})
+
+	t.Run("keeps an unaligned absolute since", func(t *testing.T) {
+		q := prometheus.RangeQuery{}
+		err := extractBaseMetricsQueryParams(map[string]interface{}{
+			"since": "2026-03-09T07:00:14Z",
+			"to":    "2026-03-09T07:00:20Z",
+		}, &q, ns)
+		require.NoError(t, err)
+		assert.Equal(t, time.Date(2026, time.March, 9, 7, 0, 14, 0, time.UTC), q.Start.UTC())
+		assert.Equal(t, time.Date(2026, time.March, 9, 7, 0, 20, 0, time.UTC), q.End.UTC())
+	})
+
+	t.Run("still aligns a since duration to the step", func(t *testing.T) {
+		q := prometheus.RangeQuery{}
+		err := extractBaseMetricsQueryParams(map[string]interface{}{
+			"since": "10m",
+			"to":    "2026-03-09T07:00:20Z",
+		}, &q, ns)
+		require.NoError(t, err)
+		assert.Equal(t, time.Date(2026, time.March, 9, 6, 50, 15, 0, time.UTC), q.Start.UTC())
 	})
 
 	t.Run("returns an error for since after to", func(t *testing.T) {
