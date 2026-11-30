@@ -2,6 +2,11 @@
 # Targets for working with the UI from source
 #
 
+.PHONY: i18n
+## i18n: Generate frontend translation catalogs
+i18n: .ensure-yarn-version
+	@cd ${ROOTDIR}/frontend && yarn i18n
+
 ## run-frontend: Run the frontend UI in a local development server. Set KIALI_PROXY_URL to configure the API proxy.
 run-frontend: .ensure-yarn-version
 ifdef YARN_START_URL
