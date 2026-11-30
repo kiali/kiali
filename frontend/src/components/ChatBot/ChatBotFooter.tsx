@@ -28,11 +28,13 @@ const footnoteProps: ChatbotFootnoteProps = {
 };
 
 const aiSettingsStyle = kialiStyle({
-  display: 'inline-flex',
   alignItems: 'center',
-  gap: '0.35rem',
-  paddingLeft: 0,
-  paddingRight: 0
+  display: 'inline-flex',
+  fontSize: 'var(--pf-t--global--font--size--sm)',
+  gap: '0.25rem',
+  marginTop: '0.25rem',
+  minHeight: 0,
+  padding: 0
 });
 
 export const ChatBotFooter: React.FC<ChatBotFooterProps> = ({
@@ -46,6 +48,7 @@ export const ChatBotFooter: React.FC<ChatBotFooterProps> = ({
   const dispatch = useKialiDispatch();
 
   const openAISettings = (): void => {
+    dispatch(GlobalActions.setPreferencesSection('ai'));
     dispatch(GlobalActions.setPreferencesOpen(true));
   };
 
@@ -56,6 +59,7 @@ export const ChatBotFooter: React.FC<ChatBotFooterProps> = ({
         className={aiSettingsStyle}
         data-test="chatbot-ai-settings"
         icon={<WrenchIcon />}
+        isInline
         onClick={openAISettings}
         variant={ButtonVariant.link}
       >

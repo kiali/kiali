@@ -36,6 +36,12 @@ export type UseOpenAIChat = () => OpenAIChatFn;
 export const AIChatContext = React.createContext<OpenAIChatFn | undefined>(undefined);
 
 export type TroubleshootInteractionRequest = {
+  /**
+   * Hidden MCP/tool guidance stored in chatContext (not shown as the user prompt).
+   * Used by Health History so tool hints stay off the editable prompt text.
+   */
+  chatContext?: string;
+  /** Optional visible context prepended to the user prompt text. */
   context?: string;
   description?: string;
   intro?: string;
@@ -79,6 +85,8 @@ export const useAIInteraction = (openAIChat?: OpenAIChatFn): AIInteractionResult
       state.ai?.enabled && state.ai?.chat?.enabled && state.ai?.chat?.allowed && !isKiosk(state.globalState?.kiosk)
     )
   );
+  // Applied for external chat here; for Kiali chat, Prompt.tsx honors the same preference
+  // when processing pendingPrompt (fill input vs submit immediately).
   const reviewPromptBeforeSend = useKialiSelector(state => Boolean(state.ai?.chat?.reviewPromptBeforeSend));
 
   // OSSMC has no Kiali chatbot: Ask / Fix follow openAIChat only (Lightspeed).
@@ -158,10 +166,15 @@ export const useAIInteraction = (openAIChat?: OpenAIChatFn): AIInteractionResult
         (request.problem !== undefined || request.description !== undefined
           ? buildTroubleshootIntro(request.problem, request.description)
           : undefined);
+      if (request.chatContext) {
+        dispatch(ChatAIActions.setChatContext(request.chatContext));
+      }
       if (externalChat) {
         openExternalChat(intro ? `${intro}\n\n${text}` : text);
         return;
       }
+      // setPendingPrompt opens the chat; Prompt.tsx applies reviewPromptBeforeSend
+      // (place text in the input vs submit immediately).
       dispatch(
         ChatAIActions.setPendingPrompt({
           interactionMode: 'troubleshoot',

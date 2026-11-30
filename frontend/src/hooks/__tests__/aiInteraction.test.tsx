@@ -10,21 +10,28 @@ import * as NavigationUtils from '../../utils/NavigationUtils';
 
 type TestState = {
   ai: {
-    chat: { allowed: boolean; enabled: boolean };
+    chat: { allowed: boolean; enabled: boolean; reviewPromptBeforeSend: boolean };
     enabled: boolean;
   };
   globalState: { kiosk: string };
 };
 
 const createTestStore = (
-  overrides?: Partial<{ aiEnabled: boolean; chatAllowed: boolean; chatEnabled: boolean; kiosk: string }>
+  overrides?: Partial<{
+    aiEnabled: boolean;
+    chatAllowed: boolean;
+    chatEnabled: boolean;
+    kiosk: string;
+    reviewPromptBeforeSend: boolean;
+  }>
 ): { dispatched: KialiAppAction[]; store: ReturnType<typeof createStore> } => {
   const dispatched: KialiAppAction[] = [];
   const initialState: TestState = {
     ai: {
       chat: {
         allowed: overrides?.chatAllowed ?? true,
-        enabled: overrides?.chatEnabled ?? true
+        enabled: overrides?.chatEnabled ?? true,
+        reviewPromptBeforeSend: overrides?.reviewPromptBeforeSend ?? false
       },
       enabled: overrides?.aiEnabled ?? true
     },
@@ -65,6 +72,16 @@ const HookConsumer: React.FC<{ openAIChat?: OpenAIChatFn }> = ({ openAIChat }) =
         }
       >
         Troubleshoot With Context
+      </button>
+      <button
+        onClick={() =>
+          troubleshoot({
+            chatContext: 'Health history investigation: MCP tools',
+            prompt: 'Investigate reviews-v1'
+          })
+        }
+      >
+        Troubleshoot With Chat Context
       </button>
       <button onClick={() => troubleshoot('Direct troubleshoot prompt')}>Troubleshoot Direct</button>
     </div>
@@ -119,6 +136,33 @@ describe('useAIInteraction', () => {
         text: 'Direct troubleshoot prompt'
       })
     );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Troubleshoot With Chat Context' }));
+    expect(dispatched).toContainEqual(ChatAIActions.setChatContext('Health history investigation: MCP tools'));
+    expect(dispatched).toContainEqual(
+      ChatAIActions.setPendingPrompt({
+        interactionMode: 'troubleshoot',
+        text: 'Investigate reviews-v1'
+      })
+    );
+  });
+
+  it('honors reviewPromptBeforeSend for external chat submitImmediately', () => {
+    rstest.spyOn(NavigationUtils, 'isOSSMC').mockReturnValue(true);
+    const calls: unknown[][] = [];
+    const openAIChat: OpenAIChatFn = (...args) => {
+      calls.push(args);
+    };
+    const { store } = createTestStore({ reviewPromptBeforeSend: true });
+
+    render(
+      <Provider store={store}>
+        <HookConsumer openAIChat={openAIChat} />
+      </Provider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Chat' }));
+    expect(calls).toContainEqual(['What is wrong with productpage?', undefined, false]);
   });
 
   it('ignores empty prompts even when chat is allowed', () => {

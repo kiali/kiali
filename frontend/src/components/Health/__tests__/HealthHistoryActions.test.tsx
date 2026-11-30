@@ -3,23 +3,24 @@ import { HealthHistoryActions } from '../HealthHistoryActions';
 import { HealthStatusRibbon } from '../HealthStatusRibbon';
 import { CustomTimeTabsContext } from 'components/Tab/CustomTimeTabs';
 import type { Datapoint } from 'types/Metrics';
-import { ChatAIActions } from 'actions/ChatAIActions';
-import { ActionKeys } from 'actions/ActionKeys';
 
-const mockDispatch = rstest.fn();
+const mockTroubleshoot = rstest.fn();
+const mockAIInteraction = {
+  chatAllowed: true,
+  chatEnabled: true,
+  troubleshoot: mockTroubleshoot
+};
+
 const mockSelectorState = {
-  ai: { chat: { allowed: true } },
-  globalState: { kiosk: '' },
   userSettings: { duration: 60 }
 };
 
 rstest.mock('hooks/redux', () => ({
-  useKialiDispatch: () => mockDispatch,
   useKialiSelector: (selector: (state: unknown) => unknown) => selector(mockSelectorState)
 }));
 
-rstest.mock('components/ChatBot/hooks/useChatAIEnabled', () => ({
-  useChatAIEnabled: () => true
+rstest.mock('hooks/aiInteraction', () => ({
+  useAIInteraction: () => mockAIInteraction
 }));
 
 rstest.mock('components/Link/KialiLink', () => ({
@@ -52,9 +53,9 @@ describe('health history click actions', () => {
   const startTime = Date.UTC(2026, 9, 14, 12) / 1000;
 
   beforeEach(() => {
-    mockDispatch.mockClear();
-    mockSelectorState.ai.chat.allowed = true;
-    mockSelectorState.globalState.kiosk = '';
+    mockTroubleshoot.mockClear();
+    mockAIInteraction.chatAllowed = true;
+    mockAIInteraction.chatEnabled = true;
   });
   const setup = (
     rangeStart = startTime,
@@ -233,32 +234,28 @@ describe('health history click actions', () => {
     expect(onSelect).toHaveBeenCalledWith('logs', { from: (startTime + 900) * 1000, to: (startTime + 2700) * 1000 });
   });
 
-  it('fills the AI chat prompt and opens troubleshoot mode when AI Chat is clicked', async () => {
+  it('uses useAIInteraction.troubleshoot with prompt and chatContext when AI Chat is clicked', async () => {
     const { ribbon } = setup();
     fireEvent.click(ribbon, { clientX: 300 });
     fireEvent.change(screen.getByRole('combobox', { name: 'Investigation Time Range' }), {
       target: { value: '1800' }
     });
     fireEvent.click(await screen.findByTestId('health-history-troubleshoot-ai'));
-    const queryCall = mockDispatch.mock.calls.find(([action]) => action?.type === ActionKeys.CHAT_AI_SET_QUERY);
-    const contextCall = mockDispatch.mock.calls.find(([action]) => action?.type === ActionKeys.CHAT_AI_SET_CONTEXT);
-    const payload = String(queryCall?.[0]?.payload);
-    const contextPayload = String(contextCall?.[0]?.payload);
-    expect(payload).toContain('reviews-v1');
-    expect(payload).toContain('workload');
-    expect(payload).toContain('30 minutes');
-    expect(payload).toContain('notable events, changes, or anomalies');
-    expect(payload).not.toContain('MCP tools');
-    expect(contextPayload).toContain('Health history investigation');
-    expect(contextPayload).toContain('get_metrics');
-    expect(payload).toMatch(/\d/);
-    expect(mockDispatch).toHaveBeenCalledWith(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
-    expect(mockDispatch).toHaveBeenCalledWith(ChatAIActions.setChatVisible(true));
+    expect(mockTroubleshoot).toHaveBeenCalledTimes(1);
+    const request = mockTroubleshoot.mock.calls[0][0];
+    expect(request.prompt).toContain('reviews-v1');
+    expect(request.prompt).toContain('workload');
+    expect(request.prompt).toContain('30 minutes');
+    expect(request.prompt).toContain('notable events, changes, or anomalies');
+    expect(request.prompt).not.toContain('MCP tools');
+    expect(request.chatContext).toContain('Health history investigation');
+    expect(request.chatContext).toContain('get_metrics');
+    expect(request.prompt).toMatch(/\d/);
     await waitFor(() => expect(screen.queryByTestId('health-history-actions')).not.toBeInTheDocument());
   });
 
   it('hides AI Chat when chat is not allowed for the user', async () => {
-    mockSelectorState.ai.chat.allowed = false;
+    mockAIInteraction.chatAllowed = false;
     const { ribbon } = setup();
     fireEvent.click(ribbon, { clientX: 300 });
     await screen.findByTestId('health-history-actions');
