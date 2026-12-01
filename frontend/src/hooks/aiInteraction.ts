@@ -63,9 +63,13 @@ export type AIInteractionResult = {
 
 export const buildTroubleshootIntro = (problem?: string, description?: string): string => {
   const heading = problem?.trim() ? problem : t('Troubleshooting');
-  return description
-    ? t('We are going to try to fix {{problem}}: {{description}}.', { description, problem: heading })
-    : t('We are going to try to fix {{problem}}.', { problem: heading });
+  const proposal = description
+    ? t('We are going to analyze the issue and make a proposal to fix {{problem}}: {{description}}.', {
+        description,
+        problem: heading
+      })
+    : t('We are going to analyze the issue and make a proposal to fix {{problem}}.', { problem: heading });
+  return `${proposal} ${t('Nothing will be changed without your approval.')}`;
 };
 
 const promptText = (request: PendingChatPrompt | string): string =>

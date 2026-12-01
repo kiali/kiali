@@ -50,8 +50,6 @@ export interface GlobalState {
   readonly language: string;
   readonly loadingCounter: number;
   readonly preferencesOpen: boolean;
-  /** Optional section to highlight when Preferences opens (e.g. 'ai' from the chatbot footer). */
-  readonly preferencesSection?: string;
   readonly systemAppearanceRevision: number;
   readonly theme: string;
 }

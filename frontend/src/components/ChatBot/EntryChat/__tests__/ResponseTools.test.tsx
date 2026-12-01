@@ -1,11 +1,65 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { store } from 'store/ConfigStore';
 import { ChatAIActions } from 'actions/ChatAIActions';
 import { ResponseTools } from '../ResponseTools';
+import { CONTENT_PREVIEW_CHARS } from '../toolResponseMarkdown';
 
-// Stable entry ID used across all tests in this file
+rstest.mock('@patternfly/chatbot', () => {
+  const ReactModule = require('react');
+  return {
+    MarkdownContent: ({ content, shouldRetainStyles }: { content?: string; shouldRetainStyles?: boolean }) =>
+      ReactModule.createElement(
+        'pre',
+        {
+          'data-retain-styles': shouldRetainStyles ? 'true' : undefined,
+          'data-test': 'tool-body'
+        },
+        content
+      ),
+    ToolCall: ({
+      isLoading,
+      loadingText,
+      titleText
+    }: {
+      isLoading?: boolean;
+      loadingText?: string;
+      titleText?: string;
+    }) =>
+      ReactModule.createElement(
+        'div',
+        { 'data-loading': isLoading ? 'true' : undefined, 'data-test': 'mock-tool-call' },
+        isLoading ? loadingText : titleText
+      ),
+    ToolResponse: ({
+      body,
+      shouldRetainStyles,
+      subheading,
+      toggleContent
+    }: {
+      body?: React.ReactNode;
+      shouldRetainStyles?: boolean;
+      subheading?: string;
+      toggleContent?: React.ReactNode;
+    }) =>
+      ReactModule.createElement(
+        'div',
+        {
+          'data-retain-styles': shouldRetainStyles ? 'true' : undefined,
+          'data-test': 'mock-tool-response'
+        },
+        ReactModule.createElement('button', { type: 'button' }, toggleContent),
+        subheading && ReactModule.createElement('div', { 'data-test': 'tool-subheading' }, subheading),
+        body && ReactModule.createElement('div', { 'data-test': 'tool-response-body' }, body)
+      )
+  };
+});
+
 const ENTRY_ID = 'rt-test-entry';
+
+const longJsonContent = JSON.stringify({
+  items: Array.from({ length: 80 }, (_, index) => ({ id: index, name: `workload-${index}` }))
+});
 
 const renderResponseTools = (entryIndex = 0): ReturnType<typeof render> =>
   render(
@@ -14,9 +68,6 @@ const renderResponseTools = (entryIndex = 0): ReturnType<typeof render> =>
     </Provider>
   );
 
-/**
- * Dispatch a tool update for the fixed test entry.
- */
 const addTool = (toolID: string, tool: Record<string, unknown>): void => {
   store.dispatch(ChatAIActions.setChatHistoryUpdateTool({ id: ENTRY_ID, toolID, tool: tool as any }));
 };
@@ -29,121 +80,87 @@ describe('ResponseTools', () => {
         entry: { id: ENTRY_ID, who: 'ai', text: '', isStreaming: false, isCancelled: false, isTruncated: false }
       })
     );
-    // Reset any open-tool state carried over from prior tests
     store.dispatch(ChatAIActions.clearOpenTool());
   });
 
-  // ── Label rendering ───────────────────────────────────────────────────────────
-
-  describe('label rendering', () => {
-    it('renders a label with the tool name', () => {
-      addTool('t1', { name: 'get_pods', args: {}, content: '', status: 'success' });
-      renderResponseTools();
-      expect(screen.getByTestId('ai-tool-label-get_pods')).toBeInTheDocument();
-      expect(screen.getByText('get_pods')).toBeInTheDocument();
-    });
-
-    it('renders multiple tool labels', () => {
-      addTool('t1', { name: 'get_pods', args: {}, content: '', status: 'success' });
-      addTool('t2', { name: 'get_services', args: {}, content: '', status: 'success' });
-      renderResponseTools();
-      expect(screen.getByTestId('ai-tool-label-get_pods')).toBeInTheDocument();
-      expect(screen.getByTestId('ai-tool-label-get_services')).toBeInTheDocument();
-    });
-  });
-
-  // ── Tool status icons ─────────────────────────────────────────────────────────
-
-  describe('tool status icons', () => {
-    it('renders a spinner (progressbar) for a running tool', () => {
-      addTool('t1', { name: 'list_services', args: {}, content: '', isRunning: true });
-      renderResponseTools();
-      // PF Spinner renders role="progressbar"
-      expect(screen.getByRole('progressbar')).toBeInTheDocument();
-    });
-
-    it('does not render a spinner for a completed tool', () => {
-      addTool('t1', { name: 'list_services', args: {}, content: 'done', status: 'success' });
-      renderResponseTools();
-      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-    });
-
-    it('renders a red label for an error tool', () => {
-      addTool('t1', { name: 'failing_tool', args: {}, content: '', status: 'error' });
-      renderResponseTools();
-      const label = screen.getByTestId('ai-tool-label-failing_tool');
-      // PatternFly sets a color class; verify the element exists in the DOM
-      expect(label).toBeInTheDocument();
-    });
-
-    it('renders a yellow label for a truncated tool', () => {
-      addTool('t1', { name: 'big_output', args: {}, content: '', status: 'truncated' });
-      renderResponseTools();
-      expect(screen.getByTestId('ai-tool-label-big_output')).toBeInTheDocument();
-    });
-
-    it('renders a blue label for a tool with a UI resource URI', () => {
-      addTool('t1', { name: 'kiali_resource', args: {}, content: '', uiResourceUri: '/kiali/graph' });
-      renderResponseTools();
-      expect(screen.getByTestId('ai-tool-label-kiali_resource')).toBeInTheDocument();
-    });
-
-    it('renders a grey denied label for a denied tool (no outline variant)', () => {
-      addTool('t1', { name: 'delete_ns', args: {}, content: '', isDenied: true });
-      renderResponseTools();
-      const label = screen.getByTestId('ai-tool-label-delete_ns');
-      expect(label).toBeInTheDocument();
-      // Denied labels do not carry the "outline" modifier class
-      expect(label.className).not.toMatch(/outline/);
-    });
-  });
-
-  // ── User-approval filtering ───────────────────────────────────────────────────
-
-  describe('user approval filtering', () => {
-    it('hides a pending user-approval tool (awaiting decision)', () => {
-      addTool('t1', { name: 'awaiting_approval', args: {}, content: '', isUserApproval: true });
-      renderResponseTools();
-      expect(screen.queryByTestId('ai-tool-label-awaiting_approval')).not.toBeInTheDocument();
-    });
-
-    it('shows an approved user-approval tool', () => {
+  describe('markdown tool responses', () => {
+    it('renders JSON tool output as markdown with retained styles', () => {
       addTool('t1', {
-        name: 'approved_tool',
-        args: {},
-        content: '',
-        isUserApproval: true,
-        isApproved: true
+        name: 'get_pods',
+        args: { namespace: 'bookinfo' },
+        content: '{"pods":[{"name":"details-v1"}]}',
+        status: 'success'
       });
       renderResponseTools();
-      expect(screen.getByTestId('ai-tool-label-approved_tool')).toBeInTheDocument();
+
+      expect(screen.getByTestId('ai-tool-response-get_pods')).toBeInTheDocument();
+      expect(screen.getByTestId('mock-tool-response')).toHaveAttribute('data-retain-styles', 'true');
+      expect(screen.getByTestId('tool-response-body')).toBeInTheDocument();
+
+      const body = screen.getByTestId('tool-body').textContent ?? '';
+      expect(body).toContain('```json');
+      expect(body).toContain('"namespace": "bookinfo"');
+      expect(body).toContain('"name": "details-v1"');
     });
 
-    it('shows a denied user-approval tool', () => {
+    it('does not show View full response when content fits the preview', () => {
       addTool('t1', {
-        name: 'denied_tool',
+        name: 'get_pods',
         args: {},
-        content: '',
-        isUserApproval: true,
+        content: '{"ok":true}',
+        status: 'success'
+      });
+      renderResponseTools();
+
+      expect(screen.queryByTestId('ai-tool-view-full-response-get_pods')).not.toBeInTheDocument();
+      expect(formatToolPayloadLength(longJsonContent)).toBeGreaterThan(CONTENT_PREVIEW_CHARS);
+    });
+
+    it('shows View full response only when the JSON preview is truncated', () => {
+      expect(formatToolPayloadLength(longJsonContent)).toBeGreaterThan(CONTENT_PREVIEW_CHARS);
+
+      addTool('t1', {
+        name: 'get_pods',
+        args: {},
+        content: longJsonContent,
+        status: 'success'
+      });
+      renderResponseTools();
+
+      const body = screen.getByTestId('tool-body').textContent ?? '';
+      expect(body).toContain('…');
+      expect(screen.getByTestId('tool-response-body')).toContainElement(
+        screen.getByTestId('ai-tool-view-full-response-get_pods')
+      );
+    });
+
+    it('renders a loading tool call for a running tool', () => {
+      addTool('t1', { name: 'list_services', args: {}, content: '', isRunning: true });
+      renderResponseTools();
+
+      expect(screen.getByTestId('mock-tool-call')).toHaveAttribute('data-loading', 'true');
+      expect(screen.getByTestId('mock-tool-call').textContent).toMatch(/list_services/);
+    });
+
+    it('does not show View full response for denied tools', () => {
+      addTool('t1', {
+        name: 'delete_ns',
+        args: { ns: 'prod' },
+        content: longJsonContent,
         isDenied: true
       });
       renderResponseTools();
-      expect(screen.getByTestId('ai-tool-label-denied_tool')).toBeInTheDocument();
+
+      expect(screen.queryByTestId('ai-tool-view-full-response-delete_ns')).not.toBeInTheDocument();
     });
   });
 
-  // ── Click interaction ─────────────────────────────────────────────────────────
-
-  describe('click interaction', () => {
-    it('dispatches setOpenTool when a tool label is clicked', () => {
-      addTool('t1', { name: 'get_pods', args: {}, content: '', status: 'success' });
+  describe('details action', () => {
+    it('opens the tool modal when View full response is clicked', () => {
+      addTool('t1', { name: 'get_pods', args: {}, content: longJsonContent, status: 'success' });
       renderResponseTools();
 
-      // PF Label renders onClick on an inner <button> element, not the outer wrapper.
-      // Click the button inside the label to trigger the dispatch.
-      const label = screen.getByTestId('ai-tool-label-get_pods');
-      const button = within(label).getByRole('button');
-      fireEvent.click(button);
+      fireEvent.click(screen.getByTestId('ai-tool-view-full-response-get_pods'));
 
       const state = store.getState();
       expect(state.ai.chat.openTool.get('id')).toBe('t1');
@@ -151,3 +168,5 @@ describe('ResponseTools', () => {
     });
   });
 });
+
+const formatToolPayloadLength = (content: string): number => JSON.stringify(JSON.parse(content), null, 2).length;

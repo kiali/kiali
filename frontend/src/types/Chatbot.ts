@@ -5,8 +5,14 @@ export type ChatInteractionMode = 'ask' | 'troubleshoot';
 
 // A prompt requested from outside the chatbot. intro is a bot message shown before the query is sent.
 export type PendingChatPrompt = {
+  /** When true, skip review-before-send and submit immediately (e.g. after Yes on intro confirm). */
+  forceSend?: boolean;
+  /** Hide the user bubble when the query is submitted (typical after an intro confirmation). */
+  hideUser?: boolean;
   interactionMode?: ChatInteractionMode;
   intro?: string;
+  /** Reuse an existing AI history entry (confirm card → starting investigation). */
+  reuseEntryId?: string;
   text: string;
 };
 
@@ -127,14 +133,27 @@ type ChatEntryUser = {
   who: 'user';
 };
 
+export type ChatEntryDeepThinking = {
+  body?: string;
+  isLoading?: boolean;
+  subheading?: string;
+  toggleContent?: string;
+};
+
 type ChatEntryAI = {
   actions?: Array<Action>;
+  /** When set with awaitingConfirm, Start investigation sends this prompt. */
+  awaitingConfirm?: boolean;
+  confirmPrompt?: string;
+  deepThinking?: ChatEntryDeepThinking;
   error?: ErrorType;
   id: string;
   isCancelled: boolean;
   isStreaming: boolean;
   isTruncated: boolean;
   references?: Array<ReferencedDoc>;
+  /** Hide Message copy/share actions (confirm intros, investigation thinking). */
+  suppressCopy?: boolean;
   text?: string;
   tools?: ImmutableMap<string, Tool>;
   who: 'ai';

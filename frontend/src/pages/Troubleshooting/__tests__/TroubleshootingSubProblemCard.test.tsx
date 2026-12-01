@@ -122,7 +122,7 @@ describe('TroubleshootingSubProblemCard', () => {
       ChatAIActions.setPendingPrompt({
         interactionMode: 'troubleshoot',
         intro:
-          'We are going to try to fix {{problem}}: {{description}}. {"description":"productpage","problem":"[SP1] productpage errors"}',
+          'We are going to analyze the issue and make a proposal to fix {{problem}}: {{description}}. {"description":"productpage","problem":"[SP1] productpage errors"} Nothing will be changed without your approval.',
         text: expect.stringContaining('Why is productpage failing?')
       })
     );
@@ -295,7 +295,7 @@ describe('TroubleshootingSubProblemCard', () => {
       ChatAIActions.setPendingPrompt({
         interactionMode: 'troubleshoot',
         intro:
-          'We are going to try to fix {{problem}}: {{description}}. {"description":"productpage","problem":"[SP1] productpage errors"}',
+          'We are going to analyze the issue and make a proposal to fix {{problem}}: {{description}}. {"description":"productpage","problem":"[SP1] productpage errors"} Nothing will be changed without your approval.',
         text: expect.stringContaining('Why is productpage failing?')
       })
     );
