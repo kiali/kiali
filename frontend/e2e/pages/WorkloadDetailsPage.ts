@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { gotoConsolePage } from '../utils/navigation';
-import { expectClusterColumnHidden, openDetailsTab } from '../utils/detailsPage';
+import { expectClusterColumnHidden, openDetailsTab, scrollTabIntoView } from '../utils/detailsPage';
 import { expectDetailsTrafficTab } from '../utils/detailsTraffic';
 import { expectMiniGraphReady } from '../utils/graphTopology';
 import { restartWorkload } from '../utils/sidecarInjection';
@@ -524,6 +524,7 @@ export class WorkloadDetailsPage extends BasePage {
   async openWaypointSubtab(subtab: string): Promise<void> {
     const tabs = this.page.locator('#waypoint-details');
     await expect(tabs).toBeVisible();
+    await scrollTabIntoView(tabs, subtab);
     // PF Tabs renders role="tab" buttons; fail fast if the subtab is not rendered.
     await tabs.getByRole('tab', { name: subtab, exact: true }).click();
     await waitForLoadingComplete(this.page);
