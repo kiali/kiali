@@ -553,13 +553,17 @@ func collectCounterByProviderModel(vec *prometheus.CounterVec, match func(map[st
 
 // GetCurrentPeriodUsage returns live CounterVec values for the current week or month.
 // These update in-process on each chat, without waiting for Prometheus to scrape.
+// An empty request matches Ask and Troubleshoot together (shared user budget).
 func GetCurrentPeriodUsage(username string, weekly bool, request string) []PeriodUsageRow {
 	if username == "" {
 		return nil
 	}
 	now := time.Now()
 	match := func(labels map[string]string) bool {
-		if labels[labelUsername] != username || labels[labelRequest] != request {
+		if labels[labelUsername] != username {
+			return false
+		}
+		if request != "" && labels[labelRequest] != request {
 			return false
 		}
 		if weekly {
