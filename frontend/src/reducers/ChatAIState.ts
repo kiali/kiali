@@ -4,21 +4,29 @@ import { updateState } from '../utils/Reducer';
 import type { KialiAppAction } from '../actions/KialiAppAction';
 import { getType } from 'types/typesafeActionsLegacy';
 import { ChatAIActions } from 'actions/ChatAIActions';
+import { LoginActions } from 'actions/LoginActions';
 import { List as ImmutableList, Map as ImmutableMap } from 'immutable';
 import type { ChatAIConfig } from 'types/Chatbot';
+import { invalidateTroubleshootingScans } from 'services/AiTroubleshooting';
 import { readAlwaysNavigatePreference, readReviewPromptBeforeSendPreference } from 'utils/ChatAIPreferences';
-import { readHiddenSubProblemIds } from 'utils/TroubleshootingStorage';
+import { readHiddenSubProblemIds, writeHiddenSubProblemIds } from 'utils/TroubleshootingStorage';
 
 export const INITIAL_AI_RIGHT_VIEW_STATE: AIRightView = {
   allowed: false,
   enabled: false
 };
 
-export const INITIAL_TROUBLESHOOTING_STATE: TroubleshootingAIState = {
+export const clearedTroubleshootingState = (): TroubleshootingAIState => ({
   error: '',
-  hiddenSubProblemIds: readHiddenSubProblemIds(),
+  hiddenSubProblemIds: [],
   issues: [],
   loaded: false
+});
+
+export const INITIAL_TROUBLESHOOTING_STATE: TroubleshootingAIState = {
+  ...clearedTroubleshootingState(),
+  // Restore hide choices after a full page reload in the same browser tab.
+  hiddenSubProblemIds: readHiddenSubProblemIds()
 };
 
 export const INITIAL_CHAT_AI_STATE: ChatAIState = {
@@ -224,6 +232,15 @@ export const AiTroubleshootingStateReducer = (
       return updateState(state, {
         hiddenSubProblemIds: hiddenSubProblemIds.filter(id => id !== action.payload)
       });
+    }
+    // Token-auth logout keeps the SPA alive; drop the previous user's scan so the
+    // next login never shows stale results while a new scan is in flight.
+    case getType(LoginActions.loginRequest):
+    case getType(LoginActions.logoutSuccess):
+    case getType(LoginActions.sessionExpired): {
+      invalidateTroubleshootingScans();
+      writeHiddenSubProblemIds([]);
+      return clearedTroubleshootingState();
     }
     default:
       return state;
