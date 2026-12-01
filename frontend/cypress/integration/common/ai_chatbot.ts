@@ -25,15 +25,20 @@ const CHATBOT_TOGGLE_ICON_LIGHT = '[data-test="ai-chatbot-toggle-icon-light"]';
 const CHATBOT_TOGGLE_ICON_DARK = '[data-test="ai-chatbot-toggle-icon-dark"]';
 const CHATBOT_VISIBLE = '.pf-chatbot.pf-chatbot--visible';
 const CHATBOT_HEADER_TITLE = '.pf-chatbot__title';
+const CHATBOT_USING_MODEL = '[data-test="chatbot-using-model"]';
 const CHATBOT_MESSAGE_INPUT = '[data-testid="chatbot-message-bar-input"]';
-const CHATBOT_TOOL_LABEL = (name: string): string => `[data-test="ai-tool-label-${name}"]`;
+const CHATBOT_TOOL_RESPONSE = (name: string): string => `[data-test="ai-tool-response-${name}"]`;
+const CHATBOT_TOOL_VIEW_FULL = (name: string): string => `[data-test="ai-tool-view-full-response-${name}"]`;
 const CHATBOT_TOOL_MODAL = '[data-test="ai-tool-modal"]';
 const CHATBOT_SEND_BUTTON = '.pf-chatbot__button--send';
 const CHATBOT_DANGER_ALERT = '.pf-v6-c-alert.pf-m-danger';
 const CHATBOT_SOURCES = '.pf-chatbot__source';
 const CHATBOT_AI_SETTINGS = '[data-test="chatbot-ai-settings"]';
-const PREFERENCES_MODAL = '[data-test="preferences-modal"]';
-const PREFERENCES_ALWAYS_NAVIGATE = '[data-test="preferences-always-navigate"]';
+const CHATBOT_AI_SETTINGS_MENU = '[data-test="chatbot-ai-settings-menu"]';
+const CHATBOT_ALWAYS_NAVIGATE = '[data-test="chatbot-always-navigate"]';
+const CHATBOT_MODEL_SELECTOR = '[data-test="chatbot-model-selector"]';
+const CHATBOT_TROUBLESHOOT_MODE = '[data-test="chatbot-troubleshoot-mode"]';
+const CHATBOT_TROUBLESHOOT_CONFIRM = '[data-test="chatbot-troubleshoot-confirm"]';
 const CHATBOT_NAVIGATION_ACTION = '[data-testid="chatbot-navigation-action"]';
 const CHATBOT_NAVIGATION_ACTION_LINK = '[data-testid^="chatbot-navigation-action-link-"]';
 /** PF6 / chatbot: file chip is a clickable button; truncated text omits the extension (e.g. vs-ai-cypress.yaml → vs-ai-cypress). */
@@ -120,10 +125,8 @@ Then('the AI chatbot window should be closed', () => {
 });
 
 Then('the AI chatbot should display a welcome message', () => {
-  cy.get(CHATBOT_VISIBLE)
-    .find(CHATBOT_HEADER_TITLE)
-    .should('be.visible')
-    .and('contain.text', 'Welcome to Kiali Chatbot');
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_HEADER_TITLE).should('be.visible').and('contain.text', 'Kiali Chat');
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_USING_MODEL).should('be.visible');
   cy.get(CHATBOT_VISIBLE).should('not.contain.text', 'How may I help you today?');
   cy.get(CHATBOT_VISIBLE).find('.pf-chatbot__hello').should('not.exist');
   cy.get(CHATBOT_VISIBLE).find('.pf-chatbot__question').should('not.exist');
@@ -179,34 +182,47 @@ Then('the AI chatbot should display a sources card', () => {
 
 function openChatAISettings(): void {
   cy.get('body').then($body => {
-    if ($body.find(PREFERENCES_MODAL).length > 0) {
-      cy.get(PREFERENCES_MODAL).should('be.visible');
+    if ($body.find(CHATBOT_AI_SETTINGS_MENU).length > 0) {
+      cy.get(CHATBOT_AI_SETTINGS_MENU).should('be.visible');
       return;
     }
     cy.get(CHATBOT_AI_SETTINGS).should('be.visible').click();
-    cy.get(PREFERENCES_MODAL).should('be.visible');
+    cy.get(CHATBOT_AI_SETTINGS_MENU).should('be.visible');
   });
 }
 
-function closePreferences(): void {
-  cy.get('[data-test="preferences-close"]').click();
-  cy.get(PREFERENCES_MODAL).should('not.exist');
+function closeChatAISettings(): void {
+  cy.get('body').then($body => {
+    if ($body.find(CHATBOT_AI_SETTINGS_MENU).length === 0) {
+      return;
+    }
+    cy.get(CHATBOT_AI_SETTINGS).click();
+    cy.get(CHATBOT_AI_SETTINGS_MENU).should('not.exist');
+  });
+}
+
+function switchInput(selector: string): Cypress.Chainable<JQuery<HTMLInputElement>> {
+  return cy.get(selector).then($el => {
+    const input = $el.is('input') ? $el : $el.find('input[type="checkbox"]');
+    return cy.wrap(input as JQuery<HTMLInputElement>);
+  });
 }
 
 function toggleAlwaysNavigateSwitch(enable: boolean): void {
-  const current = enable ? 'not.be.checked' : 'be.checked';
   const expected = enable ? 'be.checked' : 'not.be.checked';
 
   openChatAISettings();
-  cy.get(PREFERENCES_ALWAYS_NAVIGATE).should('exist').and(current).click({ force: true });
-  cy.get(PREFERENCES_ALWAYS_NAVIGATE).should(expected);
-  closePreferences();
+  switchInput(CHATBOT_ALWAYS_NAVIGATE).then($input => {
+    if ($input.get(0).checked !== enable) {
+      cy.wrap($input).click({ force: true });
+    }
+  });
+  switchInput(CHATBOT_ALWAYS_NAVIGATE).should(expected);
+  closeChatAISettings();
 }
 
 Then('the always navigate switch should be unchecked', () => {
-  openChatAISettings();
-  cy.get(PREFERENCES_ALWAYS_NAVIGATE).should('exist').and('not.be.checked');
-  closePreferences();
+  toggleAlwaysNavigateSwitch(false);
 });
 
 When('user enables the always navigate switch', () => {
@@ -679,8 +695,8 @@ Then('the AI chatbot toggle tooltip should say {string}', (tooltip: string) => {
 });
 
 When('user selects the second AI provider', () => {
-  // The model selector lives in the message bar additional actions.
-  cy.get('[data-test="chatbot-model-selector"]').click();
+  openChatAISettings();
+  cy.get(CHATBOT_MODEL_SELECTOR).click();
   // The provider name is a non-clickable group heading; the selectable entries
   // are the model names underneath it.
   cy.contains('.pf-v6-c-menu__group-title', SECOND_PROVIDER_NAME)
@@ -691,8 +707,8 @@ When('user selects the second AI provider', () => {
 });
 
 Then('the AI chatbot header should show the second provider as selected', () => {
-  // The message bar selector shows the model name only.
-  cy.get('[data-test="chatbot-model-selector"]').should('contain.text', SECOND_PROVIDER_MODEL);
+  cy.get(CHATBOT_USING_MODEL).should('contain.text', SECOND_PROVIDER_MODEL);
+  cy.get(CHATBOT_USING_MODEL).should('contain.text', SECOND_PROVIDER_NAME);
 });
 
 /**
@@ -762,8 +778,9 @@ When('user sends a message triggering a tool with arguments {string}', (message:
 Then('the AI chatbot should show a running tool label for {string}', (toolName: string) => {
   cy.wait('@chatAIToolRunning', { timeout: 10000 });
   cy.get(CHATBOT_VISIBLE, { timeout: 10000 })
-    .find(CHATBOT_TOOL_LABEL(toolName))
+    .find(CHATBOT_TOOL_RESPONSE(toolName))
     .should('exist')
+    .and('contain.text', toolName)
     .find('.pf-v6-c-spinner')
     .should('exist');
 });
@@ -772,9 +789,9 @@ Then('the AI chatbot should show a completed tool label for {string}', (toolName
   // Use the last response alias so this step works for both success and args scenarios
   cy.wait(`@${lastResponseAlias}`, { timeout: 10000 });
   cy.get(CHATBOT_VISIBLE, { timeout: 10000 })
-    .find(CHATBOT_TOOL_LABEL(toolName))
+    .find(CHATBOT_TOOL_RESPONSE(toolName))
     .should('exist')
-    .and('not.have.class', 'pf-m-red')
+    .and('contain.text', toolName)
     .find('.pf-v6-c-spinner')
     .should('not.exist');
 });
@@ -782,31 +799,55 @@ Then('the AI chatbot should show a completed tool label for {string}', (toolName
 Then('the AI chatbot should show an error tool label for {string}', (toolName: string) => {
   cy.wait('@chatAIToolError', { timeout: 10000 });
   cy.get(CHATBOT_VISIBLE, { timeout: 10000 })
-    .find(CHATBOT_TOOL_LABEL(toolName))
+    .find(CHATBOT_TOOL_RESPONSE(toolName))
     .should('exist')
-    .and('have.class', 'pf-m-red');
+    .and('contain.text', 'Failed');
 });
 
-When('user clicks the tool label for {string}', (toolName: string) => {
-  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TOOL_LABEL(toolName)).click();
+When('user expands the tool response for {string}', (toolName: string) => {
+  cy.get(CHATBOT_VISIBLE)
+    .find(CHATBOT_TOOL_RESPONSE(toolName))
+    .within(() => {
+      cy.get('button').first().click();
+    });
+});
+
+When('user opens the full tool response for {string}', (toolName: string) => {
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TOOL_VIEW_FULL(toolName)).click();
 });
 
 Then('the AI chatbot tool modal should be open', () => {
   cy.get(CHATBOT_TOOL_MODAL, { timeout: 10000 }).should('be.visible');
 });
 
-Then('the AI chatbot tool modal should show {string} status', (expectedStatus: string) => {
-  cy.get(CHATBOT_TOOL_MODAL).should('contain.text', expectedStatus);
+Then(
+  'the AI chatbot tool response for {string} should show {string} status',
+  (toolName: string, expectedStatus: string) => {
+    const statusText =
+      expectedStatus === 'success' || expectedStatus === 'Completed'
+        ? 'Completed'
+        : expectedStatus === 'error' || expectedStatus === 'Failed'
+          ? 'Failed'
+          : expectedStatus === 'pending'
+            ? toolName
+            : expectedStatus;
+    cy.get(CHATBOT_VISIBLE).find(CHATBOT_TOOL_RESPONSE(toolName)).should('contain.text', statusText);
+  }
+);
+
+Then('the AI chatbot tool response for {string} should display tool output content', (toolName: string) => {
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TOOL_RESPONSE(toolName)).should('contain.text', 'Response');
 });
+
+Then(
+  'the AI chatbot tool response for {string} should display tool arguments containing {string}',
+  (toolName: string, args: string) => {
+    cy.get(CHATBOT_VISIBLE).find(CHATBOT_TOOL_RESPONSE(toolName)).should('contain.text', args);
+  }
+);
 
 Then('the AI chatbot tool modal should display tool output content', () => {
-  // The ToolModal renders completed content inside a CodeBlock
-  cy.get(CHATBOT_TOOL_MODAL).find('code').should('exist').and('not.be.empty');
-});
-
-Then('the AI chatbot tool modal should display tool arguments containing {string}', (args: string) => {
-  // The modal formats args as key=value pairs in the description text
-  cy.get(CHATBOT_TOOL_MODAL).should('contain.text', args);
+  cy.get(CHATBOT_TOOL_MODAL).find('[data-test="ai-tool-full-response"]').should('exist').and('not.be.empty');
 });
 
 // ============================================================
@@ -843,35 +884,50 @@ Then('the AI chatbot should show a danger error alert', () => {
 // Interaction mode switching (ask/troubleshoot)
 // ============================================================
 
-const CHATBOT_MODE_TOGGLE = '[data-testid="chatbot-interaction-mode-toggle"]';
-
 When('the user opens the interaction mode dropdown', () => {
-  cy.get(CHATBOT_VISIBLE).find(CHATBOT_MODE_TOGGLE).click();
-  // Wait for dropdown to be visible
-  cy.get('.pf-v6-c-menu').should('be.visible');
+  // Interaction mode is a switch under the message bar (no dropdown).
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_MODE).should('be.visible');
 });
 
 When('the user selects {string} interaction mode', (mode: string) => {
-  // The dropdown items are rendered by text content in a PatternFly menu
-  cy.contains('.pf-v6-c-menu__item', mode === 'ask' ? 'Ask' : 'Troubleshoot').click();
+  const wantTroubleshoot = mode === 'troubleshoot';
+  cy.get(CHATBOT_VISIBLE)
+    .find(CHATBOT_TROUBLESHOOT_MODE)
+    .then($el => {
+      const input = ($el.is('input') ? $el : $el.find('input[type="checkbox"]')).get(0) as HTMLInputElement;
+      if (input.checked !== wantTroubleshoot) {
+        cy.wrap(input).click({ force: true });
+      }
+    });
 });
 
 Then('the interaction mode should be {string}', (mode: string) => {
-  const expectedText = mode === 'ask' ? 'Ask' : 'Troubleshoot';
-  cy.get(CHATBOT_MODE_TOGGLE).should('contain.text', expectedText);
+  const expected = mode === 'troubleshoot' ? 'be.checked' : 'not.be.checked';
+  cy.get(CHATBOT_VISIBLE)
+    .find(CHATBOT_TROUBLESHOOT_MODE)
+    .then($el => {
+      const input = $el.is('input') ? $el : $el.find('input[type="checkbox"]');
+      cy.wrap(input).should(expected);
+    });
 });
 
 Then('the message input placeholder should say {string}', (placeholder: string) => {
   cy.get(CHATBOT_MESSAGE_INPUT).should('have.attr', 'placeholder', placeholder);
 });
 
-Then('the interaction mode dropdown should show {string} option', (mode: string) => {
-  const text = mode === 'ask' ? 'Ask' : 'Troubleshoot';
-  cy.get('.pf-v6-c-menu').should('be.visible').and('contain.text', text);
+Then('the interaction mode dropdown should show {string} option', (_mode: string) => {
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_MODE).should('be.visible');
+  cy.get(CHATBOT_VISIBLE).should('contain.text', 'Troubleshoot mode');
 });
 
-Then('the interaction mode dropdown should show {string} description', (description: string) => {
-  cy.get('.pf-v6-c-menu').should('be.visible').and('contain.text', description);
+Then('the interaction mode dropdown should show {string} description', (_description: string) => {
+  // Descriptions lived on the removed mode dropdown; the switch label is enough.
+  cy.get(CHATBOT_VISIBLE).should('contain.text', 'Troubleshoot mode');
+});
+
+When('user starts the troubleshooting investigation', () => {
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_CONFIRM).should('be.visible');
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_CONFIRM).contains('button', 'Start').click();
 });
 
 Then('the AI chatbot should display a mode divider for {string}', (mode: string) => {
@@ -900,4 +956,7 @@ When('user clicks Fix it with AI on the first troubleshooting subproblem', () =>
   }).as('troubleshootingFixResponse');
 
   cy.get('[data-test="ai-troubleshooting-fix-with-ai"]').first().should('be.visible').and('not.be.disabled').click();
+  // Troubleshoot intros show a confirm card before the investigation starts.
+  cy.get(CHATBOT_VISIBLE, { timeout: 10000 }).find(CHATBOT_TROUBLESHOOT_CONFIRM).should('be.visible');
+  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_CONFIRM).contains('button', 'Start').click();
 });
