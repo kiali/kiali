@@ -18,7 +18,7 @@ The generated doc's Version field uses the Makefile VERSION variable (default in
 
 ### Version
 
-v2.35.0-SNAPSHOT
+v2.36.0-SNAPSHOT
 
 ## Content negotiation
 
@@ -11581,7 +11581,7 @@ associated configuration.
 ### <span id="envoy-memory-metric"></span> EnvoyMemoryMetric
 
 
-
+  
 
 | Name | Type | Go type | Default | Description | Example |
 |------|------|---------| ------- |-------------|---------|
@@ -11602,21 +11602,21 @@ associated configuration.
 |------|------|---------|:--------:| ------- |-------------|---------|
 | ActiveClustersMax | int64 (formatted integer)| `int64` |  | |  |  |
 | ActiveConnections | int64 (formatted integer)| `int64` |  | |  |  |
-| ActiveConnectionsObserved | boolean| `bool` |  | |  |  |
-| BusyActiveConnections | int64 (formatted integer)| `int64` |  | |  |  |
+| ActiveConnectionsObserved | boolean| `bool` |  | | ActiveConnectionsObserved is false when istio_tcp_connections_* counters are absent (common on HTTP-only sidecars). |  |
+| BusyActiveConnections | int64 (formatted integer)| `int64` |  | | Busy-traffic cause thresholds so the UI can explain the criteria without</br>duplicating the backend constants in help strings. |  |
 | BusyRequestRatePerSecond | double (formatted number)| `float64` |  | |  |  |
 | BusyTCPBytesPerSecond | double (formatted number)| `float64` |  | |  |  |
 | ConfigCountsPod | string| `string` |  | |  |  |
 | LargeConfigClustersThreshold | int64 (formatted integer)| `int64` |  | |  |  |
-| MemoryLimitBytes | int64 (formatted integer)| `int64` |  | |  |  |
-| MemoryMaxBytes | int64 (formatted integer)| `int64` |  | |  |  |
-| MemoryMetric | [EnvoyMemoryMetric](#envoy-memory-metric)| `EnvoyMemoryMetric` |  | |  |  |
+| MemoryLimitBytes | int64 (formatted integer)| `int64` |  | | MemoryLimitBytes is the proxy memory limit of the pod selected for status;</br>MemoryThresholdBytes and MemoryUsedPercent are relative to it. It is 0 when</br>that pod has no limit. |  |
+| MemoryMaxBytes | int64 (formatted integer)| `int64` |  | | MemoryMaxBytes is the peak of the metric used for status. MemoryMetric identifies</br>whether this is istio-proxy cgroup working set or Envoy allocated memory. |  |
 | MemoryThresholdBytes | int64 (formatted integer)| `int64` |  | |  |  |
 | MemoryUsedPercent | double (formatted number)| `float64` |  | |  |  |
 | RequestRate | double (formatted number)| `float64` |  | |  |  |
 | RoughConfigMemoryBytes | int64 (formatted integer)| `int64` |  | |  |  |
 | TrafficIsByteRate | boolean| `bool` |  | |  |  |
 | cause | [EnvoyMemoryCause](#envoy-memory-cause)| `EnvoyMemoryCause` |  | |  |  |
+| memoryMetric | [EnvoyMemoryMetric](#envoy-memory-metric)| `EnvoyMemoryMetric` |  | |  |  |
 | proxyType | [EnvoyProxyType](#envoy-proxy-type)| `EnvoyProxyType` |  | |  |  |
 
 
@@ -12223,6 +12223,24 @@ Gateway.
 | Name | Type | Go type | Default | Description | Example |
 |------|------|---------| ------- |-------------|---------|
 | GatewayDefaultScope | string| string | | GatewayDefaultScope defines the set of default scopes that a Gateway</br>can claim, for use in any Route type. At present the only supported</br>scopes are "All" and "None". "None" is a special scope which</br>explicitly means that the Route MUST NOT attached to any default</br>Gateway. |  |
+
+
+
+### <span id="gateway-waypoint-traffic-split-config"></span> GatewayWaypointTrafficSplitConfig
+
+
+  
+
+
+
+**Properties**
+
+| Name | Type | Go type | Required | Default | Description | Example |
+|------|------|---------|:--------:| ------- |-------------|---------|
+| ConfigLevel | string| `string` |  | |  |  |
+| Namespace | string| `string` |  | |  |  |
+| ServiceName | string| `string` |  | |  |  |
+| split | [WaypointTrafficSplit](#waypoint-traffic-split)| `WaypointTrafficSplit` |  | |  |  |
 
 
 
@@ -15199,6 +15217,7 @@ the endpointed specified by `fromCidr`.
 | ValidationVersion | string| `string` |  | | ValidationVersion is a pre-calculated string representing the workload "version", basically</br>the workload information that, if changed, requires re-validation (including per-object ignore</br>rules and resolved waypoint references used by ambient checkers such as KIA1313). |  |
 | VersionLabel | boolean| `bool` | ✓ | | Define if Pods related to this Workload has the label Version | `true` |
 | WaypointServices | [][ServiceReferenceInfo](#service-reference-info)| `[]*ServiceReferenceInfo` |  | | Ambient waypoint services |  |
+| WaypointTrafficSplitConfigs | [][GatewayWaypointTrafficSplitConfig](#gateway-waypoint-traffic-split-config)| `[]*GatewayWaypointTrafficSplitConfig` |  | | WaypointTrafficSplitConfigs lists effective split(s): one for enrolled workloads, many for shared gateways. |  |
 | WaypointWorkloads | [][WorkloadReferenceInfo](#workload-reference-info)| `[]*WorkloadReferenceInfo` |  | | Ambient waypoint workloads |  |
 | additionalDetailSample | [AdditionalItem](#additional-item)| `AdditionalItem` |  | |  |  |
 | gvk | [GroupVersionKind](#group-version-kind)| `GroupVersionKind` | ✓ | |  |  |
@@ -15320,6 +15339,7 @@ This type is used to describe a set of objects.
 | Labels | map of string| `map[string]string` |  | | Labels for Namespace |  |
 | Name | string| `string` | ✓ | | The id of the namespace. | `istio-system` |
 | Revision | string| `string` |  | | Revision managing this namespace.</br>If the namespace has 'istio-injection: enabled' label,</br>it will be set to the 'default' revision. Otherwise</br>it matches on istio.io/rev. Note that his can also</br>be a Tag and not the actual revision. |  |
+| waypointTrafficSplit | [WaypointTrafficSplit](#waypoint-traffic-split)| `WaypointTrafficSplit` |  | |  |  |
 
 
 
@@ -15518,6 +15538,7 @@ a single network.
 | Service | string| `string` |  | |  |  |
 | Traffic | [][ProtocolTraffic](#protocol-traffic)| `[]*ProtocolTraffic` |  | |  |  |
 | Version | string| `string` |  | |  |  |
+| WaypointCanaryLabel | string| `string` |  | |  |  |
 | Workload | string| `string` |  | |  |  |
 | hasVS | [VSInfo](#v-s-info)| `VSInfo` |  | |  |  |
 | isExtension | [ExtInfo](#ext-info)| `ExtInfo` |  | |  |  |
@@ -16850,6 +16871,7 @@ Invalid values include:
 | namespaceMTLS | [MTLSStatus](#m-tls-status)| `MTLSStatus` |  | |  |  |
 | service | [ModelsService](#models-service)| `ModelsService` |  | |  |  |
 | validations | [IstioValidations](#istio-validations)| `IstioValidations` |  | |  |  |
+| waypointTrafficSplit | [WaypointTrafficSplit](#waypoint-traffic-split)| `WaypointTrafficSplit` |  | |  |  |
 | workloads | [WorkloadOverviews](#workload-overviews)| `WorkloadOverviews` |  | |  |  |
 
 
@@ -17107,10 +17129,13 @@ talk to these services.
 
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
+| CanaryWeight | int64 (formatted integer)| `int64` |  | | CanaryWeight is set when WaypointRole is canary (0-100). |  |
 | Cluster | string| `string` |  | | Cluster |  |
 | LabelType | string| `string` |  | | LabelType in case of waypoint workloads,</br>Where the label comes from (namespace, workload or service) | `namespace` |
 | Name | string| `string` | ✓ | | Name for the service |  |
 | Namespace | string| `string` | ✓ | | Namespace where the workload live in | `bookinfo` |
+| RoleWeight | int64 (formatted integer)| `int64` |  | | RoleWeight is nil without a canary split; zero is a valid configured share. |  |
+| WaypointRole | string| `string` |  | | WaypointRole is primary or canary when this reference is waypoint enrollment. |  |
 
 
 
@@ -17763,7 +17788,7 @@ the gateway proxy and propagated to the upstream services in the cluster.
 ### <span id="tracing-probe-result"></span> TracingProbeResult
 
 
-
+  
 
 
 
@@ -17779,7 +17804,7 @@ the gateway proxy and propagated to the upstream services in the cluster.
 ### <span id="tracing-probe-status"></span> TracingProbeStatus
 
 
-
+  
 
 | Name | Type | Go type | Default | Description | Example |
 |------|------|---------| ------- |-------------|---------|
@@ -18580,6 +18605,24 @@ associated with a workload node.
 
 
 
+### <span id="waypoint-binding"></span> WaypointBinding
+
+
+  
+
+
+
+**Properties**
+
+| Name | Type | Go type | Required | Default | Description | Example |
+|------|------|---------|:--------:| ------- |-------------|---------|
+| Cluster | string| `string` |  | |  |  |
+| Name | string| `string` |  | |  |  |
+| Namespace | string| `string` |  | |  |  |
+| Role | string| `string` |  | |  |  |
+
+
+
 ### <span id="waypoint-edge"></span> WaypointEdge
 
 
@@ -18593,6 +18636,25 @@ associated with a workload node.
 |------|------|---------|:--------:| ------- |-------------|---------|
 | Direction | string| `string` |  | |  |  |
 | fromEdge | [EdgeData](#edge-data)| `EdgeData` |  | |  |  |
+
+
+
+### <span id="waypoint-traffic-split"></span> WaypointTrafficSplit
+
+
+  
+
+
+
+**Properties**
+
+| Name | Type | Go type | Required | Default | Description | Example |
+|------|------|---------|:--------:| ------- |-------------|---------|
+| CanaryWeight | int64 (formatted integer)| `int64` |  | | CanaryWeight is the canary share of new mesh connections (0-100). |  |
+| ConfigLevel | string| `string` |  | | ConfigLevel is namespace or service (where the canary labels apply). |  |
+| PrimaryWeight | int64 (formatted integer)| `int64` |  | | PrimaryWeight is the primary share of new mesh connections (0-100); remainder goes to canary when set. |  |
+| canary | [WaypointBinding](#waypoint-binding)| `WaypointBinding` |  | |  |  |
+| primary | [WaypointBinding](#waypoint-binding)| `WaypointBinding` |  | |  |  |
 
 
 
@@ -18729,12 +18791,15 @@ associated with a workload node.
 
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
+| CanaryWeight | int64 (formatted integer)| `int64` |  | | CanaryWeight is set when WaypointRole is canary (0-100). |  |
 | Cluster | string| `string` |  | | Cluster |  |
 | LabelType | string| `string` |  | | LabelType in case of waypoint workloads,</br>Where the label comes from (namespace, workload or service) | `namespace` |
 | Labels | map of string| `map[string]string` |  | | Workload labels |  |
 | Name | string| `string` | ✓ | | Name for the workload |  |
 | Namespace | string| `string` | ✓ | | Namespace where the workload live in | `bookinfo` |
+| RoleWeight | int64 (formatted integer)| `int64` |  | | RoleWeight is nil without a canary split; zero is a valid configured share. |  |
 | Type | string| `string` |  | | In case of waypoints it can be service/workload | `workload/service` |
+| WaypointRole | string| `string` |  | | WaypointRole is primary or canary when this reference is waypoint enrollment. |  |
 
 
 
