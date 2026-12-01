@@ -148,6 +148,46 @@ describe('Prompt error handling', () => {
     });
   });
 
+  it('keeps troubleshoot thinking output when a network error happens after tokens', async () => {
+    const encoder = new TextEncoder();
+    const tokenChunk = `data: ${JSON.stringify({ event: 'token', data: { token: 'Partial investigation notes' } })}\n`;
+    let reads = 0;
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: {
+        getReader: () => ({
+          read: async () => {
+            reads += 1;
+            if (reads === 1) {
+              return { done: false, value: encoder.encode(tokenChunk) };
+            }
+            const networkError = new Error('Network connection lost');
+            networkError.name = 'TypeError';
+            throw networkError;
+          }
+        })
+      }
+    });
+
+    store.dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
+    store.dispatch(ChatAIActions.setQuery('Why is productpage failing?'));
+
+    const { getByTestId } = renderPrompt();
+
+    await act(async () => {
+      fireEvent.click(getByTestId('mock-send-button'));
+    });
+
+    await waitFor(() => {
+      const lastEntry = store.getState().ai.chat.chatHistory.last() as ImmutableMap<string, unknown> | undefined;
+      expect(lastEntry?.get('isStreaming')).toBe(false);
+      expect(lastEntry?.get('error')).toBeDefined();
+      expect(lastEntry?.getIn(['deepThinking', 'body'])).toBe('Partial investigation notes');
+      expect(lastEntry?.getIn(['deepThinking', 'isLoading'])).toBe(false);
+      expect(lastEntry?.getIn(['deepThinking', 'toggleContent'])).toBe('Show thinking');
+    });
+  });
+
   it('does not dispatch an error entry when the stream is aborted by the user', async () => {
     const abortError = new Error('The user aborted a request');
     abortError.name = 'AbortError';

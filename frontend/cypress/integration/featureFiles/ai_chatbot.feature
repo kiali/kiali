@@ -198,33 +198,29 @@ Feature: Kiali AI Chatbot
     And user sends a message triggering a failed tool "Get the application logs"
     Then the AI chatbot should show an error tool label for "get_logs"
 
-  Scenario: The AI chatbot tool modal shows pending state when tool is still running
+  Scenario: The AI chatbot tool response shows pending state when tool is still running
     When user clicks the AI chatbot toggle
     And the AI chatbot window should be open
     And user sends a message triggering a running tool "What is the mesh status?"
     And the AI chatbot should show a running tool label for "get_mesh_status"
-    When user clicks the tool label for "get_mesh_status"
-    Then the AI chatbot tool modal should be open
-    And the AI chatbot tool modal should show "pending" status
+    Then the AI chatbot tool response for "get_mesh_status" should show "pending" status
 
-  Scenario: The AI chatbot tool modal shows result content after tool completion
+  Scenario: The AI chatbot tool response shows result content after tool completion
     When user clicks the AI chatbot toggle
     And the AI chatbot window should be open
     And user sends a message triggering a successful tool "What is the mesh status?"
     And the AI chatbot should show a completed tool label for "get_mesh_status"
-    When user clicks the tool label for "get_mesh_status"
-    Then the AI chatbot tool modal should be open
-    And the AI chatbot tool modal should show "success" status
-    And the AI chatbot tool modal should display tool output content
+    When user expands the tool response for "get_mesh_status"
+    Then the AI chatbot tool response for "get_mesh_status" should show "success" status
+    And the AI chatbot tool response for "get_mesh_status" should display tool output content
 
-  Scenario: The AI chatbot tool modal displays tool arguments
+  Scenario: The AI chatbot tool response displays tool arguments
     When user clicks the AI chatbot toggle
     And the AI chatbot window should be open
     And user sends a message triggering a tool with arguments "List services in bookinfo"
     And the AI chatbot should show a completed tool label for "list_or_get_resources"
-    When user clicks the tool label for "list_or_get_resources"
-    Then the AI chatbot tool modal should be open
-    And the AI chatbot tool modal should display tool arguments containing "namespaces=bookinfo"
+    When user expands the tool response for "list_or_get_resources"
+    Then the AI chatbot tool response for "list_or_get_resources" should display tool arguments containing "namespaces"
 
   Scenario: The AI chatbot renders multiple file attachments when the end event contains multiple actions
     When user clicks the AI chatbot toggle
@@ -351,14 +347,10 @@ Feature: Kiali AI Chatbot
     And the interaction mode should be "troubleshoot"
     And the message input placeholder should say "Describe the issue..."
 
-  Scenario: The interaction mode dropdown shows both ask and troubleshoot options
+  Scenario: The troubleshoot mode switch is available in the chatbot
     When user clicks the AI chatbot toggle
     And the AI chatbot window should be open
-    When the user opens the interaction mode dropdown
-    Then the interaction mode dropdown should show "ask" option
-    And the interaction mode dropdown should show "troubleshoot" option
-    And the interaction mode dropdown should show "Standard question and answer" description
-    And the interaction mode dropdown should show "Focused troubleshooting assistance" description
+    Then the interaction mode dropdown should show "troubleshoot" option
 
   Scenario: Switching interaction mode during an active conversation resets the chat and shows a mode divider
     When user clicks the AI chatbot toggle

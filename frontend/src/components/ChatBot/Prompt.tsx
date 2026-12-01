@@ -247,14 +247,36 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
         query: formatChatRequestQuery(text, pageContext, chatContext)
       };
 
+      // Keep prior deep-thinking output on failure; only clear the card when nothing was streamed yet.
+      const troubleshootErrorDeepThinking = (
+        body?: string
+      ): Partial<{
+        deepThinking: { body: string; isLoading: false; subheading: string; toggleContent: string };
+      }> => {
+        if (!isTroubleshoot) {
+          return {};
+        }
+        const trimmed = body?.trim() ?? '';
+        if (trimmed) {
+          return {
+            deepThinking: {
+              body: trimmed,
+              isLoading: false,
+              subheading: '',
+              toggleContent: translate('Show thinking')
+            }
+          };
+        }
+        return {
+          deepThinking: { body: '', isLoading: false, subheading: '', toggleContent: '' }
+        };
+      };
+
+      let responseText = '';
       const streamResponse = async (): Promise<void> => {
         const controller = new AbortController();
         setStreamController(controller);
         const response = await API.postChatAI(selectedProvider, selectedModel, request, controller.signal);
-        // Drop the thinking card on failure; the error alert is enough.
-        const failedDeepThinking = isTroubleshoot
-          ? { deepThinking: { body: '', isLoading: false, subheading: '', toggleContent: '' } }
-          : {};
 
         // Problem with the Fetch
         if (response.status !== 200) {
@@ -262,7 +284,7 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
             ChatAIActions.setChatHistoryUpdateById({
               id: chatEntryID,
               entry: {
-                ...failedDeepThinking,
+                ...troubleshootErrorDeepThinking(),
                 error: getFetchErrorMessage({ response }),
                 who: 'ai',
                 isStreaming: false,
@@ -275,7 +297,6 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
         // Continue streaming the response
         const reader = response.body?.getReader();
         const decoder = new TextDecoder();
-        let responseText = '';
 
         // Throttle response text updates to prevent excessive re-renders during streaming
         const dispatchTokens = throttle(
@@ -403,7 +424,7 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
                 dispatch(
                   ChatAIActions.setChatHistoryUpdateById({
                     entry: {
-                      ...failedDeepThinking,
+                      ...troubleshootErrorDeepThinking(responseText),
                       error: getFetchErrorMessage({ json: { detail: json.data } }),
                       isStreaming: false
                     },
@@ -425,9 +446,7 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
             ChatAIActions.setChatHistoryUpdateById({
               id: chatEntryID,
               entry: {
-                ...(isTroubleshoot
-                  ? { deepThinking: { body: '', isLoading: false, subheading: '', toggleContent: '' } }
-                  : {}),
+                ...troubleshootErrorDeepThinking(responseText),
                 error: getFetchErrorMessage(streamError),
                 isStreaming: false,
                 isTruncated: false,
