@@ -86,7 +86,7 @@ rstest.mock('@patternfly/chatbot', () => {
 const renderPrompt = (): ReturnType<typeof render> =>
   render(
     <Provider store={store}>
-      <Prompt onSelectProviderModel={rstest.fn()} scrollIntoView={rstest.fn()} />
+      <Prompt scrollIntoView={rstest.fn()} />
     </Provider>
   );
 
@@ -285,7 +285,7 @@ describe('Prompt error handling', () => {
     });
   });
 
-  it('explains a troubleshooting prompt with a bot message and sends it in troubleshoot mode', async () => {
+  it('explains a troubleshooting prompt with a bot confirm message and waits for Yes before sending', async () => {
     (API.postChatAI as Mock).mockResolvedValue({
       status: 200,
       body: null
@@ -297,7 +297,8 @@ describe('Prompt error handling', () => {
       store.dispatch(
         ChatAIActions.setPendingPrompt({
           interactionMode: 'troubleshoot',
-          intro: 'We are going to try to fix productpage errors.',
+          intro:
+            'We are going to analyze the issue and make a proposal to fix productpage errors. Nothing will be changed without your approval.',
           text: 'Why is productpage failing?'
         })
       );
@@ -306,12 +307,47 @@ describe('Prompt error handling', () => {
     await waitFor(() => {
       const history = store.getState().ai.chat.chatHistory;
       const intro = history.get(0) as ImmutableMap<string, unknown> | undefined;
-      const userEntry = history.get(1) as ImmutableMap<string, unknown> | undefined;
       expect(intro?.get('who')).toBe('ai');
-      expect(intro?.get('text')).toBe('We are going to try to fix productpage errors.');
-      expect(userEntry?.get('who')).toBe('user');
-      expect(userEntry?.get('hidden')).toBe(true);
+      expect(intro?.get('text')).toBe(
+        'We are going to analyze the issue and make a proposal to fix productpage errors. Nothing will be changed without your approval.'
+      );
+      expect(intro?.get('awaitingConfirm')).toBe(true);
+      expect(intro?.get('confirmPrompt')).toBe('Why is productpage failing?');
+      expect(history.size).toBe(1);
       expect(store.getState().ai.chat.interactionMode).toBe('troubleshoot');
+      expect(API.postChatAI).not.toHaveBeenCalled();
+    });
+
+    const confirmId = store.getState().ai.chat.chatHistory.getIn([0, 'id']) as string;
+
+    await act(async () => {
+      store.dispatch(
+        ChatAIActions.setPendingPrompt({
+          forceSend: true,
+          hideUser: true,
+          interactionMode: 'troubleshoot',
+          reuseEntryId: confirmId,
+          text: 'Why is productpage failing?'
+        })
+      );
+    });
+
+    await waitFor(() => {
+      const history = store.getState().ai.chat.chatHistory;
+      expect(history.size).toBe(1);
+      const starting = history.get(0) as ImmutableMap<string, unknown> | undefined;
+      expect(starting?.get('id')).toBe(confirmId);
+      expect(starting?.get('awaitingConfirm')).toBe(false);
+      expect(starting?.getIn(['deepThinking', 'isLoading'])).toBe(true);
+      expect(starting?.get('isStreaming')).toBe(true);
+      expect(String(starting?.get('text') ?? '')).toMatch(/Starting the investigation/i);
+      // The investigation prompt must not appear as a visible user message.
+      expect(
+        history.some(
+          (entry: ImmutableMap<string, unknown>) =>
+            entry.get('who') === 'user' && String(entry.get('text') ?? '').includes('Why is productpage failing?')
+        )
+      ).toBe(false);
       expect(API.postChatAI).toHaveBeenCalledWith(
         expect.anything(),
         expect.anything(),

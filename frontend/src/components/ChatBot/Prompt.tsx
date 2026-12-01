@@ -6,48 +6,35 @@ import * as API from '../../services/Api';
 import { throttle, uniqueId } from 'lodash-es';
 import { Map as ImmutableMap } from 'immutable';
 import { useDispatch } from 'react-redux';
-import type { ChatInteractionMode, ChatRequest, Prompt as ChatPrompt } from 'types/Chatbot';
+import type { ChatEntry, ChatInteractionMode, ChatRequest, Tool } from 'types/Chatbot';
 import { getFetchErrorMessage } from './error';
 import { MessageBar } from '@patternfly/chatbot';
 import { ToolModal } from './EntryChat/ToolModal';
 import { useLocationContext } from './hooks/useLocationContext';
 import { router } from 'app/History';
 import { dispatchAIResponseReceived } from 'utils/aiEvents';
-import type { MenuToggleElement } from '@patternfly/react-core';
-import {
-  Button,
-  ButtonVariant,
-  Divider,
-  Dropdown,
-  DropdownItem,
-  DropdownList,
-  MenuToggle,
-  Select,
-  SelectGroup,
-  SelectList,
-  SelectOption,
-  Tooltip
-} from '@patternfly/react-core';
-import { CommentDotsIcon, HelpIcon, WrenchIcon } from '@patternfly/react-icons';
-import { useKialiTranslation } from 'utils/I18nUtils';
-import { DataPrompts } from './DataPrompts';
-import { useLocation } from 'react-router';
+import { Switch } from '@patternfly/react-core';
+import { t as translate, useKialiTranslation } from 'utils/I18nUtils';
+import { kialiStyle } from 'styles/StyleUtils';
+import { PFSpacer } from 'styles/PfSpacer';
 import { namespacesToString } from 'types/Namespace';
 import { activeNamespacesSelector } from 'store/Selectors';
-import { derivePromptCategory } from './promptCategory';
 import { useChatResourceHealth } from './hooks/useChatResourceHealth';
 import { buildPageContext, formatChatRequestQuery } from './pageContext';
-import { buildPromptContext, buildPromptVariables, enrichPromptContext, substitutePrompts } from './promptContext';
+import { buildPromptContext, enrichPromptContext } from './promptContext';
 
 type PromptProps = {
-  onSelectProviderModel: (
-    _event: React.MouseEvent<Element, MouseEvent> | undefined,
-    value: string | number | undefined
-  ) => void;
   scrollIntoView: () => void;
 };
 
-export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: PromptProps) => {
+const modeSwitchRowStyle = kialiStyle({
+  alignItems: 'center',
+  display: 'flex',
+  justifyContent: 'flex-start',
+  marginTop: PFSpacer.sm
+});
+
+export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
   const { t } = useKialiTranslation();
   const dispatch = useDispatch();
   const [validated, setValidated] = React.useState<'default' | 'error'>('default');
@@ -62,12 +49,8 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
   const reviewPromptBeforeSend = useSelector((s: KialiAppState) => s.ai.chat.reviewPromptBeforeSend);
   const interactionMode = useSelector((s: KialiAppState) => s.ai.chat.interactionMode);
   const chatContext = useSelector((s: KialiAppState) => s.ai.chat.chatContext);
-  const providers = useSelector((s: KialiAppState) => s.ai.chat.providers);
-  const { pathname } = useLocation();
-  const category = React.useMemo(() => derivePromptCategory(pathname), [pathname]);
 
   const [streamController, setStreamController] = React.useState(() => new AbortController());
-  const [promptData, setPromptData] = React.useState<ChatPrompt[]>([]);
   const isStreaming = !!chatHistory.last()?.get('isStreaming');
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
@@ -83,15 +66,25 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
       }
 
       const wrapper = field.parentElement;
-      wrapper?.style.removeProperty('height');
-      wrapper?.style.setProperty('margin-block', '0');
 
+      // Empty state: match MessageBar setInitialLineHeight so the placeholder
+      // stays vertically centered with the send button (margin-top: 1rem).
       if (field.value.trim().length === 0) {
+        field.style.setProperty('line-height', '1rem');
         field.style.removeProperty('height');
         field.style.overflowY = 'hidden';
+        wrapper?.style.setProperty('margin-top', '1rem');
+        wrapper?.style.setProperty('margin-bottom', '0');
+        wrapper?.style.setProperty('height', 'inherit');
         return;
       }
 
+      // With content, drop the empty-state top margin so typed text stays
+      // aligned with the send button instead of sitting at the bottom.
+      field.style.removeProperty('line-height');
+      wrapper?.style.setProperty('margin-top', '0');
+      wrapper?.style.setProperty('margin-bottom', '0');
+      wrapper?.style.removeProperty('height');
       field.style.height = '0px';
       const nextHeight = Math.min(field.scrollHeight, promptTextareaMaxHeightPx);
       field.style.height = `${nextHeight}px`;
@@ -118,24 +111,6 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
     requestAnimationFrame(() => syncMessageBarTextareaLayout(field));
   }, [query, syncMessageBarTextareaLayout]);
 
-  React.useEffect(() => {
-    let cancelled = false;
-    API.getChatPrompts(category)
-      .then(response => {
-        if (!cancelled) {
-          setPromptData(response.data.length > 0 ? response.data : DataPrompts[category] || []);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPromptData(DataPrompts[category] || []);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [category]);
-
   const activeNamespaces = useSelector(activeNamespacesSelector);
   const [kind, name, namespace, istio, clusterName] = useLocationContext();
   const promptContext = React.useMemo(
@@ -147,14 +122,6 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
     [activeNamespaces, kind, name, namespace, istio, clusterName]
   );
   const resourceHealthStatus = useChatResourceHealth(promptContext);
-  const promptVariables = React.useMemo(
-    () => buildPromptVariables(promptContext, resourceHealthStatus),
-    [promptContext, resourceHealthStatus]
-  );
-  const resolvedPrompts = React.useMemo(
-    () => substitutePrompts(promptData, promptVariables),
-    [promptData, promptVariables]
-  );
   const pageContext = React.useMemo(
     () => buildPageContext(kind, name, namespace, istio, clusterName, resourceHealthStatus),
     [kind, name, namespace, istio, clusterName, resourceHealthStatus]
@@ -173,15 +140,6 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
       requestAnimationFrame(() => syncMessageBarTextareaLayout(textareaRef.current));
     },
     [chatContext, dispatch, query, syncMessageBarTextareaLayout]
-  );
-
-  const onPromptSelect = React.useCallback(
-    (promptQuery: string) => {
-      dispatch(ChatAIActions.setChatContext(''));
-      dispatch(ChatAIActions.setQuery(promptQuery));
-      textareaRef.current?.focus();
-    },
-    [dispatch]
   );
 
   // A mode change cannot continue the previous backend conversation.
@@ -218,7 +176,12 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
   const submitQuery = React.useCallback(
     (
       message: string,
-      options?: { conversationId?: string; hideUser?: boolean; interactionMode?: ChatInteractionMode }
+      options?: {
+        conversationId?: string;
+        hideUser?: boolean;
+        interactionMode?: ChatInteractionMode;
+        reuseEntryId?: string;
+      }
     ) => {
       const text = message.trim();
       if (!text) {
@@ -229,31 +192,53 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
         dispatch(ChatAIActions.setInteractionMode({ interactionMode: options.interactionMode }));
       }
       const requestConversationId = options?.conversationId !== undefined ? options.conversationId : conversationID;
-      dispatch(
-        ChatAIActions.setChatHistoryAdd({
-          entry: {
-            hidden: options?.hideUser,
-            text,
-            who: 'user'
-          }
-        })
-      );
-      const chatEntryID = uniqueId('ChatEntry_');
-      dispatch(
-        ChatAIActions.setChatHistoryAdd({
-          entry: {
+      // Keep the investigation prompt out of the visible transcript when launched from confirm.
+      if (!options?.hideUser) {
+        dispatch(
+          ChatAIActions.setChatHistoryAdd({
+            entry: {
+              text,
+              who: 'user'
+            }
+          })
+        );
+      }
+      const isTroubleshoot = mode === 'troubleshoot';
+      const thinkStartedAt = Date.now();
+      const startingEntry: Extract<ChatEntry, { who: 'ai' }> = {
+        actions: [],
+        id: options?.reuseEntryId ?? uniqueId('ChatEntry_'),
+        isCancelled: false,
+        isStreaming: true,
+        isTruncated: false,
+        references: [],
+        text: isTroubleshoot ? translate('Starting the investigation...') : '',
+        tools: ImmutableMap<string, Tool>(),
+        who: 'ai',
+        ...(isTroubleshoot
+          ? {
+              awaitingConfirm: false,
+              confirmPrompt: undefined,
+              deepThinking: {
+                isLoading: true,
+                toggleContent: translate('Thinking...')
+              },
+              suppressCopy: true
+            }
+          : {})
+      };
+      const chatEntryID = startingEntry.id;
+      if (options?.reuseEntryId) {
+        // Replace the confirm card in place so the analyze text does not linger.
+        dispatch(
+          ChatAIActions.setChatHistoryUpdateById({
             id: chatEntryID,
-            text: '',
-            who: 'ai',
-            isCancelled: false,
-            isStreaming: true,
-            isTruncated: false,
-            references: [],
-            tools: ImmutableMap(),
-            actions: []
-          }
-        })
-      );
+            entry: startingEntry
+          })
+        );
+      } else {
+        dispatch(ChatAIActions.setChatHistoryAdd({ entry: startingEntry }));
+      }
       scrollIntoView();
 
       const request: ChatRequest = {
@@ -266,12 +251,18 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
         const controller = new AbortController();
         setStreamController(controller);
         const response = await API.postChatAI(selectedProvider, selectedModel, request, controller.signal);
+        // Drop the thinking card on failure; the error alert is enough.
+        const failedDeepThinking = isTroubleshoot
+          ? { deepThinking: { body: '', isLoading: false, subheading: '', toggleContent: '' } }
+          : {};
+
         // Problem with the Fetch
         if (response.status !== 200) {
           dispatch(
             ChatAIActions.setChatHistoryUpdateById({
               id: chatEntryID,
               entry: {
+                ...failedDeepThinking,
                 error: getFetchErrorMessage({ response }),
                 who: 'ai',
                 isStreaming: false,
@@ -288,12 +279,22 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
 
         // Throttle response text updates to prevent excessive re-renders during streaming
         const dispatchTokens = throttle(
-          (text: string) =>
+          (streamText: string) =>
             dispatch(
               ChatAIActions.setChatHistoryUpdateById({
-                entry: {
-                  text: text
-                },
+                entry: isTroubleshoot
+                  ? {
+                      // Keep the main message as the starting line; stream into deep-thinking body.
+                      deepThinking: {
+                        body: streamText,
+                        isLoading: true,
+                        toggleContent: translate('Thinking...')
+                      },
+                      text: translate('Starting the investigation...')
+                    }
+                  : {
+                      text: streamText
+                    },
                 id: chatEntryID
               })
             ),
@@ -337,10 +338,25 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
                 dispatchTokens(responseText);
                 dispatchTokens.flush();
                 const actions = json.data.actions ?? [];
+                const thoughtSeconds = Math.max(1, Math.round((Date.now() - thinkStartedAt) / 1000));
                 dispatch(
                   ChatAIActions.setChatHistoryUpdateById({
                     entry: {
                       actions,
+                      ...(isTroubleshoot
+                        ? {
+                            deepThinking: {
+                              body: responseText,
+                              isLoading: false,
+                              subheading: translate('Thought for {{seconds}} seconds', {
+                                seconds: thoughtSeconds
+                              }),
+                              toggleContent: translate('Show thinking')
+                            },
+                            suppressCopy: false,
+                            text: translate('Starting the investigation...')
+                          }
+                        : {}),
                       isStreaming: false,
                       isTruncated: json.data.truncated === true,
                       references: json.data.referenced_documents
@@ -387,6 +403,7 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
                 dispatch(
                   ChatAIActions.setChatHistoryUpdateById({
                     entry: {
+                      ...failedDeepThinking,
                       error: getFetchErrorMessage({ json: { detail: json.data } }),
                       isStreaming: false
                     },
@@ -408,6 +425,9 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
             ChatAIActions.setChatHistoryUpdateById({
               id: chatEntryID,
               entry: {
+                ...(isTroubleshoot
+                  ? { deepThinking: { body: '', isLoading: false, subheading: '', toggleContent: '' } }
+                  : {}),
                 error: getFetchErrorMessage(streamError),
                 isStreaming: false,
                 isTruncated: false,
@@ -424,15 +444,15 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
       textareaRef.current?.focus();
     },
     [
+      alwaysNavigate,
+      chatContext,
       conversationID,
       dispatch,
       interactionMode,
-      scrollIntoView,
       pageContext,
-      chatContext,
-      selectedProvider,
+      scrollIntoView,
       selectedModel,
-      alwaysNavigate
+      selectedProvider
     ]
   );
 
@@ -450,34 +470,40 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
     if (!pendingPrompt) {
       return;
     }
-    const { interactionMode: requestedMode, intro, text } = pendingPrompt;
+    const { forceSend, hideUser, interactionMode: requestedMode, intro, reuseEntryId, text } = pendingPrompt;
     dispatch(ChatAIActions.clearPendingPrompt());
     const restarted = requestedMode !== undefined && restartConversationForMode(requestedMode);
+    // Troubleshoot intros ask for confirmation before launching the investigation.
     if (intro) {
       dispatch(
         ChatAIActions.setChatHistoryAdd({
           entry: {
             actions: [],
+            awaitingConfirm: true,
+            confirmPrompt: text,
             id: uniqueId('ChatEntry_'),
             isCancelled: false,
             isStreaming: false,
             isTruncated: false,
             references: [],
+            suppressCopy: true,
             text: intro,
             tools: ImmutableMap(),
             who: 'ai'
           }
         })
       );
+      return;
     }
-    if (reviewPromptBeforeSend) {
+    if (reviewPromptBeforeSend && !forceSend) {
       dispatch(ChatAIActions.setQuery(text));
       return;
     }
     submitQuery(text, {
       conversationId: restarted ? '' : undefined,
-      hideUser: Boolean(intro),
-      interactionMode: requestedMode
+      hideUser: Boolean(hideUser),
+      interactionMode: requestedMode,
+      reuseEntryId
     });
   }, [dispatch, pendingPrompt, restartConversationForMode, reviewPromptBeforeSend, submitQuery]);
 
@@ -502,191 +528,62 @@ export const Prompt = React.memo(({ onSelectProviderModel, scrollIntoView }: Pro
     [dispatch, streamController, streamingResponseID]
   );
 
-  const [isModeDropdownOpen, setIsModeDropdownOpen] = React.useState(false);
-  const [isModelMenuOpen, setIsModelMenuOpen] = React.useState(false);
-
-  const handleModeSelect = React.useCallback(
-    (_event: React.MouseEvent<Element> | undefined, value: string | number | undefined) => {
-      const newMode = value as ChatInteractionMode;
-      if (newMode && newMode !== interactionMode) {
-        restartConversationForMode(newMode);
-      }
-      setIsModeDropdownOpen(false);
+  const handleTroubleshootModeChange = React.useCallback(
+    (_event: React.FormEvent<HTMLInputElement>, checked: boolean) => {
+      restartConversationForMode(checked ? 'troubleshoot' : 'ask');
     },
-    [interactionMode, restartConversationForMode]
+    [restartConversationForMode]
   );
 
   const modePlaceholder = interactionMode === 'ask' ? t('Ask a question...') : t('Describe the issue...');
 
-  const interactionModeDropdown = (
-    <Dropdown
-      isOpen={isModeDropdownOpen}
-      onOpenChange={setIsModeDropdownOpen}
-      onSelect={handleModeSelect}
-      toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
-        <MenuToggle
-          ref={toggleRef}
-          data-testid="chatbot-interaction-mode-toggle"
-          isExpanded={isModeDropdownOpen}
-          onClick={() => setIsModeDropdownOpen(prev => !prev)}
-          variant="plainText"
-          style={{
-            fontSize: '0.875rem',
-            fontWeight: 500
-          }}
-          icon={interactionMode === 'ask' ? <CommentDotsIcon /> : <WrenchIcon />}
-        >
-          <span style={{ marginRight: '4px' }}>{interactionMode === 'ask' ? t('Ask') : t('Troubleshoot')}</span>
-        </MenuToggle>
-      )}
-    >
-      <DropdownList>
-        <DropdownItem
-          key="ask"
-          value="ask"
-          icon={<CommentDotsIcon aria-hidden />}
-          description={t('Standard question and answer')}
-          isSelected={interactionMode === 'ask'}
-        >
-          <span>{t('Ask')}</span>
-        </DropdownItem>
-        <DropdownItem
-          key="troubleshoot"
-          value="troubleshoot"
-          icon={<WrenchIcon aria-hidden />}
-          description={t('Focused troubleshooting assistance')}
-          isSelected={interactionMode === 'troubleshoot'}
-        >
-          <span>{t('Troubleshoot')}</span>
-        </DropdownItem>
-      </DropdownList>
-    </Dropdown>
-  );
-
   return (
     <div>
-      {resolvedPrompts.length > 0 && query.trim().length === 0 && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '0.5rem',
-            paddingBottom: '0.5rem'
-          }}
-        >
-          <Tooltip content={t('Suggested prompts for this page')}>
-            <Button
-              aria-label={t('Suggested prompts for this page')}
-              variant={ButtonVariant.plain}
-              icon={<HelpIcon />}
-              style={{ flex: '0 0 auto' }}
-            />
-          </Tooltip>
-          {resolvedPrompts.map(prompt => (
-            <Button
-              key={`${category}-${prompt.title}`}
-              variant={ButtonVariant.secondary}
-              size="sm"
-              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
-              onClick={() => onPromptSelect(prompt.query)}
-            >
-              {t(prompt.title)}
-            </Button>
-          ))}
-        </div>
-      )}
       <div className="chatbot-message-bar-wrapper">
         <style>{`
           .chatbot-message-bar-wrapper .pf-chatbot__message-bar {
-            padding: var(--pf-t--global--spacer--sm);
+            align-items: center;
           }
-          .chatbot-message-bar-wrapper .pf-chatbot__message-bar-input {
-            flex: 1 1 100%;
-            min-width: 0;
-            padding: 0;
+          .chatbot-message-bar-wrapper .pf-chatbot__message-bar:not(.pf-m-multiline) .pf-chatbot__message-bar-input {
+            align-items: center;
+            display: flex;
           }
-          .chatbot-message-bar-wrapper .pf-chatbot__message-textarea {
-            height: auto !important;
-            margin: 0 !important;
-            max-height: none !important;
-            overflow-y: visible !important;
+          /* Empty: optical center with send button. Typed: drop top margin so text is not bottom-shifted. */
+          .chatbot-message-bar-wrapper .pf-chatbot__message-bar:not(.pf-m-multiline) .pf-chatbot__message-textarea:has(textarea:placeholder-shown) {
+            margin-top: 1rem !important;
+            margin-bottom: 0 !important;
           }
-          .chatbot-message-bar-wrapper .pf-chatbot__message-textarea textarea {
-            box-sizing: border-box;
-            line-height: 1.375;
-            min-height: 1.5rem;
-            overflow-x: hidden;
-            padding: 0.5rem 0.75rem !important;
-            resize: none;
-            width: 100%;
+          .chatbot-message-bar-wrapper .pf-chatbot__message-bar:not(.pf-m-multiline) .pf-chatbot__message-textarea:has(textarea:not(:placeholder-shown)) {
+            margin-block: 0 !important;
           }
-          .chatbot-message-bar-wrapper .pf-chatbot__message-bar-actions.pf-m-grouped {
-            padding-block-start: var(--pf-t--global--spacer--xs);
+          /* Dark theme: inset near-black input against the lighter floating chat surface. */
+          :where(.pf-v6-theme-dark) .chatbot-message-bar-wrapper .pf-chatbot__message-bar {
+            background-color: var(--pf-t--global--dark--background--color--100);
           }
         `}</style>
         <MessageBar
-          additionalActions={
-            <>
-              {interactionModeDropdown}
-              {selectedProvider && selectedModel && (
-                <Select
-                  isOpen={isModelMenuOpen}
-                  selected={`${selectedProvider}:${selectedModel}`}
-                  shouldFocusToggleOnSelect
-                  onOpenChange={setIsModelMenuOpen}
-                  onSelect={(event, value) => {
-                    onSelectProviderModel(event, value);
-                    setIsModelMenuOpen(false);
-                  }}
-                  toggle={(toggleRef: React.Ref<MenuToggleElement>) => (
-                    <MenuToggle
-                      ref={toggleRef}
-                      aria-label={t('Select model')}
-                      data-test="chatbot-model-selector"
-                      isExpanded={isModelMenuOpen}
-                      onClick={() => setIsModelMenuOpen(open => !open)}
-                      variant="plainText"
-                    >
-                      {selectedModel}
-                    </MenuToggle>
-                  )}
-                >
-                  {providers.map((provider, index) => (
-                    <React.Fragment key={provider.name}>
-                      <SelectGroup label={provider.name} labelHeadingLevel="h3">
-                        <SelectList>
-                          {provider.models.map(model => (
-                            <SelectOption
-                              key={`${provider.name}:${model.name}`}
-                              value={`${provider.name}:${model.name}`}
-                              isSelected={provider.name === selectedProvider && model.name === selectedModel}
-                            >
-                              {model.name}
-                            </SelectOption>
-                          ))}
-                        </SelectList>
-                      </SelectGroup>
-                      {index < providers.length - 1 && <Divider />}
-                    </React.Fragment>
-                  ))}
-                </Select>
-              )}
-            </>
-          }
           alwayShowSendButton
           data-testid="chatbot-message-bar-input"
-          forceMultilineLayout
           handleStopButton={() => onStreamCancel()}
           hasAttachButton={false}
           hasStopButton={isStreaming}
           innerRef={textareaRef}
+          isCompact
           isSendButtonDisabled={!query || query.trim().length === 0}
           onChange={e => onChange(e, e.target.value)}
           onSendMessage={onSubmit}
           placeholder={modePlaceholder}
           validated={validated}
           value={query}
+        />
+      </div>
+      <div className={modeSwitchRowStyle}>
+        <Switch
+          data-test="chatbot-troubleshoot-mode"
+          id="chatbot-troubleshoot-mode"
+          isChecked={interactionMode === 'troubleshoot'}
+          label={t('Troubleshoot mode')}
+          onChange={handleTroubleshootModeChange}
         />
       </div>
       <ToolModal />

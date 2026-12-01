@@ -2,7 +2,6 @@ import * as React from 'react';
 import {
   Button,
   ButtonVariant,
-  Divider,
   Form,
   FormGroup,
   MenuToggle,
@@ -13,18 +12,13 @@ import {
   ModalVariant,
   Select,
   SelectList,
-  SelectOption,
-  Switch,
-  Title,
-  Tooltip
+  SelectOption
 } from '@patternfly/react-core';
 import type { MenuToggleElement } from '@patternfly/react-core';
-import { HelpIcon } from '@patternfly/react-icons';
 import type { KialiAppState } from 'store/Store';
 import { connect } from 'react-redux';
 import { ColorScheme, ContrastMode, Language, Theme } from 'types/Common';
 import { GlobalActions } from 'actions/GlobalActions';
-import { ChatAIActions } from 'actions/ChatAIActions';
 import { store } from 'store/ConfigStore';
 import { serverConfig } from 'config';
 import { useKialiTranslation } from 'utils/I18nUtils';
@@ -46,19 +40,13 @@ import {
   isParentOwnedAppearance,
   persistKialiAppearance
 } from 'utils/AppearanceUtils';
-import { persistAlwaysNavigatePreference, persistReviewPromptBeforeSendPreference } from 'utils/ChatAIPreferences';
 
 type ReduxProps = {
-  alwaysNavigate: boolean;
-  chatEnabled: boolean;
   colorScheme: string;
   contrastMode: string;
   language: string;
-  preferencesSection?: string;
-  reviewPromptBeforeSend: boolean;
   theme: string;
 };
-
 type PreferencesModalProps = ReduxProps & {
   isOpen: boolean;
   onClose: () => void;
@@ -93,61 +81,8 @@ const selectStyle = kialiStyle({
   width: '100%'
 });
 
-const sectionTitleStyle = kialiStyle({
-  margin: 0
-});
-
-const aiSectionStyle = kialiStyle({
-  borderRadius: 'var(--pf-t--global--border--radius--small)',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 'var(--pf-t--global--spacer--lg)'
-});
-
-const aiSectionHighlightStyle = kialiStyle({
-  backgroundColor: 'var(--pf-t--global--background--color--secondary--default)',
-  padding: 'var(--pf-t--global--spacer--md)'
-});
-
-const helpButtonStyle = kialiStyle({
-  padding: 0
-});
-
-const preferenceLabelStyle = kialiStyle({
-  alignItems: 'center',
-  display: 'inline-flex',
-  gap: '0.35rem'
-});
-
 /** Delay after a selection before applying appearance changes to the document. */
 const PREFERENCE_APPLY_DELAY_MS = 200;
-
-const PreferenceHelpIcon = ({ ariaLabel, content }: { ariaLabel: string; content: string }): React.ReactElement => (
-  <Tooltip content={content}>
-    <Button
-      aria-label={ariaLabel}
-      className={helpButtonStyle}
-      icon={<HelpIcon />}
-      variant={ButtonVariant.plain}
-      onClick={event => event.preventDefault()}
-    />
-  </Tooltip>
-);
-
-const PreferenceSwitchLabel = ({
-  helpAriaLabel,
-  helpContent,
-  label
-}: {
-  helpAriaLabel: string;
-  helpContent: string;
-  label: string;
-}): React.ReactElement => (
-  <span className={preferenceLabelStyle}>
-    {label}
-    <PreferenceHelpIcon ariaLabel={helpAriaLabel} content={helpContent} />
-  </span>
-);
 
 type AppearancePreferences = {
   colorScheme: ColorScheme;
@@ -216,20 +151,14 @@ const PreferenceSelect = <T extends string>({
 };
 
 export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
-  alwaysNavigate,
-  chatEnabled,
   colorScheme: colorSchemeProp,
   contrastMode: contrastModeProp,
   isOpen,
   language: languageProp,
   onClose,
-  preferencesSection,
-  reviewPromptBeforeSend,
   theme: themeProp
 }: PreferencesModalProps) => {
   const { t } = useKialiTranslation();
-  const aiSectionRef = React.useRef<HTMLDivElement>(null);
-  const highlightAISettings = preferencesSection === 'ai';
   const colorScheme = isColorScheme(colorSchemeProp) ? colorSchemeProp : getKialiColorScheme();
   const contrastMode = isContrastMode(contrastModeProp) ? contrastModeProp : getKialiContrastMode();
   const language = isLanguagePreference(languageProp) ? languageProp : getDefaultLanguagePreference();
@@ -251,17 +180,6 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
       applyTimeoutRef.current = undefined;
     }
   };
-
-  React.useEffect(() => {
-    if (!isOpen || !highlightAISettings) {
-      return;
-    }
-
-    const id = window.requestAnimationFrame(() => {
-      aiSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-    return () => window.cancelAnimationFrame(id);
-  }, [highlightAISettings, isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -303,17 +221,6 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
       applyLanguagePreference(nextLanguage);
     }
   };
-
-  const handleAlwaysNavigateChange = (_event: React.FormEvent<HTMLInputElement>, checked: boolean): void => {
-    persistAlwaysNavigatePreference(checked);
-    store.dispatch(ChatAIActions.setAlwaysNavigate({ alwaysNavigate: checked }));
-  };
-
-  const handleReviewPromptBeforeSendChange = (_event: React.FormEvent<HTMLInputElement>, checked: boolean): void => {
-    persistReviewPromptBeforeSendPreference(checked);
-    store.dispatch(ChatAIActions.setReviewPromptBeforeSend({ reviewPromptBeforeSend: checked }));
-  };
-
   const languageOptions: PreferenceOption<Language>[] = [
     {
       description: t("Matches your operating system's language setting."),
@@ -441,65 +348,16 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
                 options={themeOptions}
                 selected={preferences.theme}
               />
-              {showLanguageSelector && (
-                <PreferenceSelect
-                  id="language-select"
-                  label={t('Language')}
-                  onChange={handleLanguageChange}
-                  options={languageOptions}
-                  selected={language}
-                />
-              )}
             </>
           )}
-          {chatEnabled && (
-            <>
-              {showAppearance && <Divider />}
-              <div
-                className={highlightAISettings ? `${aiSectionStyle} ${aiSectionHighlightStyle}` : aiSectionStyle}
-                data-highlighted={highlightAISettings ? 'true' : undefined}
-                data-test="preferences-ai-settings"
-                ref={aiSectionRef}
-              >
-                <Title headingLevel="h2" size="md" className={sectionTitleStyle}>
-                  {t('AI settings')}
-                </Title>
-                <FormGroup fieldId="preferences-always-navigate">
-                  <Switch
-                    id="preferences-always-navigate"
-                    data-test="preferences-always-navigate"
-                    label={
-                      <PreferenceSwitchLabel
-                        label={t('Allow Chatbot to navigate')}
-                        helpAriaLabel={t('More information about Allow Chatbot to navigate')}
-                        helpContent={t(
-                          'When enabled, the chatbot can automatically open Kiali pages it suggests during a conversation. When disabled, those suggestions appear as links you can open yourself.'
-                        )}
-                      />
-                    }
-                    isChecked={alwaysNavigate}
-                    onChange={handleAlwaysNavigateChange}
-                  />
-                </FormGroup>
-                <FormGroup fieldId="preferences-review-prompt-before-send">
-                  <Switch
-                    id="preferences-review-prompt-before-send"
-                    data-test="preferences-review-prompt-before-send"
-                    label={
-                      <PreferenceSwitchLabel
-                        label={t('Review prompts before sending')}
-                        helpAriaLabel={t('More information about Review prompts before sending')}
-                        helpContent={t(
-                          'When enabled, prompts started from Kiali pages (such as Troubleshooting) are placed in the chat input so you can edit them before sending. When disabled, those prompts are sent to the chatbot immediately.'
-                        )}
-                      />
-                    }
-                    isChecked={reviewPromptBeforeSend}
-                    onChange={handleReviewPromptBeforeSendChange}
-                  />
-                </FormGroup>
-              </div>
-            </>
+          {showLanguageSelector && (
+            <PreferenceSelect
+              id="language-select"
+              label={t('Language')}
+              onChange={handleLanguageChange}
+              options={languageOptions}
+              selected={language}
+            />
           )}
         </Form>
       </ModalBody>
@@ -514,13 +372,9 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
 
 const mapStateToProps = (state: KialiAppState): ReduxProps => {
   return {
-    alwaysNavigate: state.ai.chat.alwaysNavigate,
-    chatEnabled: Boolean(state.ai.enabled && state.ai.chat.enabled),
     colorScheme: state.globalState.colorScheme,
     contrastMode: state.globalState.contrastMode,
     language: state.globalState.language,
-    preferencesSection: state.globalState.preferencesSection,
-    reviewPromptBeforeSend: state.ai.chat.reviewPromptBeforeSend,
     theme: state.globalState.theme
   };
 };

@@ -37,17 +37,23 @@ const drawerBodyStyle = kialiStyle({
   overflow: 'auto'
 });
 
+// Floating surface: white in light / lighter grey in dark — same Lightspeed contrast
+// vs the masthead (chat is brighter; masthead stays unchanged).
+const chatPanelSurface = 'var(--pf-t--global--background--color--floating--default)';
+
 const panelFillStyle = kialiStyle({
+  backgroundColor: chatPanelSurface,
   display: 'flex',
   flexDirection: 'column',
   height: '100%',
   minHeight: 0,
   minWidth: 0,
-  // The chatbot paints the page background, which hides the docked panel in the
-  // page's top and bottom inset. Let the panel surface show through instead.
   $nest: {
-    '& .pf-chatbot, & .pf-chatbot__content, & .pf-chatbot__footer': {
-      backgroundColor: 'var(--pf-t--global--background--color--primary--default)'
+    '& .pf-chatbot, & .pf-chatbot__header, & .pf-chatbot__content, & .pf-chatbot__footer': {
+      backgroundColor: chatPanelSurface
+    },
+    '& .pf-chatbot__footer > .pf-v6-c-divider': {
+      display: 'none'
     }
   }
 });
@@ -233,8 +239,10 @@ export const ChatBot: React.FC<ChatBotProps> = ({ children }) => {
                 expanded
                   ? ({
                       [PANEL_BASIS]: panelSize,
+                      '--pf-v6-c-drawer__panel--BackgroundColor': chatPanelSurface,
                       '--pf-v6-c-drawer__panel--PaddingBlockEnd': 0,
                       '--pf-v6-c-drawer__panel--PaddingBlockStart': 0,
+                      backgroundColor: chatPanelSurface,
                       borderRadius: 0,
                       bottom: 0,
                       height: 'auto',
@@ -251,10 +259,11 @@ export const ChatBot: React.FC<ChatBotProps> = ({ children }) => {
             >
               <div className={panelFillStyle}>
                 {expanded && (
-                  <Chatbot className={drawerChatStyle} displayMode={ChatbotDisplayMode.drawer} isVisible>
+                  <Chatbot className={drawerChatStyle} displayMode={ChatbotDisplayMode.drawer} isCompact isVisible>
                     <ChatBotHeader
                       onCloseChat={() => dispatch(ChatAIActions.setChatVisible(false))}
                       onNewChat={() => setIsNewChatModalOpen(true)}
+                      onSelectProviderModel={onSelectProviderModel}
                     />
                     {isMockApi && (
                       <ChatBotMock
@@ -266,7 +275,6 @@ export const ChatBot: React.FC<ChatBotProps> = ({ children }) => {
                     <ChatBotFooter
                       isNewChatModalOpen={isNewChatModalOpen}
                       onConfirm={onConfirm}
-                      onSelectProviderModel={onSelectProviderModel}
                       providerChanged={newProvider !== '' || newModel !== ''}
                       scrollIntoView={scrollIntoView}
                       setIsNewChatModalOpen={setIsNewChatModalOpen}

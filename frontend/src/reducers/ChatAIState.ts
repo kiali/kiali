@@ -86,8 +86,11 @@ export const ChatAiStateReducer = (state: ChatAIState = INITIAL_CHAT_AI_STATE, a
       const request = typeof action.payload === 'string' ? { text: action.payload } : action.payload;
       return updateState(state, {
         pendingPrompt: {
+          ...(request.forceSend ? { forceSend: true } : {}),
+          ...(request.hideUser ? { hideUser: true } : {}),
           ...(request.interactionMode ? { interactionMode: request.interactionMode } : {}),
           ...(request.intro ? { intro: request.intro } : {}),
+          ...(request.reuseEntryId ? { reuseEntryId: request.reuseEntryId } : {}),
           nonce: (state.pendingPrompt?.nonce ?? 0) + 1,
           text: request.text
         },

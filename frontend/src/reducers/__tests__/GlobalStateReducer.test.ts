@@ -117,19 +117,6 @@ describe('GlobalStateReducer reducer', () => {
     });
   });
 
-  it('should set preferences section and clear it when preferences close', () => {
-    const withSection = GlobalStateReducer(INITIAL_GLOBAL_STATE, GlobalActions.setPreferencesSection('ai'));
-    expect(withSection).toEqual({
-      ...INITIAL_GLOBAL_STATE,
-      preferencesSection: 'ai'
-    });
-    expect(GlobalStateReducer(withSection, GlobalActions.setPreferencesOpen(false))).toEqual({
-      ...INITIAL_GLOBAL_STATE,
-      preferencesOpen: false,
-      preferencesSection: undefined
-    });
-  });
-
   it('should set kiosk data', () => {
     expect(
       GlobalStateReducer(

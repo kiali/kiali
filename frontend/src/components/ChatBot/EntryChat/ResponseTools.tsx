@@ -1,25 +1,43 @@
 import type { Map as ImmutableMap } from 'immutable';
 import * as React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Label, LabelGroup, Spinner } from '@patternfly/react-core';
-import { BanIcon, CodeIcon, ExternalLinkAltIcon, InfoCircleIcon } from '@patternfly/react-icons';
+import { MarkdownContent, ToolCall, ToolResponse } from '@patternfly/chatbot';
+import { Button, ButtonVariant } from '@patternfly/react-core';
 import type { KialiAppState } from 'store/Store';
 import type { Tool } from 'types/Chatbot';
 import { ChatAIActions } from 'actions/ChatAIActions';
+import { kialiStyle } from 'styles/StyleUtils';
+import { PFSpacer } from 'styles/PfSpacer';
+import { t } from 'utils/I18nUtils';
+import {
+  buildToolResponseMarkdown,
+  isToolResponseContentTruncated,
+  toolStatusSubheading
+} from './toolResponseMarkdown';
 
 type ToolProps = {
   entryIndex: number;
   toolID: string;
 };
 
-const ToolLabel: React.FC<ToolProps> = ({ entryIndex, toolID }) => {
+const toolsStackStyle = kialiStyle({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: PFSpacer.sm,
+  marginTop: PFSpacer.sm,
+  width: '100%'
+});
+
+const viewFullResponseStyle = kialiStyle({
+  marginTop: PFSpacer.sm
+});
+
+const ToolResponseCard: React.FC<ToolProps> = ({ entryIndex, toolID }) => {
   const dispatch = useDispatch();
-
   const toolMap = useSelector((s: KialiAppState) => s.ai.chat.chatHistory.getIn([entryIndex, 'tools', toolID])) as any;
-
   const tool: Tool | undefined = React.useMemo(() => toolMap?.toJS() as Tool, [toolMap]);
 
-  const onClick = React.useCallback(() => {
+  const onViewFullResponse = React.useCallback(() => {
     dispatch(ChatAIActions.setOpenTool({ chatEntryIndex: entryIndex, id: toolID }));
   }, [dispatch, entryIndex, toolID]);
 
@@ -27,43 +45,52 @@ const ToolLabel: React.FC<ToolProps> = ({ entryIndex, toolID }) => {
     return null;
   }
 
-  const isError = tool.status === 'error';
-  const isTruncated = tool.status === 'truncated';
-  const hasUI = !!tool.uiResourceUri;
-  const isRunning = tool.isRunning;
-
-  let color: React.ComponentProps<typeof Label>['color'];
-  let icon: React.ReactNode;
-
-  if (tool.isDenied) {
-    color = 'grey';
-    icon = <BanIcon />;
-  } else if (isError) {
-    color = 'red';
-    icon = <InfoCircleIcon />;
-  } else if (isTruncated) {
-    color = 'yellow';
-    icon = <InfoCircleIcon />;
-  } else if (hasUI) {
-    color = 'blue';
-    icon = <ExternalLinkAltIcon />;
-  } else if (isRunning) {
-    icon = <Spinner isInline />;
-  } else {
-    icon = <CodeIcon />;
+  if (tool.isRunning) {
+    return (
+      <div data-test={`ai-tool-response-${tool.name}`}>
+        <ToolCall
+          isLoading
+          loadingText={t('Running {{name}}…', { name: tool.name })}
+          shouldRetainStyles
+          titleText={t("Calling '{{name}}'", { name: tool.name })}
+        />
+      </div>
+    );
   }
 
+  const markdown = buildToolResponseMarkdown(tool, true);
+  const showViewFullResponse = !tool.isDenied && isToolResponseContentTruncated(tool);
+
   return (
-    <Label
-      color={color}
-      data-test={`ai-tool-label-${tool.name}`}
-      icon={icon}
-      onClick={onClick}
-      textMaxWidth="16ch"
-      variant={tool.isDenied ? undefined : 'outline'}
-    >
-      {tool.name}
-    </Label>
+    <div data-test={`ai-tool-response-${tool.name}`}>
+      <ToolResponse
+        body={
+          markdown || showViewFullResponse ? (
+            <>
+              {markdown ? <MarkdownContent content={markdown} shouldRetainStyles /> : null}
+              {showViewFullResponse && (
+                <div className={viewFullResponseStyle}>
+                  <Button
+                    data-test={`ai-tool-view-full-response-${tool.name}`}
+                    isInline
+                    onClick={onViewFullResponse}
+                    variant={ButtonVariant.link}
+                  >
+                    {t('View full response')}
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : undefined
+        }
+        isDefaultExpanded={false}
+        isSubheadingMarkdown
+        isToggleContentMarkdown
+        shouldRetainStyles
+        subheading={toolStatusSubheading(tool)}
+        toggleContent={`**${t('Tool response')}:** ${tool.name}`}
+      />
+    </div>
   );
 };
 
@@ -80,17 +107,19 @@ const ResponseTools: React.FC<ResponseToolsProps> = ({ entryIndex }) => {
     tool => !tool.get('isUserApproval') || !!tool.get('isApproved') || !!tool.get('isDenied')
   );
 
+  if (completedTools.size === 0) {
+    return null;
+  }
+
   return (
-    <>
-      <LabelGroup numLabels={4}>
-        {completedTools
-          .keySeq()
-          .toArray()
-          .map(toolID => (
-            <ToolLabel entryIndex={entryIndex} key={toolID} toolID={toolID} />
-          ))}
-      </LabelGroup>
-    </>
+    <div className={toolsStackStyle} data-test="ai-tool-responses">
+      {completedTools
+        .keySeq()
+        .toArray()
+        .map(toolID => (
+          <ToolResponseCard entryIndex={entryIndex} key={toolID} toolID={toolID} />
+        ))}
+    </div>
   );
 };
 

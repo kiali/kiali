@@ -341,6 +341,11 @@ describe('EntryChat', () => {
   // ── Copy action and answers without text ─────────────────────────────────────
 
   describe('answers without text', () => {
+    beforeEach(() => {
+      // Default preference is now true; these cases assert the manual-link path.
+      store.dispatch(ChatAIActions.setAlwaysNavigate({ alwaysNavigate: false }));
+    });
+
     const aiEntry = (overrides: Record<string, unknown>): void => {
       store.dispatch(
         ChatAIActions.setChatHistoryAdd({

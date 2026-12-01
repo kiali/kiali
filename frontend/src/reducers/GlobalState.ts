@@ -13,7 +13,6 @@ export const INITIAL_GLOBAL_STATE: GlobalState = {
   language: '',
   loadingCounter: 0,
   preferencesOpen: false,
-  preferencesSection: undefined,
   systemAppearanceRevision: 0,
   theme: ''
 };
@@ -54,12 +53,7 @@ export const GlobalStateReducer = (state: GlobalState = INITIAL_GLOBAL_STATE, ac
       return updateState(state, { theme: theme });
     }
     case getType(GlobalActions.setPreferencesOpen):
-      return updateState(state, {
-        preferencesOpen: action.payload,
-        ...(action.payload ? {} : { preferencesSection: undefined })
-      });
-    case getType(GlobalActions.setPreferencesSection):
-      return updateState(state, { preferencesSection: action.payload });
+      return updateState(state, { preferencesOpen: action.payload });
     case getType(GlobalActions.systemAppearanceChanged):
       return updateState(state, { systemAppearanceRevision: state.systemAppearanceRevision + 1 });
     default:

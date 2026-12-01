@@ -1,29 +1,69 @@
 import { Message, MessageDivider, type SourcesCardProps } from '@patternfly/chatbot';
 import React from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import type { KialiAppState } from 'store/Store';
 import type { ChatEntry, ReferencedDoc } from 'types/Chatbot';
 import { writeMarkdownRichToClipboard } from 'utils/ClipboardUtils';
 import { addWarning } from 'utils/AlertUtils';
-import { Alert } from '@patternfly/react-core';
+import {
+  Alert,
+  Button,
+  ButtonVariant,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Icon,
+  Tooltip
+} from '@patternfly/react-core';
+import { InfoCircleIcon, SearchIcon } from '@patternfly/react-icons';
 import { t } from 'utils/I18nUtils';
+import { kialiStyle } from 'styles/StyleUtils';
+import { PFSpacer } from 'styles/PfSpacer';
 import { ResponseTools } from './ResponseTools';
-import userAvatar from '../../../assets/img/kiali/ai/img_avatar-light.svg';
-import aiAvatar from '../../../assets/img/kiali/ai/img-ai-lightbkg.svg';
-import aiAvatarDark from '../../../assets/img/kiali/ai/img-ai-darkbkg.svg';
-import { useKialiColorScheme } from 'utils/AppearanceUtils';
-import { ColorScheme } from 'types/Common';
 import { Actions } from './Actions';
 import { ChatMessageMarkdown } from './ChatMessageMarkdown';
+import { ChatAIActions } from 'actions/ChatAIActions';
 
 type EntryChatProps = {
   entryIndex: number;
 };
 
+/** Left-aligned AI replies: full-width text without the user bubble treatment. */
+const aiMessageStyle = kialiStyle({
+  $nest: {
+    '& .pf-chatbot__message-contents': {
+      maxWidth: '100%'
+    },
+    '& .pf-chatbot__message-and-actions': {
+      width: '100%'
+    }
+  }
+});
+
+const confirmCardStyle = kialiStyle({
+  marginBlockStart: PFSpacer.md,
+  maxWidth: '28rem',
+  width: '100%'
+});
+
+const confirmFooterStyle = kialiStyle({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: PFSpacer.md
+});
+
+const promptTooltipStyle = kialiStyle({
+  maxWidth: '24rem',
+  whiteSpace: 'pre-wrap',
+  wordBreak: 'break-word'
+});
+
 export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
+  const dispatch = useDispatch();
   const entryObject = useSelector((state: KialiAppState) => state.ai.chat.chatHistory.getIn([entryIndex])) as any;
   const entry = entryObject.toJS() as ChatEntry;
-  const isDarkTheme = useKialiColorScheme() === ColorScheme.DARK;
 
   if (entry.who === 'user' && entry.hidden) {
     return null;
@@ -39,6 +79,39 @@ export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
   }
 
   if (entry.who === 'ai') {
+    const confirmPrompt = entry.confirmPrompt;
+    const isAwaitingConfirm = Boolean(entry.awaitingConfirm && confirmPrompt);
+    const hideCopy = Boolean(entry.suppressCopy || isAwaitingConfirm || entry.deepThinking?.isLoading);
+
+    const startInvestigation = (): void => {
+      if (!confirmPrompt) {
+        return;
+      }
+      dispatch(
+        ChatAIActions.setPendingPrompt({
+          forceSend: true,
+          hideUser: true,
+          interactionMode: 'troubleshoot',
+          reuseEntryId: entry.id,
+          text: confirmPrompt
+        })
+      );
+    };
+
+    const cancelInvestigation = (): void => {
+      dispatch(
+        ChatAIActions.setChatHistoryUpdateById({
+          id: entry.id,
+          entry: {
+            awaitingConfirm: false,
+            confirmPrompt: undefined,
+            suppressCopy: true,
+            text: t('Okay — we will not start the investigation.')
+          }
+        })
+      );
+    };
+
     let sources: SourcesCardProps | undefined;
     if (Array.isArray(entry.references) && entry.references.length > 0) {
       const references: ReferencedDoc[] = entry.references.filter(
@@ -56,16 +129,15 @@ export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
     }
     const hasActions = entry.actions && entry.actions.length > 0;
 
-    // Markdown safe content
     const safeContent = typeof entry.text === 'string' ? entry.text : entry.text ? String(entry.text) : '';
-    // Copy is offered only when there is text to copy.
     const actions =
-      entry.error || !safeContent.trim()
+      hideCopy || entry.error || !safeContent.trim()
         ? undefined
         : {
             copy: {
               onClick: async () => {
-                const success = await writeMarkdownRichToClipboard(safeContent);
+                const copyText = entry.deepThinking?.body?.trim() ? entry.deepThinking.body : safeContent;
+                const success = await writeMarkdownRichToClipboard(copyText);
                 if (!success) {
                   addWarning(t('Unable to copy to clipboard.'));
                 }
@@ -78,8 +150,15 @@ export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
       !entry.isStreaming &&
       !entry.error &&
       !entry.isCancelled &&
-      !entry.isTruncated;
-    const markdownContent = safeContent ? (
+      !entry.isTruncated &&
+      !isAwaitingConfirm &&
+      !entry.deepThinking?.body;
+    // Only route through deep-thinking layout when it is an active troubleshoot thinking card.
+    const hasDeepThinkingCard = Boolean(
+      entry.deepThinking?.isLoading || entry.deepThinking?.body || entry.deepThinking?.toggleContent
+    );
+    const showMainMarkdown = Boolean(safeContent && !isAwaitingConfirm && !hasDeepThinkingCard);
+    const markdownContent = showMainMarkdown ? (
       <ChatMessageMarkdown
         content={safeContent}
         codeBlockProps={{}}
@@ -92,7 +171,7 @@ export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
         isInline
         isPlain
         title={
-          safeContent
+          safeContent || entry.deepThinking?.body
             ? t('Response truncated due to output length limit.')
             : t('Response could not be generated within the output length limit.')
         }
@@ -100,18 +179,72 @@ export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
       />
     ) : null;
 
+    const deepThinkingBody = entry.deepThinking?.body ? (
+      <ChatMessageMarkdown content={entry.deepThinking.body} codeBlockProps={{}} openLinkInNewTab={true} />
+    ) : undefined;
+
     return (
       <Message
         actions={actions}
-        avatar={isDarkTheme ? aiAvatarDark : aiAvatar}
-        avatarProps={{ size: 'sm' }}
+        className={aiMessageStyle}
         codeBlockProps={{ isExpandable: true }}
-        content={markdownContent ? undefined : safeContent}
+        content={markdownContent || isAwaitingConfirm || hasDeepThinkingCard ? undefined : safeContent}
         data-test="kiali__chat-entry-ai"
+        deepThinking={
+          hasDeepThinkingCard
+            ? {
+                body: deepThinkingBody ?? entry.deepThinking?.body,
+                isBodyMarkdown: false,
+                isDefaultExpanded: Boolean(entry.deepThinking?.body),
+                isLoading: Boolean(entry.deepThinking?.isLoading),
+                subheading: entry.deepThinking?.subheading,
+                toggleContent: entry.deepThinking?.toggleContent ?? t('Thinking...')
+              }
+            : undefined
+        }
         extraContent={{
-          ...(markdownContent ? { beforeMainContent: markdownContent } : {}),
+          ...(isAwaitingConfirm
+            ? {}
+            : markdownContent
+              ? { beforeMainContent: markdownContent }
+              : hasDeepThinkingCard
+                ? { beforeMainContent: <div>{safeContent}</div> }
+                : {}),
           afterMainContent: (
             <>
+              {isAwaitingConfirm && (
+                <Card className={confirmCardStyle} data-test="chatbot-troubleshoot-confirm" isCompact>
+                  <CardHeader
+                    actions={{
+                      actions: (
+                        <Tooltip content={<div className={promptTooltipStyle}>{confirmPrompt}</div>} position="top">
+                          <Button
+                            aria-label={t('Show investigation details')}
+                            icon={<InfoCircleIcon />}
+                            variant={ButtonVariant.plain}
+                          />
+                        </Tooltip>
+                      )
+                    }}
+                  >
+                    <Icon size="2xl">
+                      <SearchIcon />
+                    </Icon>
+                  </CardHeader>
+                  <CardTitle>{t('Start investigation')}</CardTitle>
+                  <CardBody>{safeContent}</CardBody>
+                  <CardFooter>
+                    <div className={confirmFooterStyle}>
+                      <Button isInline onClick={startInvestigation} variant={ButtonVariant.link}>
+                        {t('Start')}
+                      </Button>
+                      <Button isInline onClick={cancelInvestigation} variant={ButtonVariant.link}>
+                        {t('Cancel')}
+                      </Button>
+                    </div>
+                  </CardFooter>
+                </Card>
+              )}
               {entry.error && (
                 <Alert
                   isExpandable={!!entry.error.moreInfo}
@@ -130,14 +263,13 @@ export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
             </>
           )
         }}
-        hasRoundAvatar={false}
+        isAvatarHidden
         isCompact
-        isLoading={entry.isStreaming && !entry.isCancelled && !entry.error && !safeContent}
-        name="Kiali AI"
+        isLoading={entry.isStreaming && !entry.isCancelled && !entry.error && !safeContent && !entry.deepThinking}
+        isMetadataVisible={false}
         // eslint-disable-next-line jsx-a11y/aria-role
         role="bot"
         sources={sources}
-        timestamp=" "
       />
     );
   }
@@ -145,22 +277,15 @@ export const EntryChat = React.memo(({ entryIndex }: EntryChatProps) => {
   if (entry.who === 'user') {
     return (
       <Message
-        avatar={userAvatar}
-        avatarProps={{ size: 'sm' }}
+        alignment="end"
+        content={entry.text}
         data-test="kiali__chat-entry-user"
-        extraContent={{
-          afterMainContent: (
-            <>
-              <div>{entry.text}</div>
-            </>
-          )
-        }}
-        hasRoundAvatar={false}
+        isAvatarHidden
         isCompact
-        name={t('You')}
+        isMarkdownDisabled
+        isMetadataVisible={false}
         // eslint-disable-next-line jsx-a11y/aria-role
         role="user"
-        timestamp=" "
       />
     );
   }

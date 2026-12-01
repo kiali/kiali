@@ -15,7 +15,6 @@ export const GlobalActions = {
   setPageVisibilityHidden: createAction(ActionKeys.SET_PAGE_VISIBILITY_HIDDEN),
   setPageVisibilityVisible: createAction(ActionKeys.SET_PAGE_VISIBILITY_VISIBLE),
   setPreferencesOpen: createStandardAction(ActionKeys.SET_PREFERENCES_OPEN)<boolean>(),
-  setPreferencesSection: createStandardAction(ActionKeys.SET_PREFERENCES_SECTION)<string | undefined>(),
   setTheme: createStandardAction(ActionKeys.SET_THEME)<string>(),
   systemAppearanceChanged: createAction(ActionKeys.SYSTEM_APPEARANCE_CHANGED),
   unknown: createAction('KIALI_UNKNOWN') // helper for testing
