@@ -61,8 +61,6 @@ export default defineConfig({
     timeout: 40_000
   },
   reporter: reporters,
-  grep: process.env.PLAYWRIGHT_GREP ? new RegExp(process.env.PLAYWRIGHT_GREP) : undefined,
-  grepInvert: process.env.PLAYWRIGHT_GREP_INVERT ? new RegExp(process.env.PLAYWRIGHT_GREP_INVERT) : undefined,
   use: {
     baseURL,
     // OpenShift routes / CRC often use custom or self-signed certs

@@ -108,7 +108,7 @@ Use `isVisible()` / `isHidden()` for toggle guards — same semantics as `toBeVi
 
 ### Smoke (`yarn playwright:run:smoke`)
 
-Ports all Cypress `@smoke` scenarios: about, alert, cookie, help, login, logout, sidebar, services toggles, graph prometheus-disabled, mesh local-kiali, istio config type + validation filters. On anonymous CI, **6 scenarios skip** (OpenShift login/cookie/logout/session). The mesh “Local-kiali” scenario **skips on in-cluster** CI (requires `kiali run` on localhost).
+Ports all Cypress `@smoke` scenarios: about, alert, cookie, help, login, logout, sidebar, services toggles, graph prometheus-disabled, mesh local-kiali, istio config type + validation filters. On anonymous CI, **6 scenarios skip** (OpenShift login/cookie/logout/session). The mesh “Local-kiali” scenario **skips on in-cluster** CI (`playwright-smoke`); it runs and must pass in the `playwright-local` suite, which launches the local `kiali` binary.
 
 ### Core-1 (`yarn playwright:run:core1`)
 
@@ -214,6 +214,19 @@ Everything that mutates `bookinfo/ratings` traffic routing lives in one serial b
 
 ```bash
 hack/run-integration-tests.sh --test-suite playwright-multi-primary
+```
+
+### Local (`yarn playwright:run:local`)
+
+Runs the smoke suite against a **locally launched** `kiali` binary (the port of the Cypress `local`
+suite): `hack/run-integration-tests.sh --test-suite playwright-local` creates the KinD cluster with
+Istio and demos but **no in-cluster Kiali**, starts `$GOPATH/bin/kiali` locally (`kiali run` forces
+anonymous auth), waits for `/healthz`, and points `PLAYWRIGHT_BASE_URL` at `http://localhost:20001`.
+The mesh “Local-kiali: see kiali node in local mode” scenario runs only here — it skips on in-cluster
+suites because the base URL host is not localhost.
+
+```bash
+hack/run-integration-tests.sh --test-suite playwright-local
 ```
 
 ### Offline (`yarn playwright:run:offline`)
@@ -339,7 +352,7 @@ Use `yarn playwright:install` — not `yarn playwright install`.
 
 ## CI
 
-PRs targeting `epic/playwright-migration` run **Playwright CI** (`.github/workflows/playwright-ci.yml`): build + parallel `playwright-smoke`, `playwright-core-1`, `playwright-core-2`, `playwright-core-caching`, `playwright-core-optional`, `playwright-ambient`, `playwright-ambient-multi-primary`, `playwright-external-kiali`, `playwright-primary-remote`, `playwright-multi-primary`, local+offline (`playwright-smoke` + `playwright-offline`), `playwright-ai-chatbot`, `playwright-tempo`, and `playwright-multi-mesh` integration suites (`hack/run-integration-tests.sh`).
+PRs targeting `epic/playwright-migration` run **Playwright CI** (`.github/workflows/playwright-ci.yml`): build + parallel `playwright-smoke`, `playwright-core-1`, `playwright-core-2`, `playwright-core-caching`, `playwright-core-optional`, `playwright-ambient`, `playwright-ambient-multi-primary`, `playwright-external-kiali`, `playwright-primary-remote`, `playwright-multi-primary`, local+offline (`playwright-local` + `playwright-offline`), `playwright-ai-chatbot`, `playwright-tempo`, and `playwright-multi-mesh` integration suites (`hack/run-integration-tests.sh`).
 
 Jenkins: `kiali/test-jobs/kiali-playwright-tests` — default `TEST_SET=playwright:run:junit` (or `playwright:run:all`, same suites) with empty `TEST_TAGS` on OpenShift; ambient / multi-cluster / multi-primary via their `:junit` scripts. Smoke/perses/tracing/ai-chatbot are not part of that Jenkins default (GitHub KinD or a dedicated `TEST_SET`).
 
