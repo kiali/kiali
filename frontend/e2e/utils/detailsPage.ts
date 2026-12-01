@@ -1,10 +1,48 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { colExists } from './table';
 import { waitForLoadingComplete } from './transition';
+
+/**
+ * PF Tabs clips tabs that don't fit behind "Scroll back"/"Scroll forward"
+ * buttons. A clipped tab still passes Playwright's visibility check, so measure
+ * the tab box against its tablist and page through the scroll buttons until the
+ * tab is fully inside the visible region. No-op when the whole row fits.
+ */
+export async function scrollTabIntoView(tabs: Locator, tab: string): Promise<void> {
+  const target = tabs.getByRole('tab', { name: tab, exact: true });
+  await expect(target).toBeAttached();
+
+  const clipped = async (): Promise<boolean> =>
+    target.evaluate(el => {
+      const list = el.closest('[role="tablist"]');
+      if (!list) {
+        return false;
+      }
+      const tabBox = el.getBoundingClientRect();
+      const listBox = list.getBoundingClientRect();
+      return tabBox.left < listBox.left - 1 || tabBox.right > listBox.right + 1;
+    });
+
+  if (!(await clipped())) {
+    return;
+  }
+
+  const scrollForward = tabs.getByRole('button', { name: 'Scroll forward' });
+  await expect(async () => {
+    // PF aligns the first out-of-view tab to the list edge on each click, so
+    // the target only moves toward the visible region, never past it.
+    await scrollForward.click();
+    // The list scrolls smoothly; let the position settle before re-measuring.
+    await expect(async () => {
+      expect(await clipped()).toBe(false);
+    }).toPass({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
 
 export async function openDetailsTab(page: Page, tab: string): Promise<void> {
   const tabsRoot = page.locator('#basic-tabs');
   // PF Tabs renders role="tab" buttons; no class-based fallback.
+  await scrollTabIntoView(tabsRoot, tab);
   await tabsRoot.getByRole('tab', { name: tab, exact: true }).click();
   await waitForLoadingComplete(page);
 }
