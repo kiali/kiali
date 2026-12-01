@@ -1,4 +1,4 @@
-import { formatBudgetIntervalTitle, formatConsumptionRangeTitle } from '../aiDashboardUtils';
+import { formatBudgetIntervalTitle, formatConsumptionRangeTitle } from '../aiConsumptionUtils';
 
 const translate = (key: string, options?: Record<string, unknown>): string => {
   if (!options) {

@@ -17,7 +17,7 @@ import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 import type { UsageValueKind } from 'types/Chatbot';
 import { useKialiTranslation } from 'utils/I18nUtils';
-import { buildMonthRangeOptions, buildWeekRangeOptions } from '../aiDashboardUtils';
+import { buildMonthRangeOptions, buildWeekRangeOptions } from './aiConsumptionUtils';
 
 // Sticks to the top of the consumption view, which scrolls inside a padded container.
 const headerStyle = kialiStyle({

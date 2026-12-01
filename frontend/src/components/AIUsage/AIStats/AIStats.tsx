@@ -30,33 +30,69 @@ const chartsStyle = kialiStyle({
 });
 
 const chartBoxStyle = kialiStyle({
-  height: '300px',
+  height: '280px',
   minWidth: 0,
   overflow: 'hidden',
   width: '100%'
 });
 
 const donutBoxStyle = kialiStyle({
-  height: '220px',
+  alignItems: 'center',
+  display: 'flex',
+  height: '280px',
+  justifyContent: 'center',
+  marginLeft: 'auto',
+  marginRight: 'auto',
+  maxWidth: '420px',
   minWidth: 0,
   width: '100%'
 });
 
-/** Returns the pixel width of a container div, updated via ResizeObserver. */
-const useContainerWidth = (ref: React.RefObject<HTMLDivElement | null>): number => {
+const equalChartCardStyle = kialiStyle({
+  display: 'flex',
+  flexDirection: 'column',
+  height: '100%',
+  $nest: {
+    '& .pf-v6-c-card__body': {
+      display: 'flex',
+      flex: 1,
+      flexDirection: 'column',
+      justifyContent: 'center'
+    }
+  }
+});
+
+/** Tracks a container's pixel width. Uses a callback ref so observation starts when the node mounts. */
+const useContainerWidth = (): [number, (node: HTMLDivElement | null) => void] => {
   const [width, setWidth] = React.useState(0);
-  React.useEffect(() => {
-    if (!ref.current) return;
-    const initial = ref.current.offsetWidth || Math.floor(ref.current.getBoundingClientRect().width);
-    if (initial > 0) setWidth(initial);
+  const observerRef = React.useRef<ResizeObserver | null>(null);
+
+  const setNode = React.useCallback((node: HTMLDivElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (!node) {
+      return;
+    }
+    const measure = (): void => {
+      const next = node.offsetWidth || Math.floor(node.getBoundingClientRect().width);
+      if (next > 0) {
+        setWidth(next);
+      }
+    };
+    measure();
     const observer = new ResizeObserver(entries => {
-      const w = Math.floor(entries[0].contentRect.width);
-      if (w > 0) setWidth(w);
+      const next = Math.floor(entries[0].contentRect.width);
+      if (next > 0) {
+        setWidth(next);
+      }
     });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+    observer.observe(node);
+    observerRef.current = observer;
+  }, []);
+
+  React.useEffect(() => () => observerRef.current?.disconnect(), []);
+
+  return [width, setNode];
 };
 
 export type AIStatsProps = {
@@ -77,24 +113,26 @@ export const AIStats: React.FC<AIStatsProps> = ({
   window = 86400
 }) => {
   const { t } = useKialiTranslation();
-  const donutRef = React.useRef<HTMLDivElement>(null);
-  const lineRef = React.useRef<HTMLDivElement>(null);
-  const stackRef = React.useRef<HTMLDivElement>(null);
-  const donutWidth = useContainerWidth(donutRef) || 280;
-  const lineWidth = useContainerWidth(lineRef) || 400;
-  const stackWidth = useContainerWidth(stackRef) || 400;
+  const [donutWidth, donutRef] = useContainerWidth();
+  const [lineWidth, lineRef] = useContainerWidth();
+  const [stackWidth, stackRef] = useContainerWidth();
 
-  const [providersOptions, setProvidersOptions] = React.useState<string[]>(['All']);
+  const providersOptions = React.useMemo(() => {
+    const providers = (summary?.byProvider ?? []).map(p => p.provider).filter((p): p is string => !!p && p !== 'total');
+    return ['All', ...providers];
+  }, [summary]);
+  const providersKey = providersOptions.slice(1).join(',');
   const [providerVisible, setProviderVisible] = React.useState<string>('All');
+  const [trackedProvidersKey, setTrackedProvidersKey] = React.useState(providersKey);
   const [valueKind, setValueKind] = React.useState<UsageValueKind>('tokens');
 
-  React.useEffect(() => {
-    const providers = (summary?.byProvider ?? []).map(p => p.provider).filter((p): p is string => !!p && p !== 'total');
-    setProvidersOptions(['All', ...providers]);
+  // Reset provider filter when the available providers change.
+  if (trackedProvidersKey !== providersKey) {
+    setTrackedProvidersKey(providersKey);
     setProviderVisible('All');
-  }, [summary]);
+  }
 
-  const handleWindowChange = (newWindow: DurationInSeconds, newStep: DurationInSeconds) => {
+  const handleWindowChange = (newWindow: DurationInSeconds, newStep: DurationInSeconds): void => {
     onWindowChange?.(newWindow, newStep);
   };
 
@@ -165,7 +203,8 @@ export const AIStats: React.FC<AIStatsProps> = ({
             window={window}
           />
         </GridItem>
-        <GridItem span={12} lg={8}>
+        {/* KPI row alone, then equal-height chart pairs so short cards are not beside tall ones. */}
+        <GridItem span={12}>
           <AIKPI
             metric="totalTokens"
             onProviderChange={setProviderVisible}
@@ -173,8 +212,8 @@ export const AIStats: React.FC<AIStatsProps> = ({
             valueKind={valueKind}
           />
         </GridItem>
-        <GridItem span={12} lg={4}>
-          <Card isCompact>
+        <GridItem span={12} lg={5}>
+          <Card className={equalChartCardStyle} isCompact>
             <CardTitle>{t('Usage by provider')}</CardTitle>
             <CardBody>
               <div className={donutBoxStyle} data-test="ai-usage-by-provider-chart" ref={donutRef}>
@@ -184,7 +223,7 @@ export const AIStats: React.FC<AIStatsProps> = ({
                     colorScale={donutColorScale}
                     constrainToVisibleArea
                     data={data}
-                    height={200}
+                    height={220}
                     labels={({ datum }) => `${datum.x}: ${formatValue(datum.y)}`}
                     legendData={legend}
                     legendOrientation="vertical"
@@ -197,8 +236,8 @@ export const AIStats: React.FC<AIStatsProps> = ({
             </CardBody>
           </Card>
         </GridItem>
-        <GridItem span={12} lg={6}>
-          <Card isCompact data-test="ai-usage-line-chart">
+        <GridItem span={12} lg={7}>
+          <Card className={equalChartCardStyle} isCompact data-test="ai-usage-line-chart">
             <CardTitle>{t('Usage over time')}</CardTitle>
             <CardBody>
               <div className={chartBoxStyle} ref={lineRef}>
@@ -227,8 +266,8 @@ export const AIStats: React.FC<AIStatsProps> = ({
                     />
                     <ChartAxis dependentAxis showGrid tickFormat={(tick: number) => formatValue(tick)} />
                     <ChartGroup>
-                      {seriesData.map((points, i) => (
-                        <ChartLine key={i} data={points} />
+                      {seriesData.map(points => (
+                        <ChartLine key={points[0]?.name} data={points} />
                       ))}
                     </ChartGroup>
                   </Chart>
@@ -237,8 +276,8 @@ export const AIStats: React.FC<AIStatsProps> = ({
             </CardBody>
           </Card>
         </GridItem>
-        <GridItem span={12} lg={6}>
-          <Card isCompact data-test="ai-weekly-budget-chart">
+        <GridItem span={12}>
+          <Card className={equalChartCardStyle} isCompact data-test="ai-weekly-budget-chart">
             <CardTitle>{t('Usage versus budget')}</CardTitle>
             <CardBody>
               <div className={chartBoxStyle} ref={stackRef}>
@@ -264,8 +303,8 @@ export const AIStats: React.FC<AIStatsProps> = ({
                     <ChartAxis style={{ tickLabels: { angle: -30, fontSize: 8 } }} tickValues={stackTicks} />
                     <ChartAxis dependentAxis showGrid tickFormat={(tick: number) => formatValue(tick)} />
                     <ChartStack>
-                      {stackSeries.map((points, i) => (
-                        <ChartBar key={i} data={points} />
+                      {stackSeries.map(points => (
+                        <ChartBar key={points[0]?.name} data={points} />
                       ))}
                     </ChartStack>
                     {thresholdData.length > 0 && (

@@ -43,7 +43,6 @@ describe('Masthead Navigation', () => {
             colorScheme={ColorScheme.LIGHT}
             showNotificationCenter={false}
             chatbotEnabled={false}
-            aiConsumption={false}
           />
         </MemoryRouter>
       </Provider>
@@ -65,7 +64,6 @@ describe('Masthead Navigation', () => {
             colorScheme={ColorScheme.LIGHT}
             showNotificationCenter={false}
             chatbotEnabled={false}
-            aiConsumption={false}
           />
         </MemoryRouter>
       </Provider>
@@ -74,7 +72,7 @@ describe('Masthead Navigation', () => {
     expect(screen.queryByText('Overview')).not.toBeInTheDocument();
   });
 
-  it('shows AI Consumption nav item when aiConsumption is enabled', () => {
+  it('does not show an AI Consumption nav item', () => {
     render(
       <Provider store={store}>
         <MemoryRouter>
@@ -87,33 +85,11 @@ describe('Masthead Navigation', () => {
             colorScheme={ColorScheme.LIGHT}
             showNotificationCenter={false}
             chatbotEnabled={false}
-            aiConsumption={true}
-          />
-        </MemoryRouter>
-      </Provider>
-    );
-    expect(screen.getByText('AI Consumption')).toBeInTheDocument();
-    expect(screen.queryByText('AI Dashboard')).not.toBeInTheDocument();
-  });
-
-  it('hides AI Consumption nav item when aiConsumption is disabled', () => {
-    render(
-      <Provider store={store}>
-        <MemoryRouter>
-          <NavigationComponent
-            navCollapsed={false}
-            setNavCollapsed={() => {}}
-            tracingUrl={''}
-            externalServices={externalServicesInfo}
-            kiosk={''}
-            colorScheme={ColorScheme.LIGHT}
-            showNotificationCenter={false}
-            chatbotEnabled={false}
-            aiConsumption={false}
           />
         </MemoryRouter>
       </Provider>
     );
     expect(screen.queryByText('AI Consumption')).not.toBeInTheDocument();
+    expect(screen.queryByText('AI Dashboard')).not.toBeInTheDocument();
   });
 });

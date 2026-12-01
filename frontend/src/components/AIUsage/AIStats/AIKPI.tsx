@@ -33,13 +33,18 @@ export const AIKPI: React.FC<AIKPIProps> = ({
   summary,
   valueKind = 'tokens'
 }) => {
-  const [activeProviders, setActiveProviders] = React.useState<Set<string>>(new Set());
+  const providersKey = React.useMemo(
+    () => summary.byProvider.map(p => p.provider ?? '').join(','),
+    [summary.byProvider]
+  );
+  const [activeProviders, setActiveProviders] = React.useState<Set<string>>(() => new Set());
+  const [trackedProvidersKey, setTrackedProvidersKey] = React.useState(providersKey);
 
-  // Reset when the provider list changes (new data load).
-  const providerList = summary.byProvider.map(p => p.provider ?? '');
-  React.useEffect(() => {
+  // Reset selection when the provider list changes (new data load).
+  if (trackedProvidersKey !== providersKey) {
+    setTrackedProvidersKey(providersKey);
     setActiveProviders(new Set());
-  }, [providerList.join(',')]);
+  }
 
   // Providers that are actual data providers (not the synthetic 'total').
   const specificProviders = summary.byProvider.map(p => p.provider ?? '').filter(p => p !== 'total');
@@ -77,7 +82,7 @@ export const AIKPI: React.FC<AIKPIProps> = ({
   const totalEntry = summary.byProvider.find(p => p.provider === 'total');
 
   return (
-    <Gallery hasGutter>
+    <Gallery hasGutter minWidths={{ default: '220px' }}>
       {/* Total card */}
       {totalEntry && (
         <GalleryItem>

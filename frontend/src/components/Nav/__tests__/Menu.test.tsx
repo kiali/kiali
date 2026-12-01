@@ -7,24 +7,16 @@ rstest.mock('utils/MeshUtils', () => ({
   isControlPlaneAccessible: () => true
 }));
 
-const renderMenu = (aiConsumption: boolean): ReturnType<typeof render> =>
-  render(
-    <MemoryRouter>
-      <Menu aiConsumption={aiConsumption} externalServices={[]} isNavOpen />
-    </MemoryRouter>
-  );
+describe('Menu', () => {
+  it('renders core nav items without an AI Consumption entry', () => {
+    render(
+      <MemoryRouter>
+        <Menu externalServices={[]} isNavOpen />
+      </MemoryRouter>
+    );
 
-describe('Menu AI Consumption item', () => {
-  it('shows AI Consumption when consumption is enabled and allowed', () => {
-    renderMenu(true);
-
-    expect(screen.getByText('AI Consumption')).toBeInTheDocument();
-    expect(screen.queryByText('AI Dashboard')).not.toBeInTheDocument();
-  });
-
-  it('hides AI Consumption when consumption is not available', () => {
-    renderMenu(false);
-
+    expect(screen.getByText('Overview')).toBeInTheDocument();
     expect(screen.queryByText('AI Consumption')).not.toBeInTheDocument();
+    expect(screen.queryByText('AI Dashboard')).not.toBeInTheDocument();
   });
 });
