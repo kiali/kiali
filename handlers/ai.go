@@ -356,8 +356,8 @@ func ChatAI(
 					}
 				}
 
-				// 3. Check if budget is reached for the series this call will increment.
-				if reached, reason := CheckBudgetReached(r.Context(), conf, username, prom, requestKind); reached {
+				// 3. Check the shared user budget (Ask + Troubleshoot combined).
+				if reached, reason := CheckBudgetReached(r.Context(), conf, username, prom); reached {
 					RespondWithError(w, http.StatusForbidden, fmt.Sprintf("AI request blocked: %s", reason))
 					return
 				}
@@ -619,6 +619,9 @@ type UserBudgetStatus struct {
 	RemainingTokens float64               `json:"remaining_tokens"`
 }
 
+// GetBudgetUsedForUser returns cost and token usage for the current budget period.
+// Ask (chat) and Troubleshoot share one user budget: when request is empty or "all",
+// both modes are summed. A specific request still returns that series only (charts/filters).
 func GetBudgetUsedForUser(ctx context.Context, conf *config.Config, userID string, budget *config.UserBudgetConfig, promClient prometheus.ClientInterface, request string) (float64, int64) {
 	if budget == nil {
 		return 0, 0
@@ -626,6 +629,11 @@ func GetBudgetUsedForUser(ctx context.Context, conf *config.Config, userID strin
 
 	now := time.Now()
 	weekly := budget.Interval == config.WeeklyBudget
+	sharedBudget := request == "" || request == aiRequestAll
+	liveRequest := request
+	if sharedBudget {
+		liveRequest = ""
+	}
 
 	var metricPrompt, metricCompletion, metricTotal string
 	var queryLabels string
@@ -635,12 +643,20 @@ func GetBudgetUsedForUser(ctx context.Context, conf *config.Config, userID strin
 		metricPrompt = "kiali_ai_prompt_tokens_weekly_total"
 		metricCompletion = "kiali_ai_completion_tokens_weekly_total"
 		metricTotal = "kiali_ai_tokens_weekly_total"
-		queryLabels = fmt.Sprintf("username=%q,request=%q,year=%q,week=%q", userID, request, strconv.Itoa(year), strconv.Itoa(week))
+		if sharedBudget {
+			queryLabels = fmt.Sprintf("username=%q,year=%q,week=%q", userID, strconv.Itoa(year), strconv.Itoa(week))
+		} else {
+			queryLabels = fmt.Sprintf("username=%q,request=%q,year=%q,week=%q", userID, request, strconv.Itoa(year), strconv.Itoa(week))
+		}
 	} else if budget.Interval == config.MonthlyBudget {
 		metricPrompt = "kiali_ai_prompt_tokens_monthly_total"
 		metricCompletion = "kiali_ai_completion_tokens_monthly_total"
 		metricTotal = "kiali_ai_tokens_monthly_total"
-		queryLabels = fmt.Sprintf("username=%q,request=%q,year=%q,month=%q", userID, request, strconv.Itoa(now.Year()), strconv.Itoa(int(now.Month())))
+		if sharedBudget {
+			queryLabels = fmt.Sprintf("username=%q,year=%q,month=%q", userID, strconv.Itoa(now.Year()), strconv.Itoa(int(now.Month())))
+		} else {
+			queryLabels = fmt.Sprintf("username=%q,request=%q,year=%q,month=%q", userID, request, strconv.Itoa(now.Year()), strconv.Itoa(int(now.Month())))
+		}
 	} else {
 		return 0, 0
 	}
@@ -688,7 +704,7 @@ func GetBudgetUsedForUser(ctx context.Context, conf *config.Config, userID strin
 	}
 
 	// In-process counters update on each chat; take the max so budget does not wait on scrape.
-	for _, row := range internalmetrics.GetCurrentPeriodUsage(userID, weekly, request) {
+	for _, row := range internalmetrics.GetCurrentPeriodUsage(userID, weekly, liveRequest) {
 		key := row.Provider + "\x00" + row.Model
 		if float64(row.PromptTokens) > promptMap[key] {
 			promptMap[key] = float64(row.PromptTokens)
@@ -732,7 +748,8 @@ func getBudgetStatusForUser(ctx context.Context, conf *config.Config, userID str
 	}
 	budget := conf.AI.Consumption.GetBudgetForUser(userID)
 	if budget != nil {
-		usedCost, usedTokens := GetBudgetUsedForUser(ctx, conf, userID, budget, promClient, internalmetrics.AIRequestChat)
+		// Remaining balance is Ask + Troubleshoot combined against one user cap.
+		usedCost, usedTokens := GetBudgetUsedForUser(ctx, conf, userID, budget, promClient, aiRequestAll)
 
 		remainingCost := 0.0
 		if budget.MaxCost > 0 {
@@ -764,7 +781,8 @@ func getBudgetStatusForUser(ctx context.Context, conf *config.Config, userID str
 	}
 }
 
-func CheckBudgetReached(ctx context.Context, conf *config.Config, userID string, promClient prometheus.ClientInterface, request string) (bool, string) {
+// CheckBudgetReached enforces the shared user budget across Ask and Troubleshoot.
+func CheckBudgetReached(ctx context.Context, conf *config.Config, userID string, promClient prometheus.ClientInterface) (bool, string) {
 	if !conf.AI.Enabled || !conf.AI.Metrics {
 		return false, ""
 	}
@@ -773,7 +791,7 @@ func CheckBudgetReached(ctx context.Context, conf *config.Config, userID string,
 		return false, ""
 	}
 
-	usedCost, usedTokens := GetBudgetUsedForUser(ctx, conf, userID, budget, promClient, request)
+	usedCost, usedTokens := GetBudgetUsedForUser(ctx, conf, userID, budget, promClient, aiRequestAll)
 
 	if budget.MaxCost > 0 && usedCost >= budget.MaxCost {
 		return true, fmt.Sprintf("monetary budget reached (limit: %.2f, used: %.2f)", budget.MaxCost, usedCost)
@@ -1140,9 +1158,9 @@ func AIUserUsage(
 			periodFrom, periodSince := lastNBucketRange(window, 1, now)
 			currentPeriod = fetchCurrentPeriodHourly(r, conf, username, window, periodFrom, periodSince, currentWeekStepSecs, requestStr, promClient)
 			currentPeriod = mergeLiveCurrentWeekEvents(conf, currentPeriod, username, periodFrom, now, currentWeekStepSecs, requestStr)
-			// The budget bullets stay on the chat series. Only snap the chart to that
-			// budget when the selected request type is chat.
-			if requestStr == internalmetrics.AIRequestChat && budgetStatus != nil && budgetStatus.HasBudget {
+			// Budget is Ask + Troubleshoot combined. Snap the current-period chart only
+			// when the selected request filter is also the combined series.
+			if requestStr == aiRequestAll && budgetStatus != nil && budgetStatus.HasBudget {
 				usedTokens := int64((budgetStatus.MaxTokens-budgetStatus.RemainingTokens)*tokensPerMillion + 0.5)
 				usedCost := budgetStatus.MaxCost - budgetStatus.RemainingCost
 				currentPeriod = alignCurrentPeriodToUsed(currentPeriod, usedTokens, usedCost, periodFrom)

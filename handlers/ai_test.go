@@ -782,6 +782,47 @@ func TestRecordAITokens_TroubleshootingRequestLabel(t *testing.T) {
 	for _, row := range chatRows {
 		assert.NotEqual(t, "gpt-ts", row.Model)
 	}
+
+	combined := internalmetrics.GetCurrentPeriodUsage(username, false, "")
+	var combinedTotal int64
+	for _, row := range combined {
+		if row.Model == "gpt-ts" {
+			combinedTotal += row.TotalTokens
+		}
+	}
+	assert.Equal(t, int64(18), combinedTotal)
+}
+
+func TestCheckBudgetReached_SumsAskAndTroubleshoot(t *testing.T) {
+	const username = "shared-budget-user"
+	conf := config.NewConfig()
+	conf.AI.Enabled = true
+	conf.AI.Metrics = true
+	conf.AI.Consumption.Budgets = []config.UserBudgetConfig{
+		{
+			Usernames: []string{username},
+			Interval:  config.WeeklyBudget,
+			MaxTokens: 1.0, // 1M tokens shared across Ask + Troubleshoot
+		},
+	}
+
+	// Each mode alone is under the cap; together they exceed it.
+	internalmetrics.RecordAITokens(username, "openai", "gpt-4o", internalmetrics.AIRequestChat, 300000, 300000, 600000)
+	internalmetrics.RecordAITokens(username, "openai", "gpt-4o", internalmetrics.AIRequestTroubleshooting, 300000, 300000, 600000)
+
+	reached, reason := CheckBudgetReached(context.Background(), conf, username, nil)
+	require.True(t, reached, "combined Ask+Troubleshoot usage should exhaust the shared budget")
+	assert.Contains(t, reason, "token budget reached")
+
+	budget := conf.AI.Consumption.GetBudgetForUser(username)
+	require.NotNil(t, budget)
+	_, usedTokens := GetBudgetUsedForUser(context.Background(), conf, username, budget, nil, aiRequestAll)
+	assert.Equal(t, int64(1_200_000), usedTokens)
+
+	status := getBudgetStatusForUser(context.Background(), conf, username, nil)
+	require.NotNil(t, status)
+	assert.True(t, status.HasBudget)
+	assert.Equal(t, 0.0, status.RemainingTokens)
 }
 
 // ========================================================================
