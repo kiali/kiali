@@ -1279,7 +1279,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_SMOKE}" ]; then
   if [ "${TESTS_ONLY}" == "false" ]; then
     # Deploy Kiali in-cluster (MetalLB), same fidelity as Cypress frontend / ambient.
     # Anonymous auth so Playwright auth.setup works (token not implemented).
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --sail true ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --bookinfo-only ${BOOKINFO_ONLY}
   fi
@@ -1307,7 +1307,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_CORE_1}" ]; then
 
   if [ "${TESTS_ONLY}" == "false" ]; then
     # Deploy Kiali in-cluster (MetalLB). Anonymous auth for Playwright auth.setup.
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --sail true ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     # Full demo apps (bookinfo, sleep, error-rates) — same as Cypress frontend-core-1
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl"
@@ -1336,7 +1336,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_CORE_2}" ]; then
 
   if [ "${TESTS_ONLY}" == "false" ]; then
     # Deploy Kiali in-cluster (MetalLB). Anonymous auth for Playwright auth.setup.
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --sail true ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     # Demo apps without error-rates beta namespace — same as Cypress frontend-core-2
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --install-errorrates-beta false
@@ -1367,7 +1367,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_CORE_CACHING}" ]; then
     # Set up the cluster and Istio but skip Kiali deployment so that demo
     # apps are present before Kiali starts. This lets the health cache
     # pre-compute bookinfo health on its first refresh (same as Cypress).
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --sail true ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG} --deploy-kiali false
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG} --deploy-kiali false
 
     # Bookinfo only — the only demo app needed by @core-caching scenarios
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --bookinfo-only true
@@ -1406,7 +1406,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_CORE_OPTIONAL}" ]; then
 
   if [ "${TESTS_ONLY}" == "false" ]; then
     # Deploy Kiali in-cluster with Perses (MetalLB). Anonymous auth for Playwright auth.setup.
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --sail true ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG} --install-perses "true"
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG} --install-perses "true"
 
     # Same demos as Cypress frontend-core-optional (crd-validation/perses; skip error-rates/loggers).
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --bookinfo-only true
@@ -1438,7 +1438,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_AMBIENT}" ]; then
   if [ "${TESTS_ONLY}" == "false" ]; then
     # Deploy Kiali in-cluster (MetalLB), same fidelity as Cypress frontend-ambient.
     # Anonymous auth so Playwright auth.setup works (token not implemented).
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --ambient true --sail true ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --ambient true ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     # Same demos as Cypress frontend-ambient (ambient bookinfo + travel agency; sleep via install-testing-demos).
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --ambient true --use-gateway-api true --bookinfo-only ${BOOKINFO_ONLY}
@@ -1490,7 +1490,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_AMBIENT_MULTI_PRIMARY}" ]; then
   if [ "${TESTS_ONLY}" == "false" ]; then
     # KinD east/west multi-primary ambient + bookinfo-waypoints (--waypoint true),
     # in-cluster Kiali (MetalLB), anonymous auth — same layout as Cypress ambient-multi-primary.
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "multi-primary" ${ISTIO_VERSION_ARG} --auth-strategy anonymous --ambient true --sail true --waypoint true ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "multi-primary" ${ISTIO_VERSION_ARG} --auth-strategy anonymous --ambient true ${SAIL_ARG} --waypoint true ${HELM_CHARTS_DIR_ARG}
   fi
 
   infomsg "Setup complete."
@@ -1549,7 +1549,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_EXTERNAL_KIALI}" ]; then
   fi
 
   if [ "${TESTS_ONLY}" == "false" ]; then
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "external-kiali" ${ISTIO_VERSION_ARG} --auth-strategy openid --tempo ${TEMPO} ${HELM_CHARTS_DIR_ARG} $MEMORY_LIMIT_ARG $MEMORY_REQUEST_ARG
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "external-kiali" ${ISTIO_VERSION_ARG} --auth-strategy openid --tempo ${TEMPO} ${HELM_CHARTS_DIR_ARG} ${SAIL_ARG} $MEMORY_LIMIT_ARG $MEMORY_REQUEST_ARG
   fi
 
   ensureKialiServerReady
@@ -1576,7 +1576,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_PRIMARY_REMOTE}" ]; then
   ensurePlaywrightReady
 
   if [ "${TESTS_ONLY}" == "false" ]; then
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "primary-remote" ${ISTIO_VERSION_ARG} --tempo ${TEMPO} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "primary-remote" ${ISTIO_VERSION_ARG} --tempo ${TEMPO} ${HELM_CHARTS_DIR_ARG} ${SAIL_ARG}
   fi
 
   ensureKialiServerReady
@@ -1614,7 +1614,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_MULTI_PRIMARY}" ]; then
     else
        MEMORY_REQUEST_ARG=""
     fi
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "multi-primary" ${ISTIO_VERSION_ARG} --auth-strategy openid --sail true ${HELM_CHARTS_DIR_ARG} $MEMORY_LIMIT_ARG $MEMORY_REQUEST_ARG
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --multicluster "multi-primary" ${ISTIO_VERSION_ARG} --auth-strategy openid ${SAIL_ARG} ${HELM_CHARTS_DIR_ARG} $MEMORY_LIMIT_ARG $MEMORY_REQUEST_ARG
   fi
 
   ensureKialiServerReady
@@ -1656,7 +1656,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_OFFLINE}" ]; then
   infomsg "Found kiali binary at ${GOPATH}/bin/kiali"
 
   if [ "${TESTS_ONLY}" == "false" ]; then
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy token --sail true ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy token ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     # Install demo apps
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl"
@@ -1731,7 +1731,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_AI_CHATBOT}" ]; then
     # Deploy Kiali in-cluster with chat_ai enabled (MetalLB ingress).
     # Anonymous auth so Playwright auth.setup works (token not implemented).
     # Perses is not required for chatbot coverage.
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous --sail true --enable-ai "true" ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${SAIL_ARG} --enable-ai "true" ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     # Skip beta error-rates namespace — not needed by chatbot tests
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --install-errorrates-beta false
@@ -1761,7 +1761,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_TEMPO}" ]; then
   if [ "${TESTS_ONLY}" == "false" ]; then
     # Deploy Kiali in-cluster with Tempo (MetalLB).
     # Anonymous auth so Playwright auth.setup works (token not implemented).
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --tempo true --sail true --auth-strategy anonymous ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --tempo true ${SAIL_ARG} --auth-strategy anonymous ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --use-gateway-api true --bookinfo-only ${BOOKINFO_ONLY}
   fi
@@ -1792,7 +1792,7 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_MULTI_MESH}" ]; then
   if [ "${TESTS_ONLY}" == "false" ]; then
     # Single KinD cluster plus extra Istio control planes (istio-system-31 / istio-system-31-1).
     # Anonymous auth so Playwright auth.setup works (token not implemented).
-    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
+    "${SCRIPT_DIR}"/setup-kind-in-ci.sh --auth-strategy anonymous ${SAIL_ARG} ${ISTIO_VERSION_ARG} ${HELM_CHARTS_DIR_ARG}
 
     # Install demo apps (skip beta namespace -- not needed by multi-mesh tests)
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --use-gateway-api true --install-errorrates-beta false

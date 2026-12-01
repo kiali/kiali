@@ -1,6 +1,9 @@
 # Playwright-only CI for the Cypress → Playwright migration.
 # Does not run Cypress suites. Used by PRs targeting epic/playwright-migration-rebased
 # (landing PRs) and master (coexistence: Kiali CI runs Cypress, this runs Playwright).
+#
+# Label changes do not start or cancel CI. After changing ci-full, use
+# "Re-run all jobs" on the latest PR run to apply the current labels.
 name: Playwright CI
 
 on:
@@ -20,13 +23,41 @@ jobs:
   initialize:
     permissions:
       contents: read
+      pull-requests: read
     name: Initialize
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      target-branch: ${{ github.base_ref || github.ref_name }}
       build-branch: ${{ env.branch-master || env.branch-pr }}
+      ci-full: ${{ steps.labels.outputs.ci-full }}
+      istio-version: ${{ steps.determine-istio-version.outputs.istio-version }}
+      sail: ${{ steps.determine-istio-version.outputs.sail }}
+      sail-operator-source: ${{ steps.determine-istio-version.outputs.sail-operator-source }}
+      target-branch: ${{ github.base_ref || github.ref_name }}
     steps:
+    - name: Check out code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.sha }}
+    # Read current labels on every attempt, including "Re-run all jobs". The
+    # event payload retains the labels from when the run was first triggered.
+    - env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      id: labels
+      name: Read current PR labels
+      run: |
+        ci_full=$(gh api \
+          "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+          --jq '.labels | any(.name == "ci-full")')
+        echo "ci-full=${ci_full}" >> "$GITHUB_OUTPUT"
+        echo "Full CI requested: ${ci_full}"
+      shell: bash
+    - name: Determine Istio version (latest GA)
+      id: determine-istio-version
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash ./hack/istio/determine-test-istio-version.sh --ga-only
     - run: echo "target-branch -> ${{ github.base_ref || github.ref_name }}"
     - run: |
         echo "branch-version=${{ github.ref_name }}" >> $GITHUB_ENV
@@ -38,6 +69,8 @@ jobs:
         echo "build-branch -> ${{ github.base_ref }}"
       id: branch-pr
       if: ${{ github.base_ref }}
+    - run: echo "istio-version -> ${{ steps.determine-istio-version.outputs.istio-version }}"
+    - run: echo "sail -> ${{ steps.determine-istio-version.outputs.sail }}"
 
   test_backend:
     name: Run backend linters and unit tests
@@ -61,6 +94,10 @@ jobs:
     with:
       build_branch: ${{ needs.initialize.outputs.build-branch }}
 
+  # ---------------------------------------------------------------------------
+  # Wave 1: Always runs on every PR.
+  # ---------------------------------------------------------------------------
+
   integration_tests_frontend_playwright:
     name: Run Playwright smoke tests
     uses: ./.github/workflows/integration-tests-frontend-playwright.yml
@@ -68,6 +105,9 @@ jobs:
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_core_1:
     name: Run Playwright core 1 tests
@@ -76,6 +116,9 @@ jobs:
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_core_2:
     name: Run Playwright core 2 tests
@@ -84,6 +127,9 @@ jobs:
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_core_caching:
     name: Run Playwright core caching tests
@@ -92,6 +138,9 @@ jobs:
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_core_optional:
     name: Run Playwright core optional tests
@@ -100,6 +149,9 @@ jobs:
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_ambient:
     name: Run Playwright ambient tests
@@ -108,6 +160,9 @@ jobs:
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_ambient_multi_primary:
     name: Run Playwright ambient multi-primary tests
@@ -116,59 +171,109 @@ jobs:
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
+
+  # ---------------------------------------------------------------------------
+  # Wave 2 gate: Waits for wave 1 to finish, only runs when 'ci-full' label
+  # was present at initialization. When skipped, all wave 2 jobs skip too.
+  # ---------------------------------------------------------------------------
+
+  wave2_gate:
+    name: Wave 2 gate
+    if: needs.initialize.outputs.ci-full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs:
+    - initialize
+    - integration_tests_frontend_playwright
+    - integration_tests_frontend_playwright_core_1
+    - integration_tests_frontend_playwright_core_2
+    - integration_tests_frontend_playwright_core_caching
+    - integration_tests_frontend_playwright_core_optional
+    - integration_tests_frontend_playwright_ambient
+    - integration_tests_frontend_playwright_ambient_multi_primary
+    steps:
+    - run: echo "Wave 1 complete – starting wave 2"
+
+  # ---------------------------------------------------------------------------
+  # Wave 2: Requires the 'ci-full' label and wave 1 completion.
+  # ---------------------------------------------------------------------------
 
   integration_tests_frontend_playwright_external_kiali:
     name: Run Playwright external Kiali tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-external-kiali.yml
-    needs: [initialize, build_backend]
+    needs: [initialize, build_backend, wave2_gate]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_primary_remote:
     name: Run Playwright primary-remote tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-primary-remote.yml
-    needs: [initialize, build_backend]
+    needs: [initialize, build_backend, wave2_gate]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_multi_primary:
     name: Run Playwright multi-primary tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-multi-primary.yml
-    needs: [initialize, build_backend]
+    needs: [initialize, build_backend, wave2_gate]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_local_offline:
     name: Run frontend local and offline mode integration tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-local-offline.yml
-    needs: [initialize, build_backend]
+    needs: [initialize, build_backend, wave2_gate]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_ai_chatbot:
     name: Run Playwright AI chatbot tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-ai-chatbot.yml
-    needs: [initialize, build_backend]
+    needs: [initialize, build_backend, wave2_gate]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_tempo:
     name: Run Playwright tempo / tracing tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-tempo.yml
-    needs: [initialize, build_backend]
+    needs: [initialize, build_backend, wave2_gate]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
   integration_tests_frontend_playwright_multi_mesh:
     name: Run Playwright multi-mesh tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-multi-mesh.yml
-    needs: [initialize, build_backend]
+    needs: [initialize, build_backend, wave2_gate]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
       build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
