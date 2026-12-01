@@ -216,7 +216,8 @@ export interface AIState {
 
 export interface TroubleshootingAIState {
   error: string;
-  // Subproblem ids the user chose to hide. Survives troubleshooting refetches.
+  // Subproblem ids the user chose to hide. Survives troubleshooting refetches
+  // within the same login, but is cleared on logout/login/session expiry.
   hiddenSubProblemIds: string[];
   issues: TroubleshootingIssue[];
   // True after the first scan attempt, including a failed one.

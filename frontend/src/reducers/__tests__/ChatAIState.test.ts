@@ -1,11 +1,13 @@
 import { List as ImmutableList, Map as ImmutableMap } from 'immutable';
 import { ChatAIActions } from '../../actions/ChatAIActions';
+import { LoginActions } from '../../actions/LoginActions';
 import {
   AiTroubleshootingStateReducer,
   ChatAiStateReducer,
   INITIAL_CHAT_AI_STATE,
   INITIAL_TROUBLESHOOTING_STATE
 } from '../ChatAIState';
+import { HIDDEN_SUBPROBLEM_IDS_KEY } from '../../utils/TroubleshootingStorage';
 
 const makeAiEntry = (id: string, overrides: Record<string, unknown> = {}): ImmutableMap<string, unknown> =>
   ImmutableMap({
@@ -176,5 +178,37 @@ describe('AiTroubleshootingStateReducer', () => {
 
     const refreshed = AiTroubleshootingStateReducer(failed, ChatAIActions.setAI(aiConfig));
     expect(refreshed.issues).toEqual(issues);
+  });
+
+  it.each([
+    ['loginRequest', LoginActions.loginRequest()],
+    ['logoutSuccess', LoginActions.logoutSuccess()],
+    ['sessionExpired', LoginActions.sessionExpired()]
+  ])('clears scan results on %s', (_name, action) => {
+    sessionStorage.setItem(HIDDEN_SUBPROBLEM_IDS_KEY, JSON.stringify(['sub-1']));
+    const stored = AiTroubleshootingStateReducer(
+      {
+        error: 'previous',
+        hiddenSubProblemIds: ['sub-1'],
+        issues: [
+          {
+            category: 'data_plane',
+            id: 'dp-1',
+            problem: 'Reviews is unhealthy',
+            subProblems: []
+          }
+        ],
+        loaded: true
+      },
+      action
+    );
+
+    expect(stored).toEqual({
+      error: '',
+      hiddenSubProblemIds: [],
+      issues: [],
+      loaded: false
+    });
+    expect(sessionStorage.getItem(HIDDEN_SUBPROBLEM_IDS_KEY)).toBe('[]');
   });
 });
