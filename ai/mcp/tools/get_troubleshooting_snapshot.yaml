@@ -1,5 +1,5 @@
 - name: "get_troubleshooting_snapshot"
-  description: "Preferred first tool for diagnosing one workload or service. Returns a time-scoped troubleshooting snapshot with logs, pod CPU/memory vs requests/limits, Istio metrics, traffic topology, distributed traces, and the current Envoy config dump. Provide since/to for an explicit window, or durationSeconds (default 900) for a current/recent window. Traces, metrics, topology, and pod performance are included only when their backends are enabled."
+  description: "Preferred first tool for diagnosing one mesh workload, in-cluster service, External Service, or observability stack component (Prometheus, Grafana, Perses, Tempo/Jaeger). Returns a time-scoped troubleshooting snapshot with logs, pod CPU/memory vs requests/limits, Istio metrics, traffic topology, distributed traces, the current Envoy config dump, and, for observability targets, a reachability health check of the configured integration. External Services (ServiceEntry-backed services, addressed by any of their hosts) have no pods: they are diagnosed from their ServiceEntry definition, metrics, topology, and traces. Provide since/to for an explicit window, or durationSeconds (default 900) for a current/recent window. Traces, metrics, topology, and pod performance are included only when their backends are enabled."
   toolset: [default]
   input_schema:
     type: "object"
@@ -51,7 +51,7 @@
         description: "Metrics reporter. Defaults to source."
       serviceName:
         type: "string"
-        description: "Target service name. Provide exactly one of workloadName or serviceName."
+        description: "Target service name. Can be a Kubernetes service, an External Service (ServiceEntry-backed; use one of its hosts), or an observability stack component (e.g. the Prometheus service). Provide exactly one of workloadName or serviceName."
       since:
         type: "string"
         description: "Start of an explicit troubleshooting window in RFC3339 format. Omit with `to` to use durationSeconds."

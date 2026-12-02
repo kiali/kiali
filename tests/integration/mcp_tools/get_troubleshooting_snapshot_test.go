@@ -34,3 +34,20 @@ func TestGetTroubleshootingSnapshot_InvalidWindow(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 }
+
+func TestGetTroubleshootingSnapshot_ObservabilityTarget(t *testing.T) {
+	resp, err := CallKialiUITool("get_troubleshooting_snapshot", map[string]interface{}{
+		"namespace":   "istio-system",
+		"serviceName": "prometheus",
+	})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NotNil(t, resp.Parsed)
+	target, ok := resp.Parsed["target"].(map[string]interface{})
+	require.True(t, ok, "expected target in response")
+	assert.Equal(t, "service", target["kind"])
+	observability, ok := resp.Parsed["observabilityStack"].(map[string]interface{})
+	require.True(t, ok, "expected observabilityStack in response")
+	assert.Equal(t, "prometheus", observability["configKey"])
+	assert.Contains(t, []string{"Healthy", "Unreachable"}, observability["health"])
+}
