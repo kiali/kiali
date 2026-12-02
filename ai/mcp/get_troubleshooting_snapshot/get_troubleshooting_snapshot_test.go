@@ -283,3 +283,98 @@ func TestDefaultWindowHelpers(t *testing.T) {
 	assert.Equal(t, "5m0s", defaultRateInterval(args))
 	assert.Equal(t, 15, defaultStepSeconds(args))
 }
+
+func TestParseArgs_DirectionDefaultsByTarget(t *testing.T) {
+	args, errMsg, code := parseArgs(map[string]interface{}{
+		"namespace":   "bookinfo",
+		"serviceName": "productpage",
+	}, testKialiInterface())
+	require.Empty(t, errMsg)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "inbound", args.Direction)
+	assert.Equal(t, "destination", args.Reporter)
+
+	args, errMsg, code = parseArgs(map[string]interface{}{
+		"namespace":    "bookinfo",
+		"workloadName": "productpage-v1",
+	}, testKialiInterface())
+	require.Empty(t, errMsg)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "outbound", args.Direction)
+	assert.Equal(t, "source", args.Reporter)
+
+	args, errMsg, code = parseArgs(map[string]interface{}{
+		"namespace":    "bookinfo",
+		"workloadName": "productpage-v1",
+		"direction":    "inbound",
+		"reporter":     "destination",
+	}, testKialiInterface())
+	require.Empty(t, errMsg)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "inbound", args.Direction)
+	assert.Equal(t, "destination", args.Reporter)
+}
+
+func TestSpanHasError(t *testing.T) {
+	tests := []struct {
+		name  string
+		tags  []jaegerModels.KeyValue
+		isErr bool
+	}{
+		{
+			name:  "no tags",
+			tags:  nil,
+			isErr: false,
+		},
+		{
+			name:  "error tag true",
+			tags:  []jaegerModels.KeyValue{{Key: "error", Value: true}},
+			isErr: true,
+		},
+		{
+			name:  "error tag false alone",
+			tags:  []jaegerModels.KeyValue{{Key: "error", Value: false}},
+			isErr: false,
+		},
+		{
+			name: "error tag false does not hide http 500",
+			tags: []jaegerModels.KeyValue{
+				{Key: "error", Value: false},
+				{Key: "http.status_code", Value: 500},
+			},
+			isErr: true,
+		},
+		{
+			name:  "http 4xx is an error",
+			tags:  []jaegerModels.KeyValue{{Key: "http.status_code", Value: 404}},
+			isErr: true,
+		},
+		{
+			name:  "http 200 is not an error",
+			tags:  []jaegerModels.KeyValue{{Key: "http.status_code", Value: 200}},
+			isErr: false,
+		},
+		{
+			name:  "grpc non-zero code is an error",
+			tags:  []jaegerModels.KeyValue{{Key: "grpc.status_code", Value: 13}},
+			isErr: true,
+		},
+		{
+			name:  "grpc ok code is not an error",
+			tags:  []jaegerModels.KeyValue{{Key: "grpc.status_code", Value: 0}},
+			isErr: false,
+		},
+		{
+			name:  "status tag error",
+			tags:  []jaegerModels.KeyValue{{Key: "status", Value: "error"}},
+			isErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			span := &jaegerModels.Span{Tags: tt.tags}
+			assert.Equal(t, tt.isErr, spanHasError(span))
+		})
+	}
+}

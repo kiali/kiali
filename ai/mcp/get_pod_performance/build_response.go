@@ -43,7 +43,8 @@ func BuildPodPerformanceForPod(
 	pod, podErr := getPod(kialiInterface.Request, kialiInterface.ClientFactory, clusterName, namespace, podName)
 	if podErr != nil {
 		if k8serrors.IsNotFound(podErr) {
-			return PodPerformanceResponse{}, fmt.Errorf("pod %q not found in namespace %q", podName, namespace)
+			// Wrap with %w so callers can still detect the NotFound via errors.Is/k8serrors.IsNotFound.
+			return PodPerformanceResponse{}, fmt.Errorf("pod %q not found in namespace %q: %w", podName, namespace, podErr)
 		}
 		return PodPerformanceResponse{}, podErr
 	}

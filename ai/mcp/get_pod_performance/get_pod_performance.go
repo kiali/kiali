@@ -115,6 +115,9 @@ func Execute(
 		}
 		return fmt.Sprintf("Unable to retrieve pod %q in namespace %q: %v", resp.PodName, namespace, podErr), http.StatusOK
 	}
+	// BuildPodPerformanceForPod always sets Resolved="pod"; restore the value
+	// resolved by Execute so the summary reports where the pod came from.
+	built.Resolved = resp.Resolved
 	return renderHumanSummary(built), http.StatusOK
 }
 
