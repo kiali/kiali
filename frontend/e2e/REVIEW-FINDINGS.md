@@ -155,6 +155,74 @@ introduced by the rebase.**
 - Workflows: action SHAs pinned and identical across all 15 files; `permissions: read-all`; no `pull_request_target`; no secrets; `PLAYWRIGHT_BLOB_NAME` unique per suite; ambient suites' inline blob-name + stash handling correct; `ci-full` wave gating matches its documented design.
 - `.gitignore` covers `frontend/playwright/`; perf baselines deliberately tracked at `frontend/e2e/perf/fixtures/baselines.json`.
 
+## How to verify
+
+All findings were derived from the PR branch head, not from review prose. To reproduce:
+
+```bash
+git remote add upstream https://github.com/kiali/kiali.git 2>/dev/null || true
+git fetch upstream master pull/10629/head
+git checkout a4d1f1b6d            # PR #10629 head, 5 commits on top of master 41f03945e
+git diff --stat upstream/master...HEAD | tail -1   # 228 files, +25337/-77
+```
+
+**P1-1 (vacuous namespace-sort test):**
+
+```bash
+sed -n '740,748p' frontend/e2e/pages/GraphPage.ts        # helper never opens the dropdown
+rg -n 'namespace-dropdown' frontend/src/components/Dropdown/NamespaceDropdown.tsx
+# 147: data-test="namespace-dropdown" is on the MenuToggle (no <label> inside)
+# 159: DropdownList (namespace-dropdown-list) is a sibling, mounted only when open
+sed -n '140,148p' frontend/cypress/integration/common/table.ts  # Cypress original opens + asserts length > 1
+```
+
+**P1-2 (demoApps.ts depends on Cypress-tree scripts):**
+
+```bash
+rg -n "cypress" frontend/e2e/utils/demoApps.ts            # :65 get-node-architecture.sh, :149 <app>-status.sh
+ls hack/istio/cypress/                                    # bookinfo-status.sh, error-rates-status.sh, ...
+sed -n '/^## Cutover & docs/,/^## Open questions/p' frontend/e2e/MIGRATION-PLAN.md
+# no item relocates hack/istio/cypress/*.sh; "zero Cypress e2e references" box would force a blind move
+```
+
+**P1-3 (Tabs.tsx beyond declared PR scope):**
+
+```bash
+git diff upstream/master...HEAD --stat -- frontend/src/components/Tab/Tabs.tsx   # +66/-9
+git show 0d0221756 --stat                                # the layout fix commit (PR #10634)
+rg -n -A3 '^## PR scope' frontend/e2e/AGENTS.md          # "only data-test/aria-label additions"
+```
+
+**P2 spot-checks:**
+
+```bash
+rg -n 'waitForTimeout' frontend/e2e/                                     # only code use: GraphPage.ts:1152 (other hits are docs)
+rg -n 'pf-v6-' frontend/e2e/pages/AiChatbotPage.ts                       # :206-207, :324 interactions
+rg -n '__reactFiber' frontend/e2e/utils/                                 # meshTopology, tracingHelpers, graphTopology
+rg -ni 'cypress' frontend/e2e/utils/kialiUrl.ts frontend/e2e/utils/suite-tags.ts
+rg -n 'expectTableHeadings' frontend/e2e/pages/ frontend/e2e/utils/table.ts
+rg -c "storageState: AUTH_FILE" frontend/playwright.config.ts             # 20 matches = 19 use blocks + auth setup
+rg -n 'export (const|function|async function)' frontend/e2e/utils/waypointHelpers.ts  # 7 exports, all file-local
+rg -n 'cluster2Context' frontend/e2e/  # single e2e occurrence = definition
+sed -n '54,95p' frontend/e2e/pages/ListPage.ts                           # filterBy fall-through, no else-throw
+# workflow duplication/drift:
+for f in .github/workflows/integration-tests-frontend-playwright-*.yml; do wc -l "$f"; done
+rg -n 'combined-report.xml' .github/workflows/integration-tests-frontend-playwright.yml   # no match (smoke)
+rg -n 'if: failure\(\)' .github/workflows/integration-tests-frontend-playwright-*.yml    # 3 of 14 differ
+rg -n 'playwright-smoke' .github/workflows/integration-tests-frontend-playwright-local-offline.yml  # double run
+sed -n '9,12p' frontend/e2e/utils/transition.ts                          # toHaveCount(0) mount race
+# MIGRATION-PLAN counts:
+rg -n '13 tests|146|~167|227 files|all 13 Playwright' frontend/e2e/MIGRATION-PLAN.md frontend/e2e/README.md
+```
+
+**Fixed-since-first-pass claims:**
+
+```bash
+rg -n 'perf-tests-(run|gui)|playwright-perf-tests' make/Makefile.ui.mk   # targets now exist
+rg -n 'monacoEditor' frontend/e2e/pages/MeshPage.ts                      # imports the shared util
+git log --oneline upstream/master..HEAD                                  # 5 commits ahead, 0 behind
+```
+
 ## Verdict
 
 **OK with notes** (all four reviewers). No P0. Recommended before cutover: fix the vacuous
