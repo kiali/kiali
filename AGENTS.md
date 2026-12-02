@@ -371,6 +371,7 @@ hack/run-integration-tests.sh --test-suite <suite> --tests-only true
 | `local` | Runs Kiali locally (not in-cluster) with smoke Cypress tests |
 | `offline` | Runs Kiali in offline mode with must-gather data |
 | `playwright-smoke` | Playwright smoke suite (KinD + in-cluster Kiali) |
+| `playwright-local` | Playwright local suite (KinD + local kiali binary, no in-cluster Kiali) |
 | `playwright-core-1` | Playwright core test group 1 (KinD + in-cluster Kiali) |
 | `playwright-core-2` | Playwright core test group 2 (KinD + in-cluster Kiali) |
 | `playwright-core-caching` | Playwright core-caching suite (KinD + in-cluster Kiali with cache enabled) |
@@ -493,6 +494,7 @@ make cypress-selected   # Runs @selected tagged tests (tag a scenario with @sele
 cd frontend
 yarn playwright:install chromium
 yarn playwright:run:smoke
+yarn playwright:run:local
 yarn playwright:run:core1
 yarn playwright:run:core2
 yarn playwright:run:core-caching
@@ -507,6 +509,7 @@ yarn playwright:run:tracing
 yarn playwright:run:multi-mesh
 yarn playwright:run:perf   # page-load timings, separate playwright-perf.config.ts
 hack/run-integration-tests.sh --test-suite playwright-smoke   # KinD + in-cluster Kiali
+hack/run-integration-tests.sh --test-suite playwright-local   # KinD + local kiali binary
 hack/run-integration-tests.sh --test-suite playwright-core-1
 hack/run-integration-tests.sh --test-suite playwright-core-2
 hack/run-integration-tests.sh --test-suite playwright-core-caching

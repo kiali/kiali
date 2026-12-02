@@ -61,8 +61,10 @@ remains as the historical record.
 
 - [x] Decision documented: GitHub Playwright smoke/core suites use **in-cluster** Kiali (MetalLB,
   `web_root=/kiali`, anonymous until token auth.setup), matching Cypress frontend fidelity and
-  ambient; local `kiali run` remains for interactive debug / Cypress `local` suite. Offline stays on
-  `kiali run offline`.
+  ambient. Offline stays on `kiali run offline`. The Cypress `local` suite is ported as
+  **`playwright-local`** (local `kiali` binary + smoke suite; the "Local-kiali" mesh scenario runs
+  and must pass there), replacing the interim use of in-cluster `playwright-smoke` in the
+  local+offline job.
 - [x] Decision documented: **Native Playwright Test** (not `playwright-bdd`) — self-contained
   `.spec.ts` + Page Object Models; no third-party Gherkin dependency. (PR #10174)
 - [x] React fiber policy documented: prefer `data-test` / DOM assertions; no new `page.evaluate()`
@@ -174,7 +176,8 @@ remains as the historical record.
   `playwright-multi-mesh` suites
   (PR #10174, #10195, #10220, #10269, #10292; ambient #10319; multi-mesh #10370; multi-primary #10389;
   AI chatbot + tempo on epic branch)
-- [ ] `hack/run-integration-tests.sh` updated for all remaining Playwright projects
+- [x] `hack/run-integration-tests.sh` updated for all remaining Playwright projects
+  (`playwright-local` was the last one — the local-binary port of the Cypress `local` suite)
 - [x] GitHub Actions workflows updated for Playwright (JUnit artifacts, screenshots/traces on failure)
   (PR #10174, #10220; core-caching, external-kiali, offline, AI chatbot, and tempo Playwright workflows)
 - [ ] Jenkins / private nightly pipelines updated and green for Playwright suites before Cypress

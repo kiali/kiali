@@ -72,7 +72,13 @@ export class NamespaceDetailPage extends BasePage {
 
   async hasSidecarInjectionAction(action: 'disable' | 'enable' | 'remove'): Promise<boolean> {
     const selector = `${action}-${this.targetNamespace}-namespace-sidecar-injection`;
-    return (await this.getBySel(selector).count()) > 0;
+    // PF only renders dropdown menu items after the menu is opened, so the
+    // count is always zero while it is closed.
+    await this.openActionsMenu();
+    const available = (await this.getBySel(selector).count()) > 0;
+    await this.page.locator('body').click({ position: { x: 0, y: 0 } });
+    await expect(this.page.locator('[role="menu"]')).toHaveCount(0);
+    return available;
   }
 
   private async clickSidecarInjectionAction(action: 'disable' | 'enable' | 'remove'): Promise<void> {
