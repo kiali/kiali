@@ -49,6 +49,7 @@ import { clearChatResourceHealth, publishChatResourceHealth } from 'components/C
 import {
   AIUsageDashboard,
   isAIUsageDashboardAllowed,
+  isKialiServerWorkload,
   showAIUsageDashboardTab
 } from 'components/AIUsage/AIUsageDashboard';
 import { PFSpacer } from 'styles/PfSpacer';
@@ -94,7 +95,10 @@ const paramToTab: { [key: string]: number } = {
   out_metrics: 4,
   traces: 5,
   waypoint: 7,
-  ztunnel: 8
+  ztunnel: 8,
+  // Stable ID in staticTabs (same pattern as envoy/ztunnel/waypoint). Must not be derived
+  // per render or refresh remounts the panel and resets AI Usage state.
+  ai_usage: 13
 };
 
 let nextTabIndex = 6;
@@ -424,42 +428,43 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
       paramToTab['waypoint'] = 12;
     }
 
+    // Like waypoint/envoy: AI Usage is a static special-case tab on the Kiali workload when AI
+    // metrics are enabled. Keep it here (before nextTabIndex) so runtime dashboard IDs stay stable.
+    const workload = this.state.workload;
+    if (
+      this.props.aiUsageTab &&
+      isKialiServerWorkload({
+        cluster: workload?.cluster ?? this.state.cluster,
+        labels: workload?.labels,
+        name: workload?.name ?? this.props.workloadId.workload,
+        namespace: workload?.namespace ?? this.props.workloadId.namespace,
+        runtimes: workload?.runtimes
+      })
+    ) {
+      const allowed = this.props.aiUsageAllowed;
+      tabsArray.push(
+        <Tab
+          data-test="workload-ai-usage-tab"
+          eventKey={13}
+          isAriaDisabled={!allowed}
+          key="AI Usage"
+          title={t('AI Usage')}
+          tooltip={!allowed ? <Tooltip content={t('AI Usage is not allowed for this user')} /> : undefined}
+        >
+          {allowed ? (
+            <div className={aiUsageTabStyle}>
+              <AIUsageDashboard />
+            </div>
+          ) : undefined}
+        </Tab>
+      );
+      paramToTab['ai_usage'] = 13;
+    }
+
     // Used by the runtimes tabs
     nextTabIndex = tabsArray.length + 1;
 
     return tabsArray;
-  }
-
-  private isKialiWorkload = (): boolean => {
-    return !!this.state.workload?.runtimes?.some(runtime =>
-      runtime.dashboardRefs?.some(dashboard => dashboard.template === 'kiali')
-    );
-  };
-
-  private aiUsageTab(): React.ReactNode | undefined {
-    if (!this.isKialiWorkload() || !this.props.aiUsageTab) {
-      return undefined;
-    }
-    const allowed = this.props.aiUsageAllowed;
-    // Place after runtime dashboards (Kiali Internal Metrics).
-    const tabKey = Math.max(0, ...Object.values(paramToTab)) + 1;
-    paramToTab['ai_usage'] = tabKey;
-    return (
-      <Tab
-        data-test="workload-ai-usage-tab"
-        eventKey={tabKey}
-        isAriaDisabled={!allowed}
-        key="AI Usage"
-        title={t('AI Usage')}
-        tooltip={!allowed ? <Tooltip content={t('AI Usage is not allowed for this user')} /> : undefined}
-      >
-        {allowed ? (
-          <div className={aiUsageTabStyle}>
-            <AIUsageDashboard />
-          </div>
-        ) : undefined}
-      </Tab>
-    );
   }
 
   private runtimeTabs(): React.ReactNode[] {
@@ -509,13 +514,7 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
 
   private renderTabs(): React.ReactNode[] {
     // PF4 Tabs doesn't support static tabs followed of an array of tabs created dynamically.
-    // AI Usage comes after runtime dashboards so it sits right after Kiali Internal Metrics.
-    const tabs = this.staticTabs().concat(this.runtimeTabs());
-    const aiTab = this.aiUsageTab();
-    if (aiTab) {
-      tabs.push(aiTab);
-    }
-    return tabs;
+    return this.staticTabs().concat(this.runtimeTabs());
   }
 }
 

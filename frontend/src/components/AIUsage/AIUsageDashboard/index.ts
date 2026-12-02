@@ -1,2 +1,2 @@
 export { AIUsageDashboard } from './AIUsageDashboard';
-export { showAIUsageDashboardTab, isAIUsageDashboardAllowed } from './aiUsageDashboardAccess';
+export { isAIUsageDashboardAllowed, isKialiServerWorkload, showAIUsageDashboardTab } from './aiUsageDashboardAccess';
