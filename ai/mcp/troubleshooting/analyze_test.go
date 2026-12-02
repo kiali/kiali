@@ -1,16 +1,24 @@
 package troubleshooting
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/kiali/kiali/ai/mcp/analyze_ambient_policies"
 	"github.com/kiali/kiali/ai/mcp/get_mesh_status"
 	"github.com/kiali/kiali/ai/mcp/get_mesh_traffic_graph"
 	"github.com/kiali/kiali/ai/mcp/list_or_get_resources"
+	"github.com/kiali/kiali/ai/mcputil"
+	"github.com/kiali/kiali/business"
+	"github.com/kiali/kiali/config"
+	"github.com/kiali/kiali/handlers/authentication"
+	"github.com/kiali/kiali/kubernetes/kubetest"
 	"github.com/kiali/kiali/models"
 )
 
@@ -69,7 +77,7 @@ func TestProblemsFromResourceList(t *testing.T) {
 func TestNamespaceFindings(t *testing.T) {
 	namespaceProb := newProblem("dp-kubernetes-bookinfo-ns", CategoryDataPlane, RuleDataPlaneNamespaceUnhealthy, "Namespace is NOT_READY", "Namespace: bookinfo", "health is NOT_READY", "namespace is not ready")
 	workload := newProblem("dp-kubernetes-bookinfo-workload-ratings-v1", CategoryDataPlane, RuleDataPlaneResourceUnhealthy, "Workload is Not Ready", "Workload: bookinfo/ratings-v1", "health is Not Ready", "workload is not healthy")
-	warning := istioNotValidatedProblem("Kubernetes", "bookinfo", "VirtualService", "details", "istio-bookinfo-virtualservice-details")
+	warning := istioNotValidatedProblem("Kubernetes", "bookinfo", "VirtualService", "details", "istio-bookinfo-networking.istio.io-virtualservice-details")
 
 	onlyNamespace := namespaceFindings(namespaceProb, nil, nil)
 	require.Len(t, onlyNamespace, 1)
@@ -125,7 +133,7 @@ func TestIstioProblemsFromTargets(t *testing.T) {
 
 	// Invalid object is ordered first (critical)
 	detailsProb := problems[0]
-	assert.Equal(t, "istio-bookinfo-destinationrule-details", detailsProb.ID)
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-destinationrule-details", detailsProb.ID)
 	assert.Equal(t, RuleIstioValidationFailed, detailsProb.RuleID)
 	assert.Equal(t, SeverityCritical, detailsProb.Severity)
 	assert.Equal(t, "bookinfo", detailsProb.Namespace)
@@ -152,7 +160,7 @@ func TestIstioProblemsFromTargets(t *testing.T) {
 
 	// Valid object with warning checks
 	ppProb := problems[1]
-	assert.Equal(t, "istio-bookinfo-destinationrule-productpage", ppProb.ID)
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-destinationrule-productpage", ppProb.ID)
 	assert.Equal(t, RuleIstioValidationWarning, ppProb.RuleID)
 	assert.Equal(t, SeverityWarning, ppProb.Severity)
 	assert.Equal(t, `DestinationRule "productpage" has validation checks`, ppProb.Problem)
@@ -166,7 +174,7 @@ func TestIstioProblemsFromTargets(t *testing.T) {
 	vsProb := problems[2]
 	assert.Equal(t, SeverityWarning, vsProb.Severity)
 	assert.Equal(t, RuleIstioNotValidated, vsProb.RuleID)
-	assert.Equal(t, "istio-bookinfo-virtualservice-reviews", vsProb.ID)
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-virtualservice-reviews", vsProb.ID)
 	assert.Equal(t, "validation is not available", vsProb.Problem)
 	require.NotNil(t, vsProb.IstioObject)
 	assert.Equal(t, IstioObjectRef{Group: "networking.istio.io", Kind: "VirtualService", Name: "reviews", Namespace: "bookinfo", Version: "v1"}, *vsProb.IstioObject)
@@ -213,7 +221,7 @@ func TestIstioProblems_InvalidObjectIsCriticalEvenWhenChecksAreWarnings(t *testi
 	problems := istioProblemsFromTargets("Kubernetes", targets, validations)
 	require.Len(t, problems, 1)
 	p := problems[0]
-	assert.Equal(t, "istio-bookinfo-virtualservice-reviews", p.ID)
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-virtualservice-reviews", p.ID)
 	assert.Equal(t, SeverityCritical, p.Severity)
 	assert.Contains(t, p.Impact, "fails validation")
 	require.NotNil(t, p.IstioObject)
@@ -550,4 +558,72 @@ func TestFilterRedundantAppProblems(t *testing.T) {
 	filtered := filterRedundantAppProblems("bookinfo", appProblems, covered)
 	require.Len(t, filtered, 1)
 	assert.Equal(t, "App: bookinfo/productpage", filtered[0].Target)
+}
+
+func TestIstioProblems_DistinctIDsForSameNamedIstioAndK8sGateway(t *testing.T) {
+	targets := []istioObjectTarget{
+		{Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "bookinfo-gateway", Namespace: "bookinfo", Version: "v1"},
+		{Group: "networking.istio.io", Kind: "Gateway", Name: "bookinfo-gateway", Namespace: "bookinfo", Version: "v1"},
+	}
+
+	k8sGwGVK := schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}
+	istioGwGVK := schema.GroupVersionKind{Group: "networking.istio.io", Version: "v1", Kind: "Gateway"}
+	validations := models.IstioValidations{
+		{ObjectGVK: k8sGwGVK, Name: "bookinfo-gateway", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: false,
+			Checks: []*models.IstioCheck{{
+				Code:     "KIA1501",
+				Message:  "Listener port conflict",
+				Severity: models.ErrorSeverity,
+			}},
+		},
+		{ObjectGVK: istioGwGVK, Name: "bookinfo-gateway", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: false,
+			Checks: []*models.IstioCheck{{
+				Code:     "KIA0301",
+				Message:  "More than one Gateway for the same host port combination",
+				Severity: models.ErrorSeverity,
+			}},
+		},
+	}
+
+	problems := istioProblemsFromTargets("Kubernetes", targets, validations)
+	require.Len(t, problems, 2)
+	assert.Equal(t, "istio-bookinfo-gateway.networking.k8s.io-gateway-bookinfo-gateway", problems[0].ID)
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-gateway-bookinfo-gateway", problems[1].ID)
+	assert.NotEqual(t, problems[0].ID, problems[1].ID)
+}
+
+func TestTrafficGraphProblems_RecoversFromNewOptionsPanic(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "Kubernetes"
+	conf.ExternalServices.Prometheus.Enabled = true
+	config.Set(conf)
+
+	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
+	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: k8s.GetToken()}}
+	req = req.WithContext(authentication.SetAuthInfoContext(req.Context(), authInfo))
+
+	ki := &mcputil.KialiInterface{
+		BusinessLayer: businessLayer,
+		Conf:          conf,
+		Request:       req,
+	}
+
+	var traffic, plaintext, promScrape []Problem
+	assert.NotPanics(t, func() {
+		traffic, plaintext, promScrape = trafficGraphProblems(
+			ki,
+			[]get_mesh_status.MeshSummaryMonitoredNamespace{{Cluster: "Kubernetes", Name: "missing-namespace"}},
+			"Kubernetes",
+			"",
+			nil,
+		)
+	})
+	assert.Empty(t, traffic)
+	assert.Empty(t, plaintext)
+	assert.Empty(t, promScrape)
 }

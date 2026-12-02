@@ -81,6 +81,8 @@ type ReduxProps = {
 };
 
 type StatefulFiltersProps = ReduxProps & {
+  /** Extra filter chip group(s) rendered in the active-filters row before "Clear all filters". */
+  additionalFilterRowContent?: React.ReactNode;
   children?: React.ReactNode;
   childrenFirst?: boolean;
   cleanState?: boolean; // For shared components, state is not saved in the URL
@@ -90,6 +92,7 @@ type StatefulFiltersProps = ReduxProps & {
   columnManagementButtonTestId?: string;
   initialFilters: FilterType[];
   initialToggles?: ToggleType[];
+  onClearAllFilters?: () => void;
   onColumnManagementClick?: () => void;
   onFilterChange?: (active: ActiveFiltersInfo) => void;
   onToggleChange?: (active: ActiveTogglesInfo) => void;
@@ -402,6 +405,7 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
 
   clearFilters = (): void => {
     this.updateActiveFilters({ filters: [], op: DEFAULT_LABEL_OPERATION });
+    this.props.onClearAllFilters?.();
   };
 
   onFilterTypeToggle = (): void => {
@@ -743,32 +747,38 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
             {!this.props.childrenFirst && this.renderChildren()}
           </ToolbarContent>
 
-          {activeFilters.filters.length > 0 && (
+          {(activeFilters.filters.length > 0 || this.props.additionalFilterRowContent) && (
             <ToolbarContent>
               <ToolbarGroup>
-                <ToolbarItem>
-                  {this.state.filterTypes.map(ft => {
-                    const filtersForCategory = activeFilters.filters.filter(af => af.category === ft.category);
-                    if (filtersForCategory.length === 0) return null;
-                    return (
-                      <LabelGroup
-                        key={ft.category}
-                        categoryName={t(ft.category)}
-                        style={{ marginRight: 'var(--pf-t--global--spacer--md)' }}
-                      >
-                        {filtersForCategory.map(af => (
-                          <Label
-                            key={af.value}
-                            onClose={() => this.removeFilter(ft.category, af.value)}
-                            closeBtnProps={{ 'aria-label': `Close ${af.value}` }}
-                          >
-                            {t(af.value)}
-                          </Label>
-                        ))}
-                      </LabelGroup>
-                    );
-                  })}
-                </ToolbarItem>
+                {activeFilters.filters.length > 0 && (
+                  <ToolbarItem>
+                    {this.state.filterTypes.map(ft => {
+                      const filtersForCategory = activeFilters.filters.filter(af => af.category === ft.category);
+                      if (filtersForCategory.length === 0) return null;
+                      return (
+                        <LabelGroup
+                          key={ft.category}
+                          categoryName={t(ft.category)}
+                          style={{ marginRight: 'var(--pf-t--global--spacer--md)' }}
+                        >
+                          {filtersForCategory.map(af => (
+                            <Label
+                              key={af.value}
+                              onClose={() => this.removeFilter(ft.category, af.value)}
+                              closeBtnProps={{ 'aria-label': `Close ${af.value}` }}
+                            >
+                              {t(af.value)}
+                            </Label>
+                          ))}
+                        </LabelGroup>
+                      );
+                    })}
+                  </ToolbarItem>
+                )}
+                {activeFilters.filters.length > 0 && this.props.additionalFilterRowContent && (
+                  <ToolbarItem variant="separator" />
+                )}
+                {this.props.additionalFilterRowContent}
                 <ToolbarItem>
                   <Button variant="link" onClick={this.clearFilters}>
                     {t('Clear all filters')}

@@ -79,4 +79,24 @@ describe('loadTroubleshootingScan', () => {
 
     expect(dispatch).not.toHaveBeenCalled();
   });
+
+  it('deduplicates concurrent in-flight scan calls within the same session', async () => {
+    let resolveRequest: ((value: { data: unknown }) => void) | undefined;
+    const spy = rstest.spyOn(API, 'getAITroubleshooting').mockImplementation(
+      () =>
+        new Promise(resolve => {
+          resolveRequest = resolve;
+        }) as any
+    );
+    const dispatch = rstest.fn();
+
+    const first = loadTroubleshootingScan(dispatch);
+    const second = loadTroubleshootingScan(dispatch);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    resolveRequest?.({ data: [] });
+    await Promise.all([first, second]);
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
 });

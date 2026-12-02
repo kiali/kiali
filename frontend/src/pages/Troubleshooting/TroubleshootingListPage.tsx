@@ -9,20 +9,23 @@ import {
   Label,
   LabelGroup,
   Spinner,
-  Switch
+  Switch,
+  ToolbarItem,
+  Tooltip
 } from '@patternfly/react-core';
-import { EyeSlashIcon } from '@patternfly/react-icons';
 import { ActionsColumn, SortByDirection } from '@patternfly/react-table';
 import type { IAction } from '@patternfly/react-table';
 import { ChatAIActions } from 'actions/ChatAIActions';
 import { HistoryManager, URLParam } from 'app/History';
 import { DefaultSecondaryMasthead } from 'components/DefaultSecondaryMasthead/DefaultSecondaryMasthead';
 import { getFiltersFromURL, runFilters } from 'components/FilterList/FilterHelper';
+import type { ActiveFiltersInfo } from 'types/Filters';
 import { StatefulFilters } from 'components/Filters/StatefulFilters';
 import { RenderContent } from 'components/Nav/Page';
 import { Refresh } from 'components/Refresh/Refresh';
 import { VirtualList } from 'components/VirtualList/VirtualList';
 import { RefreshIntervalManual } from 'config/Config';
+import { homeCluster } from 'config/ServerConfig';
 import { useManualRefreshState, useRefreshInterval } from 'hooks/refresh';
 import { useKialiDispatch, useKialiSelector } from 'hooks/redux';
 import * as React from 'react';
@@ -36,10 +39,12 @@ import {
   getProblemHideReasons,
   getResourceTypeDisplayLabel,
   getRuleDisplayLabel,
+  parseTroubleshootingTarget,
   partitionTroubleshootingProblems
 } from './partitionTroubleshooting';
+import type { TroubleshootingProblem } from 'types/Chatbot';
 import { TroubleshootingFixAction } from './TroubleshootingFixAction';
-import { TroubleshootingHideRulesModal } from './TroubleshootingHideRulesModal';
+import { TroubleshootingHideSelector } from './TroubleshootingHideSelector';
 import { toTroubleshootingListItems } from './TroubleshootingListConfig';
 import { troubleshootingListFilters, troubleshootingSorts } from './TroubleshootingListFilters';
 
@@ -54,7 +59,8 @@ const listStyle = kialiStyle({
   $nest: {
     '& .pf-v6-c-table': { minWidth: '48rem' },
     '& th .pf-v6-c-table__button-content': { gridTemplateColumns: 'max-content max-content' },
-    '& th .pf-v6-c-table__sort-indicator': { marginInlineStart: PFSpacer.xs }
+    '& th .pf-v6-c-table__sort-indicator': { marginInlineStart: PFSpacer.xs },
+    '& tbody td': { verticalAlign: 'middle' }
   }
 });
 
@@ -62,17 +68,16 @@ const toolbarControlsStyle = kialiStyle({
   alignItems: 'center',
   display: 'flex',
   flexWrap: 'wrap',
-  gap: PFSpacer.sm
+  gap: PFSpacer.md
 });
 
-const activeHideRulesBarStyle = kialiStyle({
-  alignItems: 'center',
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: PFSpacer.sm,
-  marginBottom: PFSpacer.sm,
-  paddingLeft: PFSpacer.md,
-  paddingRight: PFSpacer.md
+const croppedProblemLabelStyle = kialiStyle({
+  display: 'inline-block',
+  maxWidth: '22ch',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  verticalAlign: 'bottom',
+  whiteSpace: 'nowrap'
 });
 
 export const TroubleshootingListPage: React.FC = () => {
@@ -82,10 +87,11 @@ export const TroubleshootingListPage: React.FC = () => {
   const loaded = useManualRefreshState();
   const { lastRefreshAt, refreshInterval } = useRefreshInterval();
   const { error, hideRules, loaded: scanLoaded, problems } = useKialiSelector(state => state.ai.troubleshooting);
-  const [isHideModalOpen, setIsHideModalOpen] = React.useState(false);
 
   const filters = React.useMemo(() => troubleshootingListFilters(t), [t]);
-  const activeFilters = React.useMemo(() => getFiltersFromURL(filters, new URLSearchParams(search)), [filters, search]);
+  const urlFilters = React.useMemo(() => getFiltersFromURL(filters, new URLSearchParams(search)), [filters, search]);
+  const [filterOverride, setFilterOverride] = React.useState<{ filters: ActiveFiltersInfo; search: string }>();
+  const activeFilters = filterOverride?.search === search ? filterOverride.filters : urlFilters;
   const params = new URLSearchParams(search);
   const showIgnored = params.get(URLParam.SHOW_IGNORED) === 'true';
   const requestedSort = params.get(URLParam.SORT) ?? '';
@@ -129,13 +135,14 @@ export const TroubleshootingListPage: React.FC = () => {
     });
   }, [activeFilters, direction, error, filters, hiddenRows, partitioned.visible, showIgnored, sortParam]);
 
-  const problemTitleById = React.useMemo(() => {
-    const map = new Map<string, string>();
-    problems.forEach(p => map.set(p.id, p.title || p.problem));
+  const problemById = React.useMemo(() => {
+    const map = new Map<string, TroubleshootingProblem>();
+    problems.forEach(p => map.set(p.id, p));
     return map;
   }, [problems]);
 
   const actions = rows.map(({ problem, rowKey, target }) => {
+    const cluster = problem.cluster || homeCluster?.name;
     const namespace = problem.namespace || target.namespace;
     const resourceType = problem.resource?.type ?? target.resourceType;
     const items: IAction[] = [];
@@ -149,6 +156,12 @@ export const TroubleshootingListPage: React.FC = () => {
         items.push({
           title: t('Hide similar problems ({{rule}})', { rule: getRuleDisplayLabel(problem.ruleId, t) }),
           onClick: () => dispatch(ChatAIActions.hideTroubleshootingRule(problem.ruleId))
+        });
+      }
+      if (cluster) {
+        items.push({
+          title: t('Hide cluster "{{cluster}}"', { cluster }),
+          onClick: () => dispatch(ChatAIActions.hideTroubleshootingCluster(cluster))
         });
       }
       if (namespace) {
@@ -177,6 +190,12 @@ export const TroubleshootingListPage: React.FC = () => {
             items.push({
               title: t('Unhide similar problems ({{rule}})', { rule: getRuleDisplayLabel(reason.value, t) }),
               onClick: () => dispatch(ChatAIActions.showTroubleshootingRule(reason.value))
+            });
+            break;
+          case 'cluster':
+            items.push({
+              title: t('Unhide cluster "{{cluster}}"', { cluster: reason.value }),
+              onClick: () => dispatch(ChatAIActions.showTroubleshootingCluster(reason.value))
             });
             break;
           case 'namespace':
@@ -263,6 +282,77 @@ export const TroubleshootingListPage: React.FC = () => {
     return <EmptyState headingLevel="h5" titleText={title} />;
   };
 
+  const hiddenFiltersRowContent =
+    activeHideRuleCount > 0 ? (
+      <ToolbarItem data-test="troubleshooting-active-hide-rules">
+        <LabelGroup categoryName={t('Hidden filters:')} numLabels={10}>
+          {(hideRules.clusters ?? []).map(cluster => (
+            <Label
+              closeBtnProps={{ 'aria-label': t('Unhide cluster {{cluster}}', { cluster }) }}
+              key={`bar-cluster-${cluster}`}
+              onClose={() => dispatch(ChatAIActions.showTroubleshootingCluster(cluster))}
+            >
+              {t('Cluster: {{cluster}}', { cluster })}
+            </Label>
+          ))}
+          {hideRules.namespaces.map(ns => (
+            <Label
+              closeBtnProps={{ 'aria-label': t('Unhide namespace {{ns}}', { ns }) }}
+              key={`bar-ns-${ns}`}
+              onClose={() => dispatch(ChatAIActions.showTroubleshootingNamespace(ns))}
+            >
+              {t('Namespace: {{ns}}', { ns })}
+            </Label>
+          ))}
+          {hideRules.resourceTypes.map(typeKey => (
+            <Label
+              closeBtnProps={{ 'aria-label': t('Unhide resource type {{type}}', { type: typeKey }) }}
+              key={`bar-type-${typeKey}`}
+              onClose={() => dispatch(ChatAIActions.showTroubleshootingResourceType(typeKey))}
+            >
+              {t('Resource / Component: {{type}}', { type: getResourceTypeDisplayLabel(typeKey, t) })}
+            </Label>
+          ))}
+          {hideRules.ruleIds.map(ruleId => (
+            <Label
+              closeBtnProps={{ 'aria-label': t('Unhide rule {{ruleId}}', { ruleId }) }}
+              key={`bar-rule-${ruleId}`}
+              onClose={() => dispatch(ChatAIActions.showTroubleshootingRule(ruleId))}
+            >
+              {t('Rule: {{rule}}', { rule: getRuleDisplayLabel(ruleId, t) })}
+            </Label>
+          ))}
+          {hideRules.problemIds.map(id => {
+            const problem = problemById.get(id);
+            const title = problem ? problem.title || problem.problem : id;
+            const parsed = problem ? parseTroubleshootingTarget(problem) : undefined;
+            const cluster = problem?.cluster || homeCluster?.name;
+            const namespace = problem?.namespace || parsed?.namespace;
+            const resource = parsed?.name || problem?.resource?.name || problem?.target;
+            const location = [cluster, namespace, resource].filter(Boolean).join('/');
+            const tooltipContent = (
+              <div>
+                {problem && <div>{title}</div>}
+                {location && <div>{location}</div>}
+                <div>{t('ID: {{id}}', { id })}</div>
+              </div>
+            );
+
+            return (
+              <Tooltip content={tooltipContent} key={`bar-prob-${id}`}>
+                <Label
+                  closeBtnProps={{ 'aria-label': t('Unhide problem {{id}}', { id }) }}
+                  onClose={() => dispatch(ChatAIActions.showTroubleshootingProblem(id))}
+                >
+                  <span className={croppedProblemLabelStyle}>{title}</span>
+                </Label>
+              </Tooltip>
+            );
+          })}
+        </LabelGroup>
+      </ToolbarItem>
+    ) : undefined;
+
   return (
     <div className={listWrapperStyle} data-test="ai-troubleshooting">
       <DefaultSecondaryMasthead
@@ -280,8 +370,15 @@ export const TroubleshootingListPage: React.FC = () => {
           sortBy={{ direction, param: sortParam }}
           type="troubleshooting"
         >
-          <StatefulFilters initialFilters={filters} urlFilters={activeFilters}>
+          <StatefulFilters
+            additionalFilterRowContent={hiddenFiltersRowContent}
+            initialFilters={filters}
+            onClearAllFilters={() => dispatch(ChatAIActions.clearTroubleshootingHideRules())}
+            onFilterChange={nextFilters => setFilterOverride({ filters: nextFilters, search })}
+            urlFilters={activeFilters}
+          >
             <div className={toolbarControlsStyle} data-test="ai-troubleshooting-toolbar-controls">
+              <TroubleshootingHideSelector hideRules={hideRules} problems={problems} />
               <Switch
                 data-test="troubleshooting-list-show-ignored"
                 id="troubleshooting-list-show-ignored"
@@ -295,90 +392,10 @@ export const TroubleshootingListPage: React.FC = () => {
                   }
                 }}
               />
-              <Button
-                data-test="troubleshooting-manage-hidden"
-                icon={<EyeSlashIcon />}
-                onClick={() => setIsHideModalOpen(true)}
-                variant="secondary"
-              >
-                {activeHideRuleCount > 0
-                  ? t('Hide rules ({{count}})', { count: activeHideRuleCount })
-                  : t('Hide rules')}
-              </Button>
             </div>
           </StatefulFilters>
         </VirtualList>
-        {activeHideRuleCount > 0 && (
-          <div className={activeHideRulesBarStyle} data-test="troubleshooting-active-hide-rules">
-            {hideRules.namespaces.length > 0 && (
-              <LabelGroup categoryName={t('Hidden namespaces')}>
-                {hideRules.namespaces.map(ns => (
-                  <Label
-                    closeBtnProps={{ 'aria-label': t('Unhide namespace {{ns}}', { ns }) }}
-                    key={`bar-ns-${ns}`}
-                    onClose={() => dispatch(ChatAIActions.showTroubleshootingNamespace(ns))}
-                  >
-                    {ns}
-                  </Label>
-                ))}
-              </LabelGroup>
-            )}
-            {hideRules.resourceTypes.length > 0 && (
-              <LabelGroup categoryName={t('Hidden types')}>
-                {hideRules.resourceTypes.map(typeKey => (
-                  <Label
-                    closeBtnProps={{ 'aria-label': t('Unhide resource type {{type}}', { type: typeKey }) }}
-                    key={`bar-type-${typeKey}`}
-                    onClose={() => dispatch(ChatAIActions.showTroubleshootingResourceType(typeKey))}
-                  >
-                    {getResourceTypeDisplayLabel(typeKey, t)}
-                  </Label>
-                ))}
-              </LabelGroup>
-            )}
-            {hideRules.ruleIds.length > 0 && (
-              <LabelGroup categoryName={t('Hidden rules')}>
-                {hideRules.ruleIds.map(ruleId => (
-                  <Label
-                    closeBtnProps={{ 'aria-label': t('Unhide rule {{ruleId}}', { ruleId }) }}
-                    key={`bar-rule-${ruleId}`}
-                    onClose={() => dispatch(ChatAIActions.showTroubleshootingRule(ruleId))}
-                  >
-                    {getRuleDisplayLabel(ruleId, t)}
-                  </Label>
-                ))}
-              </LabelGroup>
-            )}
-            {hideRules.problemIds.length > 0 && (
-              <LabelGroup categoryName={t('Hidden problems')}>
-                {hideRules.problemIds.map(id => (
-                  <Label
-                    closeBtnProps={{ 'aria-label': t('Unhide problem {{id}}', { id }) }}
-                    key={`bar-prob-${id}`}
-                    onClose={() => dispatch(ChatAIActions.showTroubleshootingProblem(id))}
-                  >
-                    {problemTitleById.get(id) ?? id}
-                  </Label>
-                ))}
-              </LabelGroup>
-            )}
-            <Button
-              data-test="troubleshooting-bar-clear-hide-rules"
-              isInline
-              onClick={() => dispatch(ChatAIActions.clearTroubleshootingHideRules())}
-              variant="link"
-            >
-              {t('Clear all')}
-            </Button>
-          </div>
-        )}
       </RenderContent>
-      <TroubleshootingHideRulesModal
-        hideRules={hideRules}
-        isOpen={isHideModalOpen}
-        onClose={() => setIsHideModalOpen(false)}
-        problems={problems}
-      />
     </div>
   );
 };

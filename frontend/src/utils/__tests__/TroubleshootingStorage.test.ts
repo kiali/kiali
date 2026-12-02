@@ -14,6 +14,7 @@ describe('TroubleshootingStorage', () => {
     expect(readTroubleshootingHideRules()).toEqual(emptyTroubleshootingHideRules());
 
     const rules = {
+      clusters: ['west', 'east'],
       namespaces: ['bookinfo', 'alpha'],
       problemIds: ['prob-1'],
       resourceTypes: ['service', 'observability'],

@@ -117,7 +117,7 @@ describe('AiTroubleshootingStateReducer', () => {
     enabled: true
   };
 
-  it('stores hide rules for problem, rule, namespace, and resource type and keeps them across AI config refreshes', () => {
+  it('stores hide rules for problem, rule, cluster, namespace, and resource type and keeps them across AI config refreshes', () => {
     let state = AiTroubleshootingStateReducer(
       { ...INITIAL_TROUBLESHOOTING_STATE, hideRules: emptyTroubleshootingHideRules() },
       ChatAIActions.hideTroubleshootingProblem('prob-1')
@@ -126,9 +126,11 @@ describe('AiTroubleshootingStateReducer', () => {
     expect(AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingProblem('prob-1'))).toBe(state);
 
     state = AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingRule('dp-resource-unhealthy'));
+    state = AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingCluster('east'));
     state = AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingNamespace('bookinfo'));
     state = AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingResourceType('service'));
     expect(state.hideRules).toEqual({
+      clusters: ['east'],
       namespaces: ['bookinfo'],
       problemIds: ['prob-1'],
       resourceTypes: ['service'],
@@ -140,10 +142,14 @@ describe('AiTroubleshootingStateReducer', () => {
     expect(refreshed.hideRules).toEqual(state.hideRules);
 
     const shown = AiTroubleshootingStateReducer(
-      AiTroubleshootingStateReducer(refreshed, ChatAIActions.showTroubleshootingNamespace('bookinfo')),
+      AiTroubleshootingStateReducer(
+        AiTroubleshootingStateReducer(refreshed, ChatAIActions.showTroubleshootingCluster('east')),
+        ChatAIActions.showTroubleshootingNamespace('bookinfo')
+      ),
       ChatAIActions.showTroubleshootingResourceType('service')
     );
     expect(shown.hideRules).toEqual({
+      clusters: [],
       namespaces: [],
       problemIds: ['prob-1'],
       resourceTypes: [],
@@ -188,6 +194,7 @@ describe('AiTroubleshootingStateReducer', () => {
 
   it('clears stale scan results on loginRequest while preserving hide rules across page reloads', () => {
     const savedRules = {
+      clusters: ['east'],
       namespaces: ['bookinfo'],
       problemIds: ['prob-1'],
       resourceTypes: ['service'],
@@ -232,6 +239,7 @@ describe('AiTroubleshootingStateReducer', () => {
     sessionStorage.setItem(
       HIDDEN_PROBLEMS_RULES_KEY,
       JSON.stringify({
+        clusters: ['east'],
         namespaces: ['bookinfo'],
         problemIds: ['prob-1'],
         resourceTypes: ['service'],
@@ -242,6 +250,7 @@ describe('AiTroubleshootingStateReducer', () => {
       {
         error: 'previous',
         hideRules: {
+          clusters: ['east'],
           namespaces: ['bookinfo'],
           problemIds: ['prob-1'],
           resourceTypes: ['service'],

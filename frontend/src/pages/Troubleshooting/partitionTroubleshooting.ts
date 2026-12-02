@@ -1,3 +1,4 @@
+import { homeCluster } from 'config/ServerConfig';
 import type { TroubleshootingHideRules, TroubleshootingProblem } from 'types/Chatbot';
 import { t, t as translate } from 'utils/I18nUtils';
 
@@ -12,7 +13,7 @@ export type TroubleshootingListSummary = {
   warning: number;
 };
 
-export type TroubleshootingHideReasonKind = 'namespace' | 'problem' | 'resourceType' | 'rule';
+export type TroubleshootingHideReasonKind = 'cluster' | 'namespace' | 'problem' | 'resourceType' | 'rule';
 
 export type TroubleshootingHideReason = {
   kind: TroubleshootingHideReasonKind;
@@ -243,9 +244,10 @@ export const parseTroubleshootingTarget = (problem: TroubleshootingProblem): Par
   const namespace = problem.resource?.namespace || problem.istioObject?.namespace || problem.namespace || undefined;
 
   if (problem.istioObject) {
-    const { kind, name } = problem.istioObject;
+    const { group, kind, name } = problem.istioObject;
+    const isK8sGateway = kind === 'Gateway' && group === 'gateway.networking.k8s.io';
     return {
-      badgeKey: KIND_TO_BADGE_KEY[kind.toLowerCase()] ?? kind,
+      badgeKey: isK8sGateway ? 'K8sGateway' : (KIND_TO_BADGE_KEY[kind.toLowerCase()] ?? kind),
       kind,
       name,
       namespace,
@@ -254,12 +256,13 @@ export const parseTroubleshootingTarget = (problem: TroubleshootingProblem): Par
   }
 
   if (problem.resource) {
-    const { kind, name, type } = problem.resource;
+    const { group, kind, name, type } = problem.resource;
     let badgeKey: string | undefined;
     if (type === 'observability') {
       badgeKey = KIND_TO_BADGE_KEY[name.toLowerCase()] ?? 'MetricStore';
     } else if (type === 'istio' && kind) {
-      badgeKey = KIND_TO_BADGE_KEY[kind.toLowerCase()] ?? kind;
+      const isK8sGateway = kind === 'Gateway' && group === 'gateway.networking.k8s.io';
+      badgeKey = isK8sGateway ? 'K8sGateway' : (KIND_TO_BADGE_KEY[kind.toLowerCase()] ?? kind);
     } else {
       badgeKey = RESOURCE_TYPE_TO_BADGE_KEY[type] ?? (kind ? KIND_TO_BADGE_KEY[kind.toLowerCase()] : undefined);
     }
@@ -334,6 +337,10 @@ export const getProblemHideReasons = (
   if (problem.ruleId && hideRules.ruleIds.includes(problem.ruleId)) {
     reasons.push({ kind: 'rule', value: problem.ruleId });
   }
+  const cluster = problem.cluster || homeCluster?.name;
+  if (cluster && hideRules.clusters?.includes(cluster)) {
+    reasons.push({ kind: 'cluster', value: cluster });
+  }
   const parsed = parseTroubleshootingTarget(problem);
   const namespace = problem.namespace || parsed.namespace;
   if (namespace && hideRules.namespaces.includes(namespace)) {
@@ -350,7 +357,11 @@ export const isProblemHidden = (problem: TroubleshootingProblem, hideRules: Trou
   getProblemHideReasons(problem, hideRules).length > 0;
 
 export const countActiveHideRules = (hideRules: TroubleshootingHideRules): number =>
-  hideRules.namespaces.length + hideRules.problemIds.length + hideRules.resourceTypes.length + hideRules.ruleIds.length;
+  (hideRules.clusters?.length ?? 0) +
+  hideRules.namespaces.length +
+  hideRules.problemIds.length +
+  hideRules.resourceTypes.length +
+  hideRules.ruleIds.length;
 
 export const partitionTroubleshootingProblems = (
   problems: TroubleshootingProblem[],

@@ -393,6 +393,9 @@ func collectIstioTargets(cfg *models.IstioConfigList) []istioObjectTarget {
 		if targets[i].Kind != targets[j].Kind {
 			return targets[i].Kind < targets[j].Kind
 		}
+		if targets[i].Group != targets[j].Group {
+			return targets[i].Group < targets[j].Group
+		}
 		return targets[i].Name < targets[j].Name
 	})
 	return targets
@@ -427,7 +430,7 @@ func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, valid
 		}
 
 		if !ok || validation == nil {
-			p := istioNotValidatedProblem(cluster, target.Namespace, target.Kind, target.Name, istioObjectID(target.Namespace, target.Kind, target.Name))
+			p := istioNotValidatedProblem(cluster, target.Namespace, target.Kind, target.Name, istioObjectID(target.Namespace, target.Group, target.Kind, target.Name))
 			p.IstioObject = objRef
 			p.Resource = resRef
 			attachIstioAnalyzeAction(&p)
@@ -440,7 +443,7 @@ func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, valid
 			if len(checks) == 0 {
 				continue
 			}
-			p := validIstioObjectProblem(cluster, target.Namespace, target.Kind, target.Name, checks)
+			p := validIstioObjectProblem(cluster, target.Namespace, target.Group, target.Kind, target.Name, checks)
 			p.IstioObject = objRef
 			p.Resource = resRef
 			attachIstioAnalyzeAction(&p)
@@ -449,7 +452,7 @@ func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, valid
 		}
 
 		// The validation marks the object invalid, so the problem is critical even when every check is a warning.
-		p := istioObjectProblem(cluster, target.Namespace, target.Kind, target.Name, checks)
+		p := istioObjectProblem(cluster, target.Namespace, target.Group, target.Kind, target.Name, checks)
 		p.IstioObject = objRef
 		p.Resource = resRef
 		attachIstioAnalyzeAction(&p)
@@ -1426,9 +1429,8 @@ func trafficGraphProblems(
 	q.Set("graphType", mcputil.DefaultGraphType)
 	q.Set("duration", mcputil.DefaultRateInterval)
 	graphReq.URL.RawQuery = q.Encode()
-	graphOpts := graph.NewOptions(graphReq, ki.BusinessLayer, ki.Conf)
 
-	edges, graphErrs := fetchTrafficGraphEdges(ctx, ki, graphOpts)
+	edges, graphErrs := fetchTrafficGraphEdges(ctx, ki, graphReq)
 	scopeLabel := namespace
 	if scopeLabel == "" {
 		scopeLabel = "mesh"
@@ -1436,8 +1438,9 @@ func trafficGraphProblems(
 	return problemsFromTrafficEdges(scopeLabel, cluster, edges, graphErrs)
 }
 
-func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, graphOpts graph.Options) (edges []trafficEdgeInput, errors map[string]string) {
+func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, graphReq *http.Request) (edges []trafficEdgeInput, errors map[string]string) {
 	errors = make(map[string]string)
+	inGraphQuery := false
 	defer func() {
 		if r := recover(); r != nil {
 			var msg string
@@ -1452,10 +1455,16 @@ func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, gra
 				msg = fmt.Sprintf("%v", v)
 			}
 			log.Errorf("troubleshooting: traffic graph recovered from panic: %s", msg)
-			errors["health"] = msg
+			if inGraphQuery {
+				errors["health"] = msg
+			} else {
+				errors["graph"] = msg
+			}
 		}
 	}()
 
+	graphOpts := graph.NewOptions(graphReq, ki.BusinessLayer, ki.Conf)
+	inGraphQuery = true
 	code, payload, _ := graphApi.GraphNamespaces(ctx, ki.BusinessLayer, ki.Prom, graphOpts)
 	if code != http.StatusOK {
 		if msg, ok := payload.(string); ok && strings.TrimSpace(msg) != "" {
@@ -1736,13 +1745,13 @@ func resourceLabel(resourceType, kind string) string {
 	}
 }
 
-func istioObjectProblem(cluster, namespace, kind, name string, checks []ValidationCheck) Problem {
+func istioObjectProblem(cluster, namespace, group, kind, name string, checks []ValidationCheck) Problem {
 	target := fmt.Sprintf("%s: %s/%s", kind, namespace, name)
 	return Problem{
 		Category:  CategoryIstioObjects,
 		Checks:    checks,
 		Cluster:   cluster,
-		ID:        istioObjectID(namespace, kind, name),
+		ID:        istioObjectID(namespace, group, kind, name),
 		Impact:    fmt.Sprintf("%s %q in namespace %q fails validation.", kind, name, namespace),
 		Namespace: namespace,
 		Problem:   fmt.Sprintf("%s %q fails validation", kind, name),
@@ -1760,8 +1769,8 @@ func istioObjectProblem(cluster, namespace, kind, name string, checks []Validati
 	}
 }
 
-func validIstioObjectProblem(cluster, namespace, kind, name string, checks []ValidationCheck) Problem {
-	p := istioObjectProblem(cluster, namespace, kind, name, checks)
+func validIstioObjectProblem(cluster, namespace, group, kind, name string, checks []ValidationCheck) Problem {
+	p := istioObjectProblem(cluster, namespace, group, kind, name, checks)
 	p.Impact = fmt.Sprintf("%s %q in namespace %q is valid but has warning validation checks.", kind, name, namespace)
 	p.Problem = fmt.Sprintf("%s %q has validation checks", kind, name)
 	p.RuleID = RuleIstioValidationWarning

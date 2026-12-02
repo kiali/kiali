@@ -25,8 +25,10 @@ func TestProblemIDs(t *testing.T) {
 
 	assert.Equal(t, "obs-grafana", observabilityComponentID("Grafana"))
 
-	assert.Equal(t, "istio-bookinfo-destinationrule-details", istioObjectID("bookinfo", "DestinationRule", "details"))
-	assert.Equal(t, "istio-bookinfo-virtualservice-reviews", istioObjectID("bookinfo", "VirtualService", "reviews"))
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-destinationrule-details", istioObjectID("bookinfo", "networking.istio.io", "DestinationRule", "details"))
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-virtualservice-reviews", istioObjectID("bookinfo", "networking.istio.io", "VirtualService", "reviews"))
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-gateway-bookinfo-gw", istioObjectID("bookinfo", "networking.istio.io", "Gateway", "bookinfo-gw"))
+	assert.Equal(t, "istio-bookinfo-gateway.networking.k8s.io-gateway-bookinfo-gw", istioObjectID("bookinfo", "gateway.networking.k8s.io", "Gateway", "bookinfo-gw"))
 
 	assert.Equal(t, "sec-ambient-bookinfo-authorizationpolicy-allow-reviews", securityAmbientPolicyID("bookinfo", "AuthorizationPolicy", "allow-reviews"))
 	assert.Equal(t, "sec-mtls-kubernetes-bookinfo", securityNamespaceMTLSID("Kubernetes", "bookinfo"))

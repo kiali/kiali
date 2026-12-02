@@ -27,8 +27,9 @@ const makeProblem = (overrides: Partial<TroubleshootingProblem> = {}): Troublesh
 });
 
 describe('partitionTroubleshootingProblems', () => {
-  it('partitions problems by id, ruleId, namespace, and resourceType', () => {
+  it('partitions problems by id, ruleId, cluster, namespace, and resourceType', () => {
     const p1 = makeProblem({
+      cluster: 'east',
       id: 'p1',
       namespace: 'bookinfo',
       resource: { name: 'productpage', namespace: 'bookinfo', type: 'service' },
@@ -36,6 +37,7 @@ describe('partitionTroubleshootingProblems', () => {
       severity: 'critical'
     });
     const p2 = makeProblem({
+      cluster: 'west',
       id: 'p2',
       namespace: 'alpha',
       resource: { name: 'details', namespace: 'alpha', type: 'workload' },
@@ -65,6 +67,16 @@ describe('partitionTroubleshootingProblems', () => {
     expect(getProblemHideReasons(p1, rules)).toEqual([{ kind: 'namespace', value: 'bookinfo' }]);
     expect(getProblemHideReasons(p3, rules)).toEqual([{ kind: 'resourceType', value: 'observability' }]);
     expect(countActiveHideRules(rules)).toBe(2);
+
+    const byClusterRules: TroubleshootingHideRules = {
+      ...emptyTroubleshootingHideRules(),
+      clusters: ['east']
+    };
+    const byCluster = partitionTroubleshootingProblems([p1, p2], byClusterRules);
+    expect(byCluster.visible.map(p => p.id)).toEqual(['p2']);
+    expect(byCluster.hidden.map(p => p.id)).toEqual(['p1']);
+    expect(getProblemHideReasons(p1, byClusterRules)).toEqual([{ kind: 'cluster', value: 'east' }]);
+    expect(countActiveHideRules(byClusterRules)).toBe(1);
 
     const byRule = partitionTroubleshootingProblems([p1, p2], {
       ...emptyTroubleshootingHideRules(),
@@ -151,6 +163,28 @@ describe('troubleshooting helpers', () => {
     expect(cleanProblemText(shaProb, parseTroubleshootingTarget(shaProb))).toBe(
       'proxy version a7556f3c... differs from control plane 1.31.1'
     );
+
+    const k8sGwProb = makeProblem({
+      category: 'istio_objects',
+      id: 'istio-bookinfo-gateway.networking.k8s.io-gateway-bookinfo-gw',
+      istioObject: {
+        group: 'gateway.networking.k8s.io',
+        kind: 'Gateway',
+        name: 'bookinfo-gw',
+        namespace: 'bookinfo',
+        version: 'v1'
+      },
+      resource: {
+        group: 'gateway.networking.k8s.io',
+        kind: 'Gateway',
+        name: 'bookinfo-gw',
+        namespace: 'bookinfo',
+        type: 'istio',
+        version: 'v1'
+      },
+      target: 'Gateway: bookinfo/bookinfo-gw'
+    });
+    expect(parseTroubleshootingTarget(k8sGwProb).badgeKey).toBe('K8sGateway');
   });
 
   it('matches search queries against ruleId, check codes, namespaces, and resource names', () => {
