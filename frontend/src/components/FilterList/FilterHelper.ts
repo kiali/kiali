@@ -9,13 +9,15 @@ export const perPageOptions: number[] = [5, 10, 15];
 const defaultDuration = 600;
 const defaultRefreshInterval = config.toolbar.defaultRefreshInterval;
 
+const getFilterUrlParam = (filter: FilterType): string => filter.urlParam ?? camelCase(filter.category);
+
 export const getFiltersFromURL = (
   filterTypes: FilterType[],
   urlParams = new URLSearchParams(location.getSearch())
 ): ActiveFiltersInfo => {
   const activeFilters: ActiveFilter[] = [];
   filterTypes.forEach(filter => {
-    urlParams.getAll(camelCase(filter.category)).forEach(value => {
+    urlParams.getAll(getFilterUrlParam(filter)).forEach(value => {
       activeFilters.push({
         category: filter.category,
         value: value
@@ -29,11 +31,15 @@ export const getFiltersFromURL = (
   };
 };
 
-export const setFiltersToURL = (filterTypes: FilterType[], filters: ActiveFiltersInfo): ActiveFiltersInfo => {
+export const setFiltersToURL = (
+  filterTypes: FilterType[],
+  filters: ActiveFiltersInfo,
+  options?: { replace?: boolean }
+): ActiveFiltersInfo => {
   const urlParams = new URLSearchParams(location.getSearch());
 
   filterTypes.forEach(type => {
-    urlParams.delete(camelCase(type.category));
+    urlParams.delete(getFilterUrlParam(type));
   });
 
   // Remove manually the special Filter opLabel
@@ -48,13 +54,13 @@ export const setFiltersToURL = (filterTypes: FilterType[], filters: ActiveFilter
     }
 
     cleanFilters.push(activeFilter);
-    urlParams.append(camelCase(filterType.category), activeFilter.value);
+    urlParams.append(getFilterUrlParam(filterType), activeFilter.value);
   });
 
   urlParams.append(ID_LABEL_OPERATION, filters.op);
 
   // Resetting pagination when filters change
-  router.navigate(`${location.getPathname()}?${urlParams.toString()}`);
+  router.navigate(`${location.getPathname()}?${urlParams.toString()}`, options);
   return { filters: cleanFilters, op: filters.op || DEFAULT_LABEL_OPERATION };
 };
 
@@ -71,7 +77,7 @@ export const filtersMatchURL = (filterTypes: FilterType[], filters: ActiveFilter
   const urlParams = new URLSearchParams(location.getSearch());
 
   filterTypes.forEach(filter => {
-    const values = urlParams.getAll(camelCase(filter.category));
+    const values = urlParams.getAll(getFilterUrlParam(filter));
 
     if (values.length > 0) {
       const existing = fromURL.get(camelCase(filter.category)) ?? [];

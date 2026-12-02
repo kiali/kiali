@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { StatefulFiltersComponent } from '../StatefulFilters';
 import { istioSidecarFilter, labelFilter } from '../CommonFilters';
-import { ActiveFilter, DEFAULT_LABEL_OPERATION } from '../../../types/Filters';
+import type { ActiveFilter } from '../../../types/Filters';
+import { DEFAULT_LABEL_OPERATION } from '../../../types/Filters';
 
 const labelValue = 'app:details';
 const filterActive: ActiveFilter = { category: labelFilter.category, value: labelValue };
@@ -40,6 +41,9 @@ describe('StatefulFilters', () => {
     });
 
     expect(inst.state.activeFilters.filters.length).toEqual(3);
+    const clearButton = screen.getByRole('button', { name: 'Clear all filters' });
+    expect(clearButton.parentElement).toHaveClass('pf-m-column-gap-sm');
+    expect(clearButton).toHaveClass('pf-m-inline');
 
     act(() => {
       inst.removeFilter(labelFilter.category, labelValue);

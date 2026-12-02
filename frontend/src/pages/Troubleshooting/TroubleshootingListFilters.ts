@@ -16,12 +16,13 @@ export const troubleshootingListFilters = (
   return [
     {
       action: FILTER_ACTION_APPEND,
-      category: 'Search',
+      category: 'Text',
       filterType: TextInputTypes.text,
       filterValues: [],
-      placeholder: translateFn('Filter by namespace, resource, or code...'),
+      placeholder: translateFn('Filter by text substring'),
       run: (item, active) =>
-        active.filters.some(({ value }) => matchesProblemSearch(item.problem, value.trim().toLowerCase()))
+        active.filters.some(({ value }) => matchesProblemSearch(item.problem, value.trim().toLowerCase())),
+      urlParam: 'search'
     },
     {
       action: FILTER_ACTION_APPEND,

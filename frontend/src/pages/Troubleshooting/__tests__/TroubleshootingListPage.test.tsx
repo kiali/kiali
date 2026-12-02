@@ -2,14 +2,19 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { Mock } from '@rstest/core';
 import { Provider } from 'react-redux';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter, RouterProvider } from 'react-router';
 import { createStore, type Store } from 'redux';
 
 import type { KialiAppAction } from 'actions/KialiAppAction';
+import { router, setRouter, URLParam } from 'app/History';
+import { FilterSelected } from 'components/Filters/StatefulFilters';
+import { Paths } from 'config/Paths';
+import { serverConfig, setServerConfig } from 'config/ServerConfig';
 import { triggerRefresh } from 'hooks/refresh';
 import { AiTroubleshootingStateReducer, INITIAL_TROUBLESHOOTING_STATE } from 'reducers/ChatAIState';
+import { INITIAL_TROUBLESHOOTING_LIST_STATE, TroubleshootingListStateReducer } from 'reducers/TroubleshootingListState';
 import * as API from 'services/Api';
-import type { TroubleshootingAIState } from 'store/Store';
+import type { TroubleshootingAIState, TroubleshootingListState } from 'store/Store';
 import type { TroubleshootingHideRules, TroubleshootingProblem } from 'types/Chatbot';
 import { emptyTroubleshootingHideRules, readTroubleshootingHideRules } from 'utils/TroubleshootingStorage';
 import { TroubleshootingListPage } from '../TroubleshootingListPage';
@@ -18,6 +23,17 @@ rstest.mock('services/Api', () => ({
   getAITroubleshooting: rstest.fn(),
   getErrorString: rstest.fn(() => 'Unable to load')
 }));
+
+const originalServerConfig = serverConfig;
+const eastCluster = {
+  accessible: true,
+  apiEndpoint: '',
+  isKialiHome: true,
+  kialiInstances: [],
+  name: 'east',
+  secretName: ''
+};
+const westCluster = { ...eastCluster, isKialiHome: false, name: 'west' };
 
 const sampleProblems: TroubleshootingProblem[] = [
   {
@@ -75,6 +91,7 @@ type TestState = {
     activeNamespaces: Array<{ cluster?: string; name: string }>;
     items?: Array<{ cluster?: string; name: string }>;
   };
+  troubleshootingList: TroubleshootingListState;
   userSettings: { duration: number; refreshInterval: number };
 };
 
@@ -92,6 +109,7 @@ const testState = (hideRules: TroubleshootingHideRules = emptyTroubleshootingHid
       { cluster: 'west', name: 'istio-system' }
     ]
   },
+  troubleshootingList: INITIAL_TROUBLESHOOTING_LIST_STATE,
   userSettings: { duration: 600, refreshInterval: 0 }
 });
 
@@ -100,7 +118,8 @@ const testReducer = (state: TestState = testState(), action: KialiAppAction): Te
   ai: {
     ...state.ai,
     troubleshooting: AiTroubleshootingStateReducer(state.ai.troubleshooting, action)
-  }
+  },
+  troubleshootingList: TroubleshootingListStateReducer(state.troubleshootingList, action)
 });
 
 const renderListPage = (
@@ -124,6 +143,11 @@ describe('TroubleshootingListPage', () => {
   beforeEach(() => {
     rstest.clearAllMocks();
     sessionStorage.clear();
+    FilterSelected.resetFilters(Paths.TROUBLESHOOTING);
+  });
+
+  afterEach(() => {
+    setServerConfig(originalServerConfig);
   });
 
   it('loads flat problems and fetches again when refresh is triggered', async () => {
@@ -143,6 +167,75 @@ describe('TroubleshootingListPage', () => {
     await waitFor(() => {
       expect(API.getAITroubleshooting).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('uses Text as the default filter and reads shared search URLs', async () => {
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
+
+    renderListPage(undefined, '/troubleshooting?search=HTTP%205xx');
+
+    expect(screen.getByRole('button', { name: 'Text' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Filter by text substring')).toBeInTheDocument();
+    expect(await screen.findByText('Service "productpage" is UNHEALTHY')).toBeInTheDocument();
+    expect(screen.queryByText('Service "ratings" is DEGRADED')).not.toBeInTheDocument();
+  });
+
+  it('restores the last filters on menu navigation and honors URL filters and history', async () => {
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
+    setRouter([
+      { path: '/', element: <Link to="/troubleshooting">Troubleshooting</Link> },
+      { path: '/troubleshooting', element: <TroubleshootingListPage /> }
+    ]);
+
+    try {
+      await router.navigate('/');
+      const store = createStore(testReducer, testState());
+      render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>
+      );
+
+      const openTroubleshooting = async (): Promise<void> => {
+        await userEvent.click(screen.getByRole('link', { name: 'Troubleshooting' }));
+      };
+      const navigate = async (to: string | number): Promise<void> => {
+        await act(async () => {
+          await router.navigate(to);
+        });
+      };
+      const productpage = 'Service "productpage" is UNHEALTHY';
+      const ratings = 'Service "ratings" is DEGRADED';
+
+      await openTroubleshooting();
+      expect(await screen.findByText(ratings)).toBeInTheDocument();
+      await userEvent.type(screen.getByPlaceholderText('Filter by text substring'), 'HTTP 5xx{enter}');
+      expect(screen.queryByText(ratings)).not.toBeInTheDocument();
+
+      await navigate(-1);
+      expect(screen.getByText(ratings)).toBeInTheDocument();
+      await navigate(1);
+      expect(screen.queryByText(ratings)).not.toBeInTheDocument();
+
+      await navigate('/');
+      await openTroubleshooting();
+      expect(await screen.findByText(productpage)).toBeInTheDocument();
+      expect(screen.queryByText(ratings)).not.toBeInTheDocument();
+      expect(new URLSearchParams(router.state.location.search).get('search')).toBe('HTTP 5xx');
+
+      await navigate('/');
+      await navigate('/troubleshooting?severity=warning');
+      expect(await screen.findByText(ratings)).toBeInTheDocument();
+      expect(screen.queryByText(productpage)).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+      await navigate('/');
+      await openTroubleshooting();
+      expect(await screen.findByText(productpage)).toBeInTheDocument();
+      expect(screen.getByText(ratings)).toBeInTheDocument();
+    } finally {
+      setRouter([{ element: <></> }]);
+    }
   });
 
   it('hides individual problem, similar rule, namespace, and resource type via row actions and persists rules', async () => {
@@ -177,6 +270,8 @@ describe('TroubleshootingListPage', () => {
 
     expect(readTroubleshootingHideRules().problemIds).toEqual(['obs-prometheus']);
     expect(readTroubleshootingHideRules().ruleIds).toEqual(['dp-resource-unhealthy']);
+    const activeHideRules = within(screen.getByTestId('troubleshooting-active-hide-rules'));
+    expect(activeHideRules.getByText('Unhealthy data plane resource')).toBeInTheDocument();
 
     // Clear all via empty state button
     fireEvent.click(screen.getByTestId('troubleshooting-empty-clear-rules'));
@@ -233,20 +328,21 @@ describe('TroubleshootingListPage', () => {
     });
     expect(screen.getByText('Service "ratings" is DEGRADED')).toBeInTheDocument();
 
-    // Hidden filters bar lives inside the toolbar with title "Hidden filters:", badges, and Clear all filters
+    // Active hide expressions and their bulk action appear together in the toolbar.
     const toolbar = document.getElementById('filter-selection')!;
     const activeBar = within(toolbar).getByTestId('troubleshooting-active-hide-rules');
-    expect(activeBar).toHaveTextContent('Hidden filters:');
+    expect(activeBar).toHaveTextContent('Hide:');
     expect(activeBar).toHaveTextContent('bookinfo');
     expect(activeBar).toHaveTextContent('Observability');
-    expect(within(toolbar).getByRole('button', { name: 'Clear all filters' })).toBeInTheDocument();
+    expect(within(activeBar).getByRole('button', { name: 'Unhide all' })).toBeInTheDocument();
+    expect(within(toolbar).queryByRole('button', { name: 'Clear all filters' })).not.toBeInTheDocument();
 
     // Unhide namespace bookinfo via chip close button
     fireEvent.click(within(activeBar).getByLabelText('Unhide namespace {{ns}} {"ns":"bookinfo"}'));
     expect(await screen.findByText('Service "productpage" is UNHEALTHY')).toBeInTheDocument();
   });
 
-  it('separates regular and Hidden filters with a divider and clears both via Clear all filters', async () => {
+  it('places each bulk action after its controls and clears filters and hide expressions independently', async () => {
     (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
 
     const { store } = renderListPage(
@@ -260,16 +356,34 @@ describe('TroubleshootingListPage', () => {
     expect(await screen.findByText('Service "ratings" is DEGRADED')).toBeInTheDocument();
 
     const toolbar = document.getElementById('filter-selection')!;
-    const hiddenFilters = within(toolbar).getByTestId('troubleshooting-active-hide-rules');
-    const clearAllFilters = within(toolbar).getByRole('button', { name: 'Clear all filters' });
+    const filters = within(toolbar);
+    const hiddenFilters = filters.getByTestId('troubleshooting-active-hide-rules');
+    const clearAllFilters = filters.getByRole('button', { name: 'Clear all filters' });
+    const unhideAll = within(hiddenFilters).getByRole('button', { name: 'Unhide all' });
+    expect(clearAllFilters.parentElement).toHaveClass('pf-m-column-gap-sm');
+    expect(hiddenFilters).toHaveClass('pf-m-column-gap-sm');
+    expect(clearAllFilters).toHaveClass('pf-m-inline');
+    expect(unhideAll).toHaveClass('pf-m-inline');
     expect(toolbar.querySelector('.pf-v6-c-divider')).toBeInTheDocument();
-    expect(hiddenFilters.compareDocumentPosition(clearAllFilters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const severityChip = filters.getByRole('button', { name: 'Close warning' });
+    expect(severityChip.compareDocumentPosition(clearAllFilters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(clearAllFilters.compareDocumentPosition(hiddenFilters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      within(hiddenFilters)
+        .getByText(/bookinfo/)
+        .compareDocumentPosition(unhideAll) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
 
     fireEvent.click(clearAllFilters);
-    await waitFor(() => {
-      expect(screen.queryByTestId('troubleshooting-active-hide-rules')).not.toBeInTheDocument();
-    });
-    expect(within(toolbar).queryByText('Warning')).not.toBeInTheDocument();
+    expect(await screen.findByText('Prometheus is UNREACHABLE')).toBeInTheDocument();
+    expect(filters.queryByRole('button', { name: 'Clear all filters' })).not.toBeInTheDocument();
+    expect(store.getState().ai.troubleshooting.hideRules.namespaces).toEqual(['bookinfo']);
+
+    await userEvent.type(filters.getByPlaceholderText('Filter by text substring'), 'Prometheus{enter}');
+    fireEvent.click(unhideAll);
+    expect(filters.queryByTestId('troubleshooting-active-hide-rules')).not.toBeInTheDocument();
+    expect(filters.getByText('Prometheus')).toBeInTheDocument();
+    expect(screen.queryByText('Service "productpage" is UNHEALTHY')).not.toBeInTheDocument();
     expect(store.getState().ai.troubleshooting.hideRules).toEqual(emptyTroubleshootingHideRules());
   });
 
@@ -295,8 +409,55 @@ describe('TroubleshootingListPage', () => {
     });
   });
 
+  it('applies column preferences from the URL and keeps Problem visible', async () => {
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
+    setServerConfig({
+      ...originalServerConfig,
+      clusters: { east: eastCluster, west: { ...westCluster, accessible: false } }
+    });
+    setRouter([{ path: '*', element: <TroubleshootingListPage /> }], '/');
+
+    try {
+      await router.navigate(
+        `/troubleshooting?${URLParam.TROUBLESHOOTING_COLUMN_ORDER}=problem,namespace&${URLParam.TROUBLESHOOTING_HIDDEN_COLUMNS}=resource,problem`
+      );
+      const store = createStore(testReducer, testState());
+      render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>
+      );
+
+      await screen.findByText('Service "productpage" is UNHEALTHY');
+      const table = within(document.querySelector('table')!);
+      expect(table.getAllByRole('columnheader')[0]).toHaveTextContent('Problem');
+      expect(table.queryByRole('columnheader', { name: 'Resource' })).not.toBeInTheDocument();
+      expect(table.queryByRole('columnheader', { name: 'Cluster' })).not.toBeInTheDocument();
+
+      const manageColumns = screen.getByRole('button', { name: 'Manage columns' });
+      const showHidden = screen.getByTestId('troubleshooting-list-show-ignored');
+      expect(showHidden.compareDocumentPosition(manageColumns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await userEvent.click(manageColumns);
+      const dialog = within(screen.getByRole('dialog', { name: 'Manage columns' }));
+      const problemColumn = dialog.getByRole('checkbox', { name: 'Problem' });
+      expect(problemColumn).toBeDisabled();
+      expect(problemColumn).toBeChecked();
+      expect(dialog.queryByRole('checkbox', { name: 'Cluster' })).not.toBeInTheDocument();
+
+      await userEvent.click(dialog.getByRole('checkbox', { name: 'Resource' }));
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      expect(table.getByRole('columnheader', { name: 'Resource' })).toBeInTheDocument();
+      expect(new URLSearchParams(router.state.location.search).has(URLParam.TROUBLESHOOTING_HIDDEN_COLUMNS)).toBe(
+        false
+      );
+    } finally {
+      setRouter([{ element: <></> }]);
+    }
+  });
+
   it('renders Cluster column between Category and Namespace, filters by Cluster, and hides by Cluster', async () => {
     (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
+    setServerConfig({ ...originalServerConfig, clusters: { east: eastCluster, west: westCluster } });
 
     renderListPage();
 
@@ -426,7 +587,36 @@ describe('TroubleshootingListPage', () => {
     });
   });
 
-  it('crops hidden problem chips and shows tooltip with id and cluster/namespace/resource', async () => {
+  it('groups individually hidden problems by title and unhides only the problems in the chip', async () => {
+    const title = 'Service needs attention';
+    const [productpage, ratings, prometheus] = sampleProblems;
+    (API.getAITroubleshooting as Mock).mockResolvedValue({
+      data: [{ ...productpage, title }, { ...ratings, title }, prometheus]
+    });
+
+    renderListPage({
+      ...emptyTroubleshootingHideRules(),
+      problemIds: [productpage.id, ratings.id, prometheus.id]
+    });
+
+    expect(await screen.findByText('All problems are currently hidden')).toBeInTheDocument();
+    const activeBar = within(screen.getByTestId('troubleshooting-active-hide-rules'));
+    const chipText = activeBar.getByText(title);
+    expect(activeBar.getByText('(2)')).toBeInTheDocument();
+
+    await userEvent.hover(chipText);
+    expect(await screen.findByText('east/bookinfo/productpage')).toBeInTheDocument();
+    expect(screen.getByText('west/alpha/ratings')).toBeInTheDocument();
+
+    await userEvent.click(activeBar.getByRole('button', { name: /Unhide .*problems with title/ }));
+    const table = within(document.querySelector('table')!);
+    expect(await table.findAllByText(title)).toHaveLength(2);
+    expect(table.queryByText('Prometheus is UNREACHABLE')).not.toBeInTheDocument();
+    expect(activeBar.queryByText('(2)')).not.toBeInTheDocument();
+    expect(readTroubleshootingHideRules().problemIds).toEqual([prometheus.id]);
+  });
+
+  it('shows details for individually hidden problems and supports Unhide all', async () => {
     (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
 
     renderListPage({
@@ -443,5 +633,9 @@ describe('TroubleshootingListPage', () => {
     await userEvent.hover(chipText);
     expect(await screen.findByText('east/bookinfo/productpage')).toBeInTheDocument();
     expect(screen.getByText('ID: {{id}} {"id":"dp-default-bookinfo-service-productpage"}')).toBeInTheDocument();
+
+    await userEvent.click(within(activeBar).getByRole('button', { name: 'Unhide all' }));
+    expect(await screen.findByText('Service "productpage" is UNHEALTHY')).toBeInTheDocument();
+    expect(screen.queryByTestId('troubleshooting-active-hide-rules')).not.toBeInTheDocument();
   });
 });

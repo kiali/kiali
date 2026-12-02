@@ -218,12 +218,16 @@ export const AiTroubleshootingStateReducer = (
       return state;
     }
     case getType(ChatAIActions.showTroubleshootingProblem): {
-      const next = updateHideRuleList(hideRules, 'problemIds', action.payload, false);
-      if (next) {
-        writeTroubleshootingHideRules(next);
-        return updateState(state, { hideRules: next });
+      const ids = Array.isArray(action.payload) ? action.payload : [action.payload];
+      const unhiddenIds = new Set(ids.map(id => id.trim()).filter(Boolean));
+      const current = hideRules.problemIds ?? [];
+      const problemIds = current.filter(id => !unhiddenIds.has(id));
+      if (problemIds.length === current.length) {
+        return state;
       }
-      return state;
+      const next = { ...hideRules, problemIds };
+      writeTroubleshootingHideRules(next);
+      return updateState(state, { hideRules: next });
     }
     case getType(ChatAIActions.hideTroubleshootingRule): {
       const next = updateHideRuleList(hideRules, 'ruleIds', action.payload, true);

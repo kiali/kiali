@@ -96,6 +96,12 @@ export interface AppsListState {
   readonly hiddenColumnIds: string[];
 }
 
+/** Troubleshooting list page: column visibility and order */
+export interface TroubleshootingListState {
+  readonly columnOrder: string[];
+  readonly hiddenColumnIds: string[];
+}
+
 /** Workloads list page: column visibility and order */
 export interface WorkloadsListState {
   readonly columnOrder: string[];
@@ -278,6 +284,7 @@ export interface KialiAppState {
   statusState: StatusState;
   tourState: TourState;
   tracingState: TracingState;
+  troubleshootingList: TroubleshootingListState;
   /** User Settings */
   userSettings: UserSettings;
   workloadsList: WorkloadsListState;

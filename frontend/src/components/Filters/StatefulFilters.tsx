@@ -81,7 +81,7 @@ type ReduxProps = {
 };
 
 type StatefulFiltersProps = ReduxProps & {
-  /** Extra filter chip group(s) rendered in the active-filters row before "Clear all filters". */
+  /** Extra content shown after the regular filter chips and their clear button. */
   additionalFilterRowContent?: React.ReactNode;
   children?: React.ReactNode;
   childrenFirst?: boolean;
@@ -90,9 +90,11 @@ type StatefulFiltersProps = ReduxProps & {
   columnManagement?: boolean;
   /** `data-test` on the manage-columns button (per-page, e.g. namespaces list). */
   columnManagementButtonTestId?: string;
+  /** Place the manage-columns button after the other controls in the main toolbar row. */
+  columnManagementLast?: boolean;
+  compactFilterInputSpacing?: boolean;
   initialFilters: FilterType[];
   initialToggles?: ToggleType[];
-  onClearAllFilters?: () => void;
   onColumnManagementClick?: () => void;
   onFilterChange?: (active: ActiveFiltersInfo) => void;
   onToggleChange?: (active: ActiveTogglesInfo) => void;
@@ -116,6 +118,7 @@ interface StatefulFiltersState {
 export class FilterSelected {
   static selectedFilters: ActiveFilter[] | undefined = undefined;
   static opSelected: LabelOperation;
+  private static scopedSelections = new Map<string, ActiveFiltersInfo>();
 
   static init = (filterTypes: FilterType[]): ActiveFiltersInfo => {
     let active = FilterSelected.getSelected();
@@ -131,17 +134,28 @@ export class FilterSelected {
     return active;
   };
 
-  static resetFilters = (): void => {
-    FilterSelected.selectedFilters = undefined;
+  static resetFilters = (scope?: string): void => {
+    if (scope) {
+      FilterSelected.scopedSelections.delete(scope);
+    } else {
+      FilterSelected.selectedFilters = undefined;
+    }
   };
 
-  static setSelected = (activeFilters: ActiveFiltersInfo): void => {
-    FilterSelected.selectedFilters = activeFilters.filters;
-    FilterSelected.opSelected = activeFilters.op;
+  static setSelected = (activeFilters: ActiveFiltersInfo, scope?: string): void => {
+    if (scope) {
+      FilterSelected.scopedSelections.set(scope, activeFilters);
+    } else {
+      FilterSelected.selectedFilters = activeFilters.filters;
+      FilterSelected.opSelected = activeFilters.op;
+    }
   };
 
-  static getSelected = (): ActiveFiltersInfo => {
-    return { filters: FilterSelected.selectedFilters ?? [], op: FilterSelected.opSelected ?? 'or' };
+  static getSelected = (scope?: string): ActiveFiltersInfo => {
+    if (scope) {
+      return FilterSelected.scopedSelections.get(scope) ?? { filters: [], op: DEFAULT_LABEL_OPERATION };
+    }
+    return { filters: FilterSelected.selectedFilters ?? [], op: FilterSelected.opSelected ?? DEFAULT_LABEL_OPERATION };
   };
 
   static isInitialized = (): boolean => {
@@ -405,7 +419,6 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
 
   clearFilters = (): void => {
     this.updateActiveFilters({ filters: [], op: DEFAULT_LABEL_OPERATION });
-    this.props.onClearAllFilters?.();
   };
 
   onFilterTypeToggle = (): void => {
@@ -600,11 +613,29 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
   render(): React.ReactNode {
     const showIncludeToggles = serverConfig.kialiFeatureFlags.uiDefaults.list.showIncludeToggles;
 
+    const { compactFilterInputSpacing } = this.props;
     const { currentFilterType, activeFilters } = this.state;
+    const hasFilterChips = activeFilters.filters.length > 0;
 
     const hasActiveFilters =
       this.state.activeFilters.filters.some(f => f.category === labelFilter.category) ||
       this.state.currentFilterType.filterType === AllFilterTypes.label;
+
+    const columnManagement = this.props.columnManagement && this.props.onColumnManagementClick && (
+      <ToolbarItem>
+        <Tooltip content={t('Manage columns')}>
+          <Button
+            variant="plain"
+            aria-label={t('Manage columns')}
+            data-test={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
+            data-test-id={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
+            onClick={this.props.onColumnManagementClick}
+          >
+            <ColumnsIcon />
+          </Button>
+        </Tooltip>
+      </ToolbarItem>
+    );
 
     const filterTypeToggle = (toggleRef: React.Ref<MenuToggleElement>): React.ReactNode => (
       <MenuToggle
@@ -643,7 +674,10 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
           {this.props.childrenFirst && this.renderChildren()}
           <ToolbarContent>
             <ToolbarGroup variant="filter-group">
-              <ToolbarFilter categoryName="">
+              <ToolbarFilter
+                categoryName=""
+                columnGap={compactFilterInputSpacing ? { default: 'columnGapSm' } : undefined}
+              >
                 <Select
                   id="filter_select_type"
                   data-test="filter-type-select"
@@ -668,21 +702,7 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
                 </Select>
                 {this.renderInput()}
               </ToolbarFilter>
-              {this.props.columnManagement && this.props.onColumnManagementClick && (
-                <ToolbarItem>
-                  <Tooltip content={t('Manage columns')}>
-                    <Button
-                      variant="plain"
-                      aria-label={t('Manage columns')}
-                      data-test={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
-                      data-test-id={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
-                      onClick={this.props.onColumnManagementClick}
-                    >
-                      <ColumnsIcon />
-                    </Button>
-                  </Tooltip>
-                </ToolbarItem>
-              )}
+              {!this.props.columnManagementLast && columnManagement}
             </ToolbarGroup>
 
             <ToolbarGroup>
@@ -745,22 +765,19 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
             )}
 
             {!this.props.childrenFirst && this.renderChildren()}
+            {this.props.columnManagementLast && columnManagement}
           </ToolbarContent>
 
-          {(activeFilters.filters.length > 0 || this.props.additionalFilterRowContent) && (
+          {(hasFilterChips || this.props.additionalFilterRowContent) && (
             <ToolbarContent>
               <ToolbarGroup>
-                {activeFilters.filters.length > 0 && (
-                  <ToolbarItem>
+                {hasFilterChips && (
+                  <ToolbarItem columnGap={{ default: 'columnGapSm' }}>
                     {this.state.filterTypes.map(ft => {
                       const filtersForCategory = activeFilters.filters.filter(af => af.category === ft.category);
                       if (filtersForCategory.length === 0) return null;
                       return (
-                        <LabelGroup
-                          key={ft.category}
-                          categoryName={t(ft.category)}
-                          style={{ marginRight: 'var(--pf-t--global--spacer--md)' }}
-                        >
+                        <LabelGroup key={ft.category} categoryName={t(ft.category)}>
                           {filtersForCategory.map(af => (
                             <Label
                               key={af.value}
@@ -773,17 +790,13 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
                         </LabelGroup>
                       );
                     })}
+                    <Button isInline variant="link" onClick={this.clearFilters}>
+                      {t('Clear all filters')}
+                    </Button>
                   </ToolbarItem>
                 )}
-                {activeFilters.filters.length > 0 && this.props.additionalFilterRowContent && (
-                  <ToolbarItem variant="separator" />
-                )}
+                {hasFilterChips && this.props.additionalFilterRowContent && <ToolbarItem variant="separator" />}
                 {this.props.additionalFilterRowContent}
-                <ToolbarItem>
-                  <Button variant="link" onClick={this.clearFilters}>
-                    {t('Clear all filters')}
-                  </Button>
-                </ToolbarItem>
               </ToolbarGroup>
             </ToolbarContent>
           )}
