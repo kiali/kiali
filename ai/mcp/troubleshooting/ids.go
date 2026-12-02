@@ -2,53 +2,66 @@ package troubleshooting
 
 import "strings"
 
-// Issue and sub-problem ids share one scheme so each kind of problem can be
-// recognized from the id alone.
+// Problem ids follow one scheme so each finding has a stable, unique identifier:
 //
 //	{kind}-{scope}
 //
 // kind is a short prefix: cp, dp, mesh, k8s, istio, sec, traffic, obs, conn.
-// A category that is one issue for the whole mesh uses a fixed id ({kind}-001).
-// A sub-problem appends the objects it describes. Parts are lowercased and
-// separators (space, /, :, arrows) become "-". Empty parts are dropped.
+// Parts are lowercased and separators (space, /, :, arrows) become "-". Empty parts are dropped.
 //
-//	cp-001                                      control plane issue
 //	cp-{cluster}-{namespace}-{name}             one control plane node
 //	cp-status                                   control plane status with no node
-//	dp-{cluster}-{namespace}                    one unhealthy namespace
-//	dp-{cluster}-{namespace}-ns                 the namespace itself
+//	dp-{cluster}-{namespace}-ns                 unhealthy namespace with no narrower cause
 //	dp-{cluster}-{namespace}-{type}-{name}      service, workload, app, or argoapp
-//	dp-ztunnel / dp-ztunnel-ds / dp-ztunnel-pod-{name}  ambient ztunnel
+//	dp-{cluster}-{namespace}-config-{type}-{n}  resource configuration validation failure
+//	dp-ztunnel-ds / dp-ztunnel-pod-{name}       ambient ztunnel
 //	mesh-{cluster}-{namespace}-xds-{workload}   Envoy xDS desynchronization
 //	mesh-{cluster}-{namespace}-sidecar-{wl}     missing sidecar in injection-enabled namespace
 //	mesh-{cluster}-{namespace}-version-{wl}     outdated proxy version vs control plane
 //	k8s-{cluster}-{namespace}-{wl}-{pod}        pod lifecycle failure (CrashLoopBackOff, OOMKilled, etc.)
 //	k8s-{cluster}-{namespace}-endpoints-{svc}   service with 0 active endpoints
-//	sec-001                                     security / mTLS / Ambient policy issue
 //	sec-ambient-{namespace}-{kind}-{name}       Ambient L7 policy missing waypoint or targetRefs
 //	sec-mtls-{cluster}-{namespace}              namespace mTLS partially enabled or disabled
 //	sec-plaintext-{namespace}-{from}-{to}       plaintext traffic edge
-//	traffic-001                                 traffic anomaly issue
 //	traffic-edge-{namespace}-{from}-{to}        failing or degraded traffic edge
 //	traffic-latency-{namespace}-{from}-{to}     high response latency edge
 //	traffic-egress-{namespace}-{from}-{target}  BlackHoleCluster or PassthroughCluster traffic
-//	obs-001                                     observability issue
 //	obs-{component}                             grafana, jaeger, prometheus, ...
-//	conn-001                                    connectivity issue
 //	conn-{from}-{to}                            one unhealthy edge
-//	istio-001                                   Istio config issue
 //	istio-{namespace}-{kind}-{name}             one Istio object and all of its checks
 
 const (
-	idConnectivity       = "conn-001"
-	idControlPlane       = "cp-001"
 	idControlPlaneStatus = "cp-status"
-	idDataPlaneZtunnel   = "dp-ztunnel"
 	idDataPlaneZtunnelDS = "dp-ztunnel-ds"
-	idIstioConfig        = "istio-001"
-	idObservability      = "obs-001"
-	idSecurity           = "sec-001"
-	idTraffic            = "traffic-001"
+
+	RuleConnectivityUnhealthy       = "conn-edge-unhealthy"
+	RuleControlPlaneStatus          = "cp-status"
+	RuleControlPlaneUnhealthy       = "cp-unhealthy"
+	RuleDataPlaneArgoOutOfSync      = "dp-argo-out-of-sync"
+	RuleDataPlaneConfigInvalid      = "dp-config-invalid"
+	RuleDataPlaneNamespaceUnhealthy = "dp-namespace-unhealthy"
+	RuleDataPlaneResourceUnhealthy  = "dp-resource-unhealthy"
+	RuleDataPlaneZtunnelDS          = "dp-ztunnel-ds"
+	RuleDataPlaneZtunnelPod         = "dp-ztunnel-pod"
+	RuleIstioNotValidated           = "istio-not-validated"
+	RuleIstioValidationFailed       = "istio-validation-failed"
+	RuleIstioValidationWarning      = "istio-validation-warning"
+	RuleK8sPodLifecycle             = "k8s-pod-lifecycle"
+	RuleK8sSidecarNotReady          = "k8s-sidecar-not-ready"
+	RuleK8sZeroEndpoints            = "k8s-zero-endpoints"
+	RuleMeshMissingSidecar          = "mesh-missing-sidecar"
+	RuleMeshProxyVersion            = "mesh-proxy-version"
+	RuleMeshXDSSync                 = "mesh-xds-sync"
+	RuleObservabilityPromHealth     = "obs-prometheus-health"
+	RuleObservabilityUnreachable    = "obs-unreachable"
+	RuleSecurityAmbientWarning      = "sec-ambient-warning"
+	RuleSecurityAmbientWaypoint     = "sec-ambient-waypoint"
+	RuleSecurityNamespaceMTLS       = "sec-namespace-mtls"
+	RuleSecurityPlaintextEdge       = "sec-plaintext-edge"
+	RuleTrafficBlackHole            = "traffic-blackhole"
+	RuleTrafficEdgeUnhealthy        = "traffic-edge-unhealthy"
+	RuleTrafficHighLatency          = "traffic-high-latency"
+	RuleTrafficPassthrough          = "traffic-passthrough"
 )
 
 func controlPlaneNodeID(cluster, namespace, name string) string {
@@ -56,10 +69,6 @@ func controlPlaneNodeID(cluster, namespace, name string) string {
 }
 
 func dataPlaneNamespaceID(cluster, namespace string) string {
-	return slug("dp", cluster, namespace)
-}
-
-func dataPlaneNamespaceSubProblemID(cluster, namespace string) string {
 	return slug("dp", cluster, namespace, "ns")
 }
 
@@ -147,7 +156,7 @@ func slug(parts ...string) string {
 		}
 	}
 	if len(out) == 0 {
-		return "issue"
+		return "problem"
 	}
 	return strings.Join(out, "-")
 }

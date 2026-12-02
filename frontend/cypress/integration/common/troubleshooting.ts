@@ -1,21 +1,21 @@
 import { Given, Then, When } from '@badeball/cypress-cucumber-preprocessor';
-import { mockTroubleshootingIssues } from './troubleshooting_mocks';
+import { mockTroubleshootingProblems } from './troubleshooting_mocks';
 
 /**
  * Cypress steps for the standalone Troubleshooting page (/console/troubleshooting),
  * Overview Troubleshooting card, and left-nav entry.
  *
  * These do not require AI / chat to be enabled. Fix it with AI gating is covered
- * in ai_dashboard.feature; chatbot launch from a subproblem is covered in ai_chatbot.feature.
+ * in ai_dashboard.feature; chatbot launch from a problem row is covered in ai_chatbot.feature.
  */
 
 Given('the troubleshooting scan returns mesh problems', () => {
   cy.window().then(win => {
-    win.sessionStorage.removeItem('kiali.ai.troubleshooting.hiddenSubProblemIds');
+    win.sessionStorage.removeItem('kiali-troubleshooting-hidden-rules');
   });
   cy.intercept('POST', '**/api/ai/troubleshooting', {
     statusCode: 200,
-    body: mockTroubleshootingIssues
+    body: mockTroubleshootingProblems
   }).as('troubleshootingScan');
 });
 
@@ -38,55 +38,51 @@ Then('the browser should be on the Troubleshooting page', () => {
   cy.location('pathname', { timeout: 10000 }).should('match', /\/(console|ossmconsole)\/troubleshooting$/);
 });
 
-Then('the troubleshooting summary should contain {string}', (text: string) => {
-  cy.get('[data-test="ai-troubleshooting-summary"]', { timeout: 10000 }).should('be.visible').and('contain.text', text);
+Then('the Troubleshooting page should show problem {string}', (problemText: string) => {
+  cy.get('[data-test="ai-troubleshooting"]').should('contain.text', problemText);
 });
 
-Then('the Troubleshooting page should show issue {string}', (issueText: string) => {
-  cy.get('[data-test="ai-troubleshooting-issue"]').should('contain.text', issueText);
-});
+Then(
+  'the Troubleshooting page should show a {string} resource link to {string}',
+  (resourceLabel: string, href: string) => {
+    cy.contains(
+      '[data-test="ai-troubleshooting"] td[data-label="Resource"] a, [data-test="ai-troubleshooting"] td[data-label="Resource"] button',
+      resourceLabel
+    )
+      .should('be.visible')
+      .and($el => {
+        const actual = $el.attr('href') || $el.attr('data-href') || '';
+        expect(actual).to.include(href);
+      });
+  }
+);
 
-Then('the Troubleshooting page should show subproblem {string}', (subProblemText: string) => {
-  cy.get('[data-test="ai-troubleshooting-subproblem"]').should('contain.text', subProblemText);
-});
-
-Then('the Troubleshooting page should show a {string} link to {string}', (linkText: string, href: string) => {
-  cy.contains(
-    '[data-test="ai-troubleshooting-subproblem"] a, [data-test="ai-troubleshooting-subproblem"] button',
-    linkText
-  )
-    .should('be.visible')
-    .and($el => {
-      const actual = $el.attr('href') || $el.attr('data-href') || '';
-      expect(actual).to.include(href);
-    });
-});
-
-Then('Istio object subproblems should not show inline Ask AI buttons', () => {
-  // Fix it with AI lives only in the subproblem header, not beside validation checks.
-  cy.get('[data-test="ai-troubleshooting-check"]').should('exist');
+Then('Istio object details popover should show check {string} without inline Ask AI buttons', (code: string) => {
+  cy.get('[data-test="troubleshooting-list-details"]').last().click();
+  cy.get('[data-test="ai-troubleshooting-check"]').should('contain.text', code);
   cy.get('[data-test="ai-troubleshooting-check"] [data-test="ai-troubleshooting-fix-with-ai"]').should('not.exist');
 });
 
-When('user hides the first troubleshooting subproblem', () => {
-  cy.get('[data-test="ai-troubleshooting-hide-subproblem"]').first().click();
+When('user hides the first troubleshooting problem via row actions', () => {
+  cy.get('[data-test="ai-troubleshooting"] tbody tr').first().find('button[aria-label="Kebab toggle"]').click();
+  cy.contains('button, [role="menuitem"]', 'Hide this problem').click();
 });
 
-Then('the hidden troubleshooting problems section should be visible', () => {
-  cy.get('[data-test="ai-troubleshooting-hidden"]').should('be.visible');
+Then('the active hide rules bar should be visible', () => {
+  cy.get('[data-test="troubleshooting-active-hide-rules"]').should('be.visible');
 });
 
-When('user expands the hidden troubleshooting problems section', () => {
-  // Toolbar "Show ignored" label toggles the same hiddenExpanded state as the ExpandableSection.
-  cy.get('[data-test="ai-troubleshooting-toggle-ignored"]').click();
+When('user toggles Show only Hidden troubleshooting problems', () => {
+  cy.get('[data-test="troubleshooting-list-show-ignored"]').click();
 });
 
-When('user shows the first hidden troubleshooting subproblem', () => {
-  cy.get('[data-test="ai-troubleshooting-show-subproblem"]').first().click();
+When('user unhides the first hidden troubleshooting problem via row actions', () => {
+  cy.get('[data-test="ai-troubleshooting"] tbody tr').first().find('button[aria-label="Kebab toggle"]').click();
+  cy.contains('button, [role="menuitem"]', 'Unhide this problem').click();
 });
 
-Then('the hidden troubleshooting problems section should not exist', () => {
-  cy.get('[data-test="ai-troubleshooting-hidden"]').should('not.exist');
+Then('the active hide rules bar should not exist', () => {
+  cy.get('[data-test="troubleshooting-active-hide-rules"]').should('not.exist');
 });
 
 Then('the Troubleshooting menu item should be visible', () => {
@@ -142,7 +138,7 @@ Then('the notification badge should not show the AI icon', () => {
   cy.get('[data-test="notifications-troubleshooting-icon"]').should('not.exist');
 });
 
-// Fix it with AI (InteractAI) on troubleshooting subproblem cards
+// Fix it with AI (InteractAI) on troubleshooting rows
 Then('the Fix it with AI button on troubleshooting problems should be enabled', () => {
   cy.get('[data-test="ai-troubleshooting-fix-with-ai"]', { timeout: 10000 }).first().should('not.be.disabled');
 });

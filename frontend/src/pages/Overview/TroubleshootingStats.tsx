@@ -5,8 +5,8 @@ import { Paths } from 'config';
 import { PFColors } from 'components/Pf/PfColors';
 import { useKialiDispatch, useKialiSelector } from 'hooks/redux';
 import {
-  partitionTroubleshootingIssues,
-  summarizeTroubleshootingIssues
+  partitionTroubleshootingProblems,
+  summarizeTroubleshootingProblems
 } from 'pages/Troubleshooting/partitionTroubleshooting';
 import { TroubleshootingLink } from 'pages/Troubleshooting/TroubleshootingLink';
 import { loadTroubleshootingScan } from 'services/AiTroubleshooting';
@@ -33,15 +33,15 @@ const healthyOnlyStyle = kialiStyle({
 export const TroubleshootingStats: React.FC = () => {
   const dispatch = useKialiDispatch();
   const error = useKialiSelector(state => state.ai.troubleshooting.error);
-  const hiddenSubProblemIds = useKialiSelector(state => state.ai.troubleshooting.hiddenSubProblemIds);
-  const issues = useKialiSelector(state => state.ai.troubleshooting.issues);
+  const hideRules = useKialiSelector(state => state.ai.troubleshooting.hideRules);
+  const problems = useKialiSelector(state => state.ai.troubleshooting.problems);
   const loaded = useKialiSelector(state => state.ai.troubleshooting.loaded);
   const [refreshing, setRefreshing] = React.useState(false);
 
   const summary = React.useMemo(() => {
-    const visible = partitionTroubleshootingIssues(issues, hiddenSubProblemIds).visible;
-    return summarizeTroubleshootingIssues(visible);
-  }, [hiddenSubProblemIds, issues]);
+    const visible = partitionTroubleshootingProblems(problems, hideRules).visible;
+    return summarizeTroubleshootingProblems(visible);
+  }, [hideRules, problems]);
 
   const handleRefresh = React.useCallback(async () => {
     setRefreshing(true);

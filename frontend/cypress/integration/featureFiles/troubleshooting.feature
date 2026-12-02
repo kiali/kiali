@@ -9,37 +9,36 @@ Feature: Kiali Troubleshooting page
   #   - Always reachable from the left menu (/console/troubleshooting)
   #   - Overview shows a Troubleshooting card with critical/warning counts
   #   - Notification center does not surface troubleshooting problems
-  #   - Resource View links appear after the issue summary in the title row
+  #   - Resource links appear in the Resource column
   #
-  # Ask / Fix with AI kebab controls are covered by ai_dashboard.feature (flag matrix)
-  # and ai_chatbot.feature (chatbot launch from a subproblem).
+  # Ask / Fix with AI controls are covered by ai_dashboard.feature (flag matrix)
+  # and ai_chatbot.feature (chatbot launch from a problem).
   #
 
   Background:
     Given user is at administrator perspective
     And the troubleshooting scan returns mesh problems
 
-  Scenario: The Troubleshooting page displays detected problems and subproblems
+  Scenario: The Troubleshooting page displays detected problems
     When user visits the Troubleshooting page
-    Then the troubleshooting summary should contain "Troubleshooting: 4 problems detected"
-    And the Troubleshooting page should show issue "Service productpage has errors"
-    And the Troubleshooting page should show subproblem "High HTTP 5xx error rate"
+    Then the Troubleshooting page should show problem "High HTTP 5xx error rate"
+    And the Troubleshooting page should show problem "Service productpage is returning 5xx errors."
 
-  Scenario: Subproblem titles show View resource links after the issue summary
+  Scenario: Resource column links navigate to affected resources and Istio checks open in Details
     When user visits the Troubleshooting page
-    Then the Troubleshooting page should show a "View Service" link to "/namespaces/bookinfo/services/productpage"
-    And the Troubleshooting page should show a "View Workload" link to "/namespaces/bookinfo/workloads/kiali-traffic-generator"
-    And the Troubleshooting page should show a "View Mesh" link to "/mesh?meshKiali=true"
-    And the Troubleshooting page should show a "View IstioObject" link to "/namespaces/bookinfo/istio/networking.istio.io/v1/VirtualService/reviews"
-    And Istio object subproblems should not show inline Ask AI buttons
+    Then the Troubleshooting page should show a "productpage" resource link to "/namespaces/bookinfo/services/productpage"
+    And the Troubleshooting page should show a "kiali-traffic-generator" resource link to "/namespaces/bookinfo/workloads/kiali-traffic-generator"
+    And the Troubleshooting page should show a "Prometheus" resource link to "/mesh?meshKiali=true"
+    And the Troubleshooting page should show a "reviews" resource link to "/namespaces/bookinfo/istio/networking.istio.io/v1/VirtualService/reviews"
+    And Istio object details popover should show check "KIA1107" without inline Ask AI buttons
 
-  Scenario: Hiding and showing a troubleshooting subproblem moves it between visible and hidden lists
+  Scenario: Hiding and unhiding a troubleshooting problem moves it between visible and hidden views
     When user visits the Troubleshooting page
-    And user hides the first troubleshooting subproblem
-    Then the hidden troubleshooting problems section should be visible
-    When user expands the hidden troubleshooting problems section
-    And user shows the first hidden troubleshooting subproblem
-    Then the hidden troubleshooting problems section should not exist
+    And user hides the first troubleshooting problem via row actions
+    Then the active hide rules bar should be visible
+    When user toggles Show only Hidden troubleshooting problems
+    And user unhides the first hidden troubleshooting problem via row actions
+    Then the active hide rules bar should not exist
 
   Scenario: Troubleshooting menu and Overview card are always available
     When user visits the Troubleshooting page

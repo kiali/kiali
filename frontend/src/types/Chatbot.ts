@@ -309,23 +309,37 @@ export type TroubleshootingIstioObject = {
   version: string;
 };
 
-export type TroubleshootingSubProblem = {
+export type TroubleshootingResourceRef = {
+  group?: string;
+  kind?: string;
+  name: string;
+  namespace?: string;
+  type: string;
+  version?: string;
+};
+
+export type TroubleshootingHideRules = {
+  namespaces: string[];
+  problemIds: string[];
+  resourceTypes: string[];
+  ruleIds: string[];
+};
+
+/** Flat troubleshooting finding returned by POST /api/ai/troubleshooting. */
+export type TroubleshootingProblem = {
+  category: string;
   checks?: TroubleshootingValidationCheck[];
+  cluster?: string;
   id: string;
   impact: string;
-  issue: string;
   istioObject?: TroubleshootingIstioObject;
+  namespace?: string;
+  problem: string;
+  resource?: TroubleshootingResourceRef;
+  ruleId: string;
   severity?: string;
   suggestedActions?: TroubleshootingSuggestedAction[];
   suggestedPrompt?: string;
   target: string;
-};
-
-/** Issue list returned by POST /api/ai/troubleshooting. */
-export type TroubleshootingIssue = {
-  category: string;
-  description?: string;
-  id: string;
-  problem: string;
-  subProblems: TroubleshootingSubProblem[];
+  title: string;
 };

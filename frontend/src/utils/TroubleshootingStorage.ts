@@ -1,29 +1,65 @@
-export const HIDDEN_SUBPROBLEM_IDS_KEY = 'kiali-troubleshooting-hidden-subproblems';
+import type { TroubleshootingHideRules } from 'types/Chatbot';
 
-// Ids the user hid in this browser tab. Redux is the live copy; sessionStorage
-// restores them after a full reload so a refetch keeps the same subproblems hidden.
-export const readHiddenSubProblemIds = (): string[] => {
+export const HIDDEN_PROBLEMS_RULES_KEY = 'kiali-troubleshooting-hidden-rules';
+
+export const emptyTroubleshootingHideRules = (): TroubleshootingHideRules => ({
+  namespaces: [],
+  problemIds: [],
+  resourceTypes: [],
+  ruleIds: []
+});
+
+const sanitizeStringList = (value: unknown): string[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  value.forEach(item => {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed.length > 0 && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        out.push(trimmed);
+      }
+    }
+  });
+  return out;
+};
+
+// Hide rules the user configured in this browser tab. Redux is the live copy;
+// sessionStorage restores them after a full reload so a refetch keeps the same rules active.
+export const readTroubleshootingHideRules = (): TroubleshootingHideRules => {
   try {
     if (typeof sessionStorage === 'undefined') {
-      return [];
+      return emptyTroubleshootingHideRules();
     }
-    const raw = sessionStorage.getItem(HIDDEN_SUBPROBLEM_IDS_KEY);
+    const raw = sessionStorage.getItem(HIDDEN_PROBLEMS_RULES_KEY);
     if (!raw) {
-      return [];
+      return emptyTroubleshootingHideRules();
     }
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return emptyTroubleshootingHideRules();
     }
-    return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    const record = parsed as Record<string, unknown>;
+    return {
+      namespaces: sanitizeStringList(record.namespaces),
+      problemIds: sanitizeStringList(record.problemIds),
+      resourceTypes: sanitizeStringList(record.resourceTypes),
+      ruleIds: sanitizeStringList(record.ruleIds)
+    };
   } catch {
-    return [];
+    return emptyTroubleshootingHideRules();
   }
 };
 
-export const writeHiddenSubProblemIds = (ids: readonly string[]): void => {
+export const writeTroubleshootingHideRules = (rules: TroubleshootingHideRules): void => {
   try {
-    sessionStorage.setItem(HIDDEN_SUBPROBLEM_IDS_KEY, JSON.stringify(ids));
+    if (typeof sessionStorage === 'undefined') {
+      return;
+    }
+    sessionStorage.setItem(HIDDEN_PROBLEMS_RULES_KEY, JSON.stringify(rules));
   } catch {
     // Session storage can be unavailable (private mode, blocked storage).
   }

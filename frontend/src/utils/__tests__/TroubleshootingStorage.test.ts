@@ -1,7 +1,8 @@
 import {
-  HIDDEN_SUBPROBLEM_IDS_KEY,
-  readHiddenSubProblemIds,
-  writeHiddenSubProblemIds
+  emptyTroubleshootingHideRules,
+  HIDDEN_PROBLEMS_RULES_KEY,
+  readTroubleshootingHideRules,
+  writeTroubleshootingHideRules
 } from '../TroubleshootingStorage';
 
 describe('TroubleshootingStorage', () => {
@@ -9,16 +10,22 @@ describe('TroubleshootingStorage', () => {
     sessionStorage.clear();
   });
 
-  it('round-trips hidden subproblem ids and ignores invalid session data', () => {
-    expect(readHiddenSubProblemIds()).toEqual([]);
+  it('round-trips hide rules and ignores invalid session data', () => {
+    expect(readTroubleshootingHideRules()).toEqual(emptyTroubleshootingHideRules());
 
-    writeHiddenSubProblemIds(['sub-1', 'sub-2']);
-    expect(readHiddenSubProblemIds()).toEqual(['sub-1', 'sub-2']);
+    const rules = {
+      namespaces: ['bookinfo', 'alpha'],
+      problemIds: ['prob-1'],
+      resourceTypes: ['service', 'observability'],
+      ruleIds: ['dp-resource-unhealthy']
+    };
+    writeTroubleshootingHideRules(rules);
+    expect(readTroubleshootingHideRules()).toEqual(rules);
 
-    sessionStorage.setItem(HIDDEN_SUBPROBLEM_IDS_KEY, '{"id":"sub-1"}');
-    expect(readHiddenSubProblemIds()).toEqual([]);
+    sessionStorage.setItem(HIDDEN_PROBLEMS_RULES_KEY, '["prob-1"]');
+    expect(readTroubleshootingHideRules()).toEqual(emptyTroubleshootingHideRules());
 
-    sessionStorage.setItem(HIDDEN_SUBPROBLEM_IDS_KEY, 'not-json');
-    expect(readHiddenSubProblemIds()).toEqual([]);
+    sessionStorage.setItem(HIDDEN_PROBLEMS_RULES_KEY, 'not-json');
+    expect(readTroubleshootingHideRules()).toEqual(emptyTroubleshootingHideRules());
   });
 });

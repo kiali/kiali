@@ -1,43 +1,52 @@
 package troubleshooting
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/kiali/kiali/ai/mcp/analyze_ambient_policies"
 	"github.com/kiali/kiali/ai/mcp/get_mesh_status"
 	"github.com/kiali/kiali/ai/mcp/get_mesh_traffic_graph"
 	"github.com/kiali/kiali/ai/mcp/list_or_get_resources"
-	"github.com/kiali/kiali/ai/mcp/manage_istio_config"
-	"github.com/kiali/kiali/ai/mcp/manage_istio_config_read"
 	"github.com/kiali/kiali/ai/mcputil"
+	"github.com/kiali/kiali/business"
+	"github.com/kiali/kiali/graph"
+	graphApi "github.com/kiali/kiali/graph/api"
+	graphCommon "github.com/kiali/kiali/graph/config/common"
+	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/log"
 	"github.com/kiali/kiali/models"
+	"github.com/kiali/kiali/util"
 )
 
-// resourceTypesChecked are listed inside a monitored namespace before the dashboard is returned.
-var resourceTypesChecked = []string{"service", "workload", "app", "argoapp"}
-
 // troubleshootingLookupParallelism bounds concurrent Kiali reads during one troubleshooting scan.
-// Istio object gets and data-plane resource lists (services, workloads, apps, Argo apps) share this limit.
+// Namespace resource lists, service details, and workload details share this limit.
 const troubleshootingLookupParallelism = 8
 
 // highLatencyThresholdMs flags traffic edges whose response time is at or above 1000ms.
 const highLatencyThresholdMs = 1000
 
-// namespaceFindings keeps the generic namespace sub-problem only when no critical
+// namespaceFindings keeps the generic namespace problem only when no critical
 // cause was found. Warnings are always appended.
-func namespaceFindings(namespaceSub SubProblem, critical, warnings []SubProblem) []SubProblem {
-	subs := make([]SubProblem, 0, 1+len(critical)+len(warnings))
+func namespaceFindings(namespaceProblem Problem, critical, warnings []Problem) []Problem {
+	problems := make([]Problem, 0, 1+len(critical)+len(warnings))
 	if len(critical) == 0 {
-		subs = append(subs, namespaceSub)
+		problems = append(problems, namespaceProblem)
 	}
-	subs = append(subs, critical...)
-	subs = append(subs, warnings...)
-	return subs
+	problems = append(problems, critical...)
+	problems = append(problems, warnings...)
+	return problems
 }
 
 // unhealthyNamespace is one data-plane namespace whose services, workloads, apps, and Argo apps are listed together.
@@ -53,10 +62,22 @@ type namespaceMetadata struct {
 	MTLS             string
 }
 
+type trafficEdgeInput struct {
+	Health          string
+	MTLS            bool
+	Protocol        string
+	ResponseTimeMs  int
+	Source          string
+	SourceNamespace string
+	Target          string
+	TargetNamespace string
+	Throughput      string
+}
+
 // analyzeMonitoredNamespaces lists unhealthy or misconfigured resources for each namespace in parallel.
 // Results stay in the same order as namespaces. Resource types inside a namespace are also fetched together.
-func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealthyNamespace, controlPlaneVersion string, sem chan struct{}) [][]SubProblem {
-	results := make([][]SubProblem, len(namespaces))
+func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealthyNamespace, controlPlaneVersion string, sem chan struct{}) [][]Problem {
+	results := make([][]Problem, len(namespaces))
 	if ki == nil || len(namespaces) == 0 {
 		return results
 	}
@@ -75,44 +96,65 @@ func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealt
 	return results
 }
 
-func fetchNamespaceMetadata(ki *mcputil.KialiInterface, cluster string, sem chan struct{}) map[string]namespaceMetadata {
+func fetchNamespaceMetadata(ki *mcputil.KialiInterface, cluster, namespace string) map[string]namespaceMetadata {
 	out := make(map[string]namespaceMetadata)
-	if ki == nil {
+	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil {
 		return out
 	}
-	if sem != nil {
-		sem <- struct{}{}
-		defer func() { <-sem }()
-	}
-	args := map[string]interface{}{
-		"resourceType": "namespace",
-	}
-	if cluster != "" {
-		args["clusterName"] = cluster
-	}
-	result, code := list_or_get_resources.Execute(ki, args)
-	if code != http.StatusOK {
+	ctx := ki.Request.Context()
+	allNamespaces, err := ki.BusinessLayer.Namespace.GetNamespaces(ctx)
+	if err != nil {
 		return out
 	}
-	nsResp, ok := result.(list_or_get_resources.NamespaceListResponse)
-	if !ok {
-		return out
-	}
-	for _, ns := range nsResp.Namespaces {
-		out[ns.Name] = namespaceMetadata{
-			InjectionEnabled: strings.EqualFold(ns.Injection, "enabled"),
-			MTLS:             ns.MTLS,
+
+	var filtered []models.Namespace
+	for _, ns := range allNamespaces {
+		if cluster != "" && ns.Cluster != cluster {
+			continue
 		}
+		if namespace != "" && ns.Name != namespace {
+			continue
+		}
+		filtered = append(filtered, ns)
+		out[ns.Name] = namespaceMetadata{
+			InjectionEnabled: istioInjectionEnabled(ns.Labels),
+		}
+	}
+	if len(filtered) == 0 {
+		return out
+	}
+
+	tlsStatuses, err := ki.BusinessLayer.TLS.ClusterWideNSmTLSStatus(ctx, filtered, cluster)
+	if err != nil {
+		return out
+	}
+	for _, status := range tlsStatuses {
+		meta := out[status.Namespace]
+		if status.Status != "" && status.Status != "UNSET" {
+			meta.MTLS = status.Status
+		}
+		out[status.Namespace] = meta
 	}
 	return out
 }
 
-func namespaceMTLSSubProblems(
+func istioInjectionEnabled(labels map[string]string) bool {
+	if labels == nil {
+		return false
+	}
+	if val, ok := labels["istio-injection"]; ok {
+		return strings.EqualFold(val, "enabled")
+	}
+	_, ok := labels["istio.io/rev"]
+	return ok
+}
+
+func namespaceMTLSProblems(
 	monitored []get_mesh_status.MeshSummaryMonitoredNamespace,
 	nsMeta map[string]namespaceMetadata,
 	cluster, namespace string,
-) []SubProblem {
-	var subs []SubProblem
+) []Problem {
+	var problems []Problem
 	for _, ns := range monitored {
 		if cluster != "" && ns.Cluster != "" && ns.Cluster != cluster {
 			continue
@@ -132,98 +174,443 @@ func namespaceMTLSSubProblems(
 		if nsCluster == "" {
 			nsCluster = cluster
 		}
-		sub := newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			securityNamespaceMTLSID(nsCluster, ns.Name),
+			CategorySecurity,
+			RuleSecurityNamespaceMTLS,
+			fmt.Sprintf("Namespace mTLS is %s", meta.MTLS),
 			"Namespace: "+ns.Name,
 			fmt.Sprintf("mTLS status is %s", meta.MTLS),
 			fmt.Sprintf("Namespace %q has %s mTLS status. Mixed PeerAuthentication / DestinationRule TLS settings may cause mTLS lockouts or allow plaintext traffic.", ns.Name, meta.MTLS),
 			SeverityWarning,
 		)
-		sub.SuggestedPrompt = fmt.Sprintf(
+		p.Cluster = nsCluster
+		p.Namespace = ns.Name
+		p.Resource = &ResourceRef{
+			Kind:      "Namespace",
+			Name:      ns.Name,
+			Namespace: ns.Name,
+			Type:      ResourceTypeNamespace,
+		}
+		p.SuggestedPrompt = fmt.Sprintf(
 			"Analyze why namespace %q has mTLS status %q. Use manage_istio_config_read (action=\"list\", namespace=%q) to inspect PeerAuthentication and DestinationRule objects for mTLS conflicts or lockouts.",
 			ns.Name, meta.MTLS, ns.Name,
 		)
-		subs = append(subs, sub)
+		problems = append(problems, p)
 	}
-	return subs
+	return problems
 }
 
-// istioObjectsIssue lists Istio objects that fail validation, were not validated, or are valid but still have checks.
-// namespace limits the list to that namespace; an empty namespace scans the cluster.
-func istioObjectsIssue(ki *mcputil.KialiInterface, cluster, namespace string, sem chan struct{}) *Issue {
-	critical, warnings, _ := istioFindings(ki, cluster, namespace, nil, sem)
-	subs := append(critical, warnings...)
-	if len(subs) == 0 {
+// istioProblems lists Istio objects that fail validation, were not validated, or are valid but still have checks.
+// It queries IstioConfigList and Validations once per scan instead of fetching per-object details.
+func istioProblems(ki *mcputil.KialiInterface, cluster, namespace string) []Problem {
+	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil {
 		return nil
 	}
-	problem := "Istio objects are invalid, not validated, or have validation checks"
-	if namespace != "" {
-		problem = fmt.Sprintf("Istio objects in namespace %q are invalid, not validated, or have validation checks", namespace)
+	ctx := ki.Request.Context()
+	if cluster == "" && ki.Conf != nil {
+		cluster = ki.Conf.KubernetesConfig.ClusterName
 	}
-	return &Issue{
-		ID:          idIstioConfig,
-		Category:    CategoryIstioObjects,
-		Problem:     problem,
-		Description: "An object that is not valid is critical. An object that is valid but still has checks is a warning, as is an object Kiali did not validate. A valid object with no checks is not reported.",
-		SubProblems: subs,
+
+	var saClient kubernetes.ClientInterface
+	if ki.ClientFactory != nil {
+		if cluster == "" {
+			saClient = ki.ClientFactory.GetSAHomeClusterClient()
+		} else {
+			saClient = ki.ClientFactory.GetSAClient(cluster)
+		}
 	}
+	isGatewayAPI := saClient != nil && saClient.IsGatewayAPI()
+	isInferenceAPI := saClient != nil && saClient.IsInferenceAPI()
+
+	criteria := business.IstioConfigCriteria{
+		IncludeAuthorizationPolicies:  true,
+		IncludeDestinationRules:       true,
+		IncludeEnvoyFilters:           true,
+		IncludeGateways:               true,
+		IncludeK8sGateways:            isGatewayAPI,
+		IncludeK8sGRPCRoutes:          isGatewayAPI,
+		IncludeK8sHTTPRoutes:          isGatewayAPI,
+		IncludeK8sInferencePools:      isInferenceAPI,
+		IncludeK8sReferenceGrants:     isGatewayAPI,
+		IncludeK8sTCPRoutes:           isGatewayAPI,
+		IncludeK8sTLSRoutes:           isGatewayAPI,
+		IncludeK8sUDPRoutes:           isGatewayAPI,
+		IncludePeerAuthentications:    true,
+		IncludeRequestAuthentications: true,
+		IncludeServiceEntries:         true,
+		IncludeSidecars:               true,
+		IncludeTelemetry:              true,
+		IncludeTrafficExtensions:      true,
+		IncludeVirtualServices:        true,
+		IncludeWasmPlugins:            true,
+		IncludeWorkloadEntries:        true,
+		IncludeWorkloadGroups:         true,
+	}
+
+	var istioConfig *models.IstioConfigList
+	var err error
+	if namespace == "" {
+		istioConfig, err = ki.BusinessLayer.IstioConfig.GetIstioConfigList(ctx, cluster, criteria)
+	} else {
+		istioConfig, err = ki.BusinessLayer.IstioConfig.GetIstioConfigListForNamespace(ctx, cluster, namespace, criteria)
+	}
+	if err != nil {
+		log.Debugf("troubleshooting: failed to list Istio config (cluster=%q, namespace=%q): %v", cluster, namespace, err)
+		return nil
+	}
+	ki.BusinessLayer.IstioConfig.FilterByUserListRBAC(ctx, cluster, istioConfig)
+
+	var validations models.IstioValidations
+	if namespace == "" {
+		validations, err = ki.BusinessLayer.Validations.GetValidations(ctx, cluster)
+	} else {
+		validations, err = ki.BusinessLayer.Validations.GetValidationsForNamespace(ctx, cluster, namespace)
+	}
+	if err != nil {
+		log.Debugf("troubleshooting: failed to get Istio validations (cluster=%q, namespace=%q): %v", cluster, namespace, err)
+		validations = models.IstioValidations{}
+	}
+
+	targets := collectIstioTargets(istioConfig)
+	problems := istioProblemsFromTargets(cluster, targets, validations)
+	return problems
 }
 
-func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace, controlPlaneVersion string, sem chan struct{}) []SubProblem {
-	if ki == nil || ns.Name == "" {
+type istioObjectTarget struct {
+	Group     string
+	Kind      string
+	Name      string
+	Namespace string
+	Version   string
+}
+
+func collectIstioTargets(cfg *models.IstioConfigList) []istioObjectTarget {
+	if cfg == nil {
+		return nil
+	}
+	var targets []istioObjectTarget
+	addRuntime := func(obj runtime.Object, fallbackGVK schema.GroupVersionKind) {
+		if obj == nil {
+			return
+		}
+		typeAcc, _ := meta.TypeAccessor(obj)
+		objAcc, _ := meta.Accessor(obj)
+		if objAcc == nil {
+			return
+		}
+		name := objAcc.GetName()
+		ns := objAcc.GetNamespace()
+		if name == "" {
+			return
+		}
+		gvk := fallbackGVK
+		if typeAcc != nil && typeAcc.GetAPIVersion() != "" && typeAcc.GetKind() != "" {
+			if gv, err := schema.ParseGroupVersion(typeAcc.GetAPIVersion()); err == nil {
+				gvk = schema.GroupVersionKind{Group: gv.Group, Version: gv.Version, Kind: typeAcc.GetKind()}
+			}
+		}
+		targets = append(targets, istioObjectTarget{
+			Group:     gvk.Group,
+			Kind:      gvk.Kind,
+			Name:      name,
+			Namespace: ns,
+			Version:   gvk.Version,
+		})
+	}
+
+	for _, o := range cfg.VirtualServices {
+		addRuntime(o, kubernetes.VirtualServices)
+	}
+	for _, o := range cfg.DestinationRules {
+		addRuntime(o, kubernetes.DestinationRules)
+	}
+	for _, o := range cfg.Gateways {
+		addRuntime(o, kubernetes.Gateways)
+	}
+	for _, o := range cfg.ServiceEntries {
+		addRuntime(o, kubernetes.ServiceEntries)
+	}
+	for _, o := range cfg.Sidecars {
+		addRuntime(o, kubernetes.Sidecars)
+	}
+	for _, o := range cfg.EnvoyFilters {
+		addRuntime(o, kubernetes.EnvoyFilters)
+	}
+	for _, o := range cfg.WorkloadEntries {
+		addRuntime(o, kubernetes.WorkloadEntries)
+	}
+	for _, o := range cfg.WorkloadGroups {
+		addRuntime(o, kubernetes.WorkloadGroups)
+	}
+	for _, o := range cfg.TrafficExtensions {
+		addRuntime(o, kubernetes.TrafficExtensions)
+	}
+	for _, o := range cfg.WasmPlugins {
+		addRuntime(o, kubernetes.WasmPlugins)
+	}
+	for _, o := range cfg.Telemetries {
+		addRuntime(o, kubernetes.Telemetries)
+	}
+	for _, o := range cfg.AuthorizationPolicies {
+		addRuntime(o, kubernetes.AuthorizationPolicies)
+	}
+	for _, o := range cfg.PeerAuthentications {
+		addRuntime(o, kubernetes.PeerAuthentications)
+	}
+	for _, o := range cfg.RequestAuthentications {
+		addRuntime(o, kubernetes.RequestAuthentications)
+	}
+	for _, o := range cfg.K8sGateways {
+		addRuntime(o, kubernetes.K8sGateways)
+	}
+	for _, o := range cfg.K8sHTTPRoutes {
+		addRuntime(o, kubernetes.K8sHTTPRoutes)
+	}
+	for _, o := range cfg.K8sGRPCRoutes {
+		addRuntime(o, kubernetes.K8sGRPCRoutes)
+	}
+	for _, o := range cfg.K8sTCPRoutes {
+		addRuntime(o, kubernetes.K8sTCPRoutes)
+	}
+	for _, o := range cfg.K8sTLSRoutes {
+		addRuntime(o, kubernetes.K8sTLSRoutes)
+	}
+	for _, o := range cfg.K8sUDPRoutes {
+		addRuntime(o, kubernetes.K8sUDPRoutes)
+	}
+	for _, o := range cfg.K8sReferenceGrants {
+		addRuntime(o, kubernetes.K8sReferenceGrants)
+	}
+	for _, o := range cfg.K8sInferencePools {
+		addRuntime(o, kubernetes.K8sInferencePools)
+	}
+
+	sort.Slice(targets, func(i, j int) bool {
+		if targets[i].Namespace != targets[j].Namespace {
+			return targets[i].Namespace < targets[j].Namespace
+		}
+		if targets[i].Kind != targets[j].Kind {
+			return targets[i].Kind < targets[j].Kind
+		}
+		return targets[i].Name < targets[j].Name
+	})
+	return targets
+}
+
+func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, validations models.IstioValidations) []Problem {
+	var critical []Problem
+	var warnings []Problem
+
+	for _, target := range targets {
+		key := models.IstioValidationKey{
+			ObjectGVK: schema.GroupVersionKind{Group: target.Group, Version: target.Version, Kind: target.Kind},
+			Name:      target.Name,
+			Namespace: target.Namespace,
+			Cluster:   cluster,
+		}
+		validation, ok := validations[key]
+		objRef := &IstioObjectRef{
+			Group:     target.Group,
+			Kind:      target.Kind,
+			Name:      target.Name,
+			Namespace: target.Namespace,
+			Version:   target.Version,
+		}
+		resRef := &ResourceRef{
+			Group:     target.Group,
+			Kind:      target.Kind,
+			Name:      target.Name,
+			Namespace: target.Namespace,
+			Type:      ResourceTypeIstio,
+			Version:   target.Version,
+		}
+
+		if !ok || validation == nil {
+			p := istioNotValidatedProblem(cluster, target.Namespace, target.Kind, target.Name, istioObjectID(target.Namespace, target.Kind, target.Name))
+			p.IstioObject = objRef
+			p.Resource = resRef
+			attachIstioAnalyzeAction(&p)
+			warnings = append(warnings, p)
+			continue
+		}
+
+		checks := validationChecks(target.Namespace, target.Kind, target.Name, validation)
+		if validation.Valid {
+			if len(checks) == 0 {
+				continue
+			}
+			p := validIstioObjectProblem(cluster, target.Namespace, target.Kind, target.Name, checks)
+			p.IstioObject = objRef
+			p.Resource = resRef
+			attachIstioAnalyzeAction(&p)
+			warnings = append(warnings, p)
+			continue
+		}
+
+		// The validation marks the object invalid, so the problem is critical even when every check is a warning.
+		p := istioObjectProblem(cluster, target.Namespace, target.Kind, target.Name, checks)
+		p.IstioObject = objRef
+		p.Resource = resRef
+		attachIstioAnalyzeAction(&p)
+		critical = append(critical, p)
+	}
+
+	return append(critical, warnings...)
+}
+
+func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace, controlPlaneVersion string, sem chan struct{}) []Problem {
+	if ki == nil || ns.Name == "" || ki.BusinessLayer == nil || ki.Request == nil {
 		return nil
 	}
 	if sem == nil {
 		sem = make(chan struct{}, troubleshootingLookupParallelism)
 	}
-	grouped := make([][]SubProblem, len(resourceTypesChecked))
-	rawResults := make([]interface{}, len(resourceTypesChecked))
+	ctx := ki.Request.Context()
+	queryTime := util.Clock.Now()
+	rateInterval := resolveNamespaceRateInterval(ctx, ki.BusinessLayer, ns.Cluster, ns.Name, queryTime)
+
+	var (
+		svcList  *models.ServiceList
+		wlList   models.WorkloadList
+		appList  models.AppList
+		argoResp any
+		argoOK   bool
+	)
+
 	var wg sync.WaitGroup
-	for i, resourceType := range resourceTypesChecked {
-		wg.Add(1)
-		go func(i int, resourceType string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			res, ok := fetchResourceList(ki, ns.Cluster, ns.Name, resourceType)
-			if !ok {
-				return
-			}
-			rawResults[i] = res
-			grouped[i] = subProblemsFromResourceListWithContext(ns.Cluster, ns.Name, resourceType, res, ns.InjectionEnabled, ns.IsAmbient)
-		}(i, resourceType)
-	}
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		res, err := ki.BusinessLayer.Svc.GetServiceList(ctx, business.ServiceCriteria{
+			Cluster:                ns.Cluster,
+			IncludeHealth:          true,
+			IncludeIstioResources:  true,
+			IncludeOnlyDefinitions: true,
+			Namespace:              ns.Name,
+			QueryTime:              queryTime,
+			RateInterval:           rateInterval,
+		})
+		if err != nil {
+			log.Debugf("troubleshooting: GetServiceList %s/%s failed: %v", ns.Cluster, ns.Name, err)
+			return
+		}
+		svcList = res
+	}()
+	go func() {
+		defer wg.Done()
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		res, err := ki.BusinessLayer.Workload.GetWorkloadList(ctx, business.WorkloadCriteria{
+			Cluster:               ns.Cluster,
+			IncludeHealth:         true,
+			IncludeIstioResources: true,
+			Namespace:             ns.Name,
+			QueryTime:             queryTime,
+			RateInterval:          rateInterval,
+		})
+		if err != nil {
+			log.Debugf("troubleshooting: GetWorkloadList %s/%s failed: %v", ns.Cluster, ns.Name, err)
+			return
+		}
+		wlList = res
+	}()
+	go func() {
+		defer wg.Done()
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		res, err := ki.BusinessLayer.App.GetAppList(ctx, business.AppCriteria{
+			Cluster:               ns.Cluster,
+			IncludeHealth:         true,
+			IncludeIstioResources: true,
+			Namespace:             ns.Name,
+			QueryTime:             queryTime,
+			RateInterval:          rateInterval,
+		})
+		if err != nil {
+			log.Debugf("troubleshooting: GetAppList %s/%s failed: %v", ns.Cluster, ns.Name, err)
+			return
+		}
+		appList = res
+	}()
+	go func() {
+		defer wg.Done()
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		argoResp, argoOK = fetchResourceList(ki, ns.Cluster, ns.Name, "argoapp")
+	}()
 	wg.Wait()
 
-	// Deep-inspect services and workloads for 0 endpoints, xDS sync status, proxy version drift, and pod lifecycle failures.
-	serviceDetailSubs := inspectNamespaceServices(ki, ns.Cluster, ns.Name, rawResults[0], sem)
-	workloadDetailSubs := inspectNamespaceWorkloads(ki, ns.Cluster, ns.Name, controlPlaneVersion, rawResults[1], sem)
+	var svcResult any
+	if svcList != nil {
+		svcResult = list_or_get_resources.TransformServiceList(&models.ClusterServices{
+			Cluster:     ns.Cluster,
+			Services:    svcList.Services,
+			Validations: svcList.Validations,
+		})
+	}
+	wlResult := list_or_get_resources.TransformWorkloadList(&models.ClusterWorkloads{
+		Cluster:     ns.Cluster,
+		Validations: wlList.Validations,
+		Workloads:   wlList.Workloads,
+	})
+	appResult := list_or_get_resources.TransformAppList(&models.ClusterApps{
+		Apps:    appList.Apps,
+		Cluster: ns.Cluster,
+	})
 
-	// Avoid duplicating App and Workload sub-problems when an unhealthy workload already explains the App's status.
-	if len(grouped) > 2 && len(grouped[2]) > 0 {
-		coveredApps := appsCoveredByWorkloadIssues(ns.Name, rawResults[1], grouped[1], workloadDetailSubs)
-		grouped[2] = filterRedundantAppSubProblems(ns.Name, grouped[2], coveredApps)
+	svcProblems := problemsFromResourceListWithContext(ns.Cluster, ns.Name, "service", svcResult, ns.InjectionEnabled, ns.IsAmbient)
+	wlProblems := problemsFromResourceListWithContext(ns.Cluster, ns.Name, "workload", wlResult, ns.InjectionEnabled, ns.IsAmbient)
+	appProblems := problemsFromResourceListWithContext(ns.Cluster, ns.Name, "app", appResult, ns.InjectionEnabled, ns.IsAmbient)
+	var argoProblems []Problem
+	if argoOK {
+		argoProblems = problemsFromResourceListWithContext(ns.Cluster, ns.Name, "argoapp", argoResp, ns.InjectionEnabled, ns.IsAmbient)
 	}
 
-	var subs []SubProblem
-	for _, group := range grouped {
-		subs = append(subs, group...)
-	}
-	subs = append(subs, serviceDetailSubs...)
-	subs = append(subs, workloadDetailSubs...)
+	// Deep-inspect unhealthy services for 0 active endpoints and workloads with pods for xDS sync, proxy version drift, and pod lifecycle failures.
+	serviceDetailProblems := inspectNamespaceServices(ki, ns.Cluster, ns.Name, rateInterval, queryTime, svcResult, sem)
+	workloadDetailProblems := inspectNamespaceWorkloads(ki, ns.Cluster, ns.Name, controlPlaneVersion, wlList.Workloads, sem)
 
-	sortSubProblemsBySeverity(subs)
-	return subs
+	// Avoid duplicating App and Workload problems when an unhealthy workload already explains the App's status.
+	if len(appProblems) > 0 {
+		coveredApps := appsCoveredByWorkloadIssues(ns.Name, wlResult, wlProblems, workloadDetailProblems)
+		appProblems = filterRedundantAppProblems(ns.Name, appProblems, coveredApps)
+	}
+
+	var problems []Problem
+	problems = append(problems, svcProblems...)
+	problems = append(problems, wlProblems...)
+	problems = append(problems, appProblems...)
+	problems = append(problems, argoProblems...)
+	problems = append(problems, serviceDetailProblems...)
+	problems = append(problems, workloadDetailProblems...)
+
+	sortProblemsBySeverity(problems)
+	return problems
 }
 
-func sortSubProblemsBySeverity(subs []SubProblem) {
-	sort.SliceStable(subs, func(i, j int) bool {
-		return (subs[i].Severity == SeverityCritical) && (subs[j].Severity != SeverityCritical)
+func resolveNamespaceRateInterval(ctx context.Context, businessLayer *business.Layer, cluster, namespace string, queryTime time.Time) string {
+	nsInfo, err := businessLayer.Namespace.GetClusterNamespace(ctx, namespace, cluster)
+	if err != nil {
+		return list_or_get_resources.DefaultRateInterval
+	}
+	interval, err := util.AdjustRateInterval(nsInfo.CreationTimestamp, queryTime, list_or_get_resources.DefaultRateInterval)
+	if err != nil {
+		return list_or_get_resources.DefaultRateInterval
+	}
+	return interval
+}
+
+func sortProblemsBySeverity(problems []Problem) {
+	sort.SliceStable(problems, func(i, j int) bool {
+		return (problems[i].Severity == SeverityCritical) && (problems[j].Severity != SeverityCritical)
 	})
 }
 
-func fetchResourceList(ki *mcputil.KialiInterface, cluster, namespace, resourceType string) (interface{}, bool) {
-	args := map[string]interface{}{
+func fetchResourceList(ki *mcputil.KialiInterface, cluster, namespace, resourceType string) (any, bool) {
+	args := map[string]any{
 		"namespace":    namespace,
 		"resourceType": resourceType,
 	}
@@ -249,15 +636,15 @@ type namedHealth struct {
 	syncStatus    string
 }
 
-func subProblemsFromResourceList(cluster, namespace, resourceType string, result interface{}) []SubProblem {
-	return subProblemsFromResourceListWithContext(cluster, namespace, resourceType, result, false, false)
+func problemsFromResourceList(cluster, namespace, resourceType string, result any) []Problem {
+	return problemsFromResourceListWithContext(cluster, namespace, resourceType, result, false, false)
 }
 
-func subProblemsFromResourceListWithContext(
+func problemsFromResourceListWithContext(
 	cluster, namespace, resourceType string,
-	result interface{},
+	result any,
 	nsInjectionEnabled, nsIsAmbient bool,
-) []SubProblem {
+) []Problem {
 	var found []namedHealth
 	switch typed := result.(type) {
 	case map[string][]list_or_get_resources.ResourceListItem:
@@ -291,68 +678,102 @@ func subProblemsFromResourceListWithContext(
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].name < found[j].name })
 
-	var subs []SubProblem
+	var problems []Problem
 	for _, item := range found {
 		if item.name == "" {
 			continue
 		}
 		label := resourceLabel(resourceType, item.kind)
 		target := fmt.Sprintf("%s: %s/%s", label, namespace, item.name)
+		resKind := item.kind
+		if resKind == "" {
+			resKind = label
+		}
+		resRef := &ResourceRef{
+			Kind:      resKind,
+			Name:      item.name,
+			Namespace: namespace,
+			Type:      resourceType,
+		}
 
 		if !isHealthyStatus(item.health) {
 			impact := formatResourceImpact(label, item.name, namespace, item.appLabel, item.details, item.istio)
-			sub := newSubProblemWithSeverity(
+			p := newProblemWithSeverity(
 				dataPlaneResourceID(cluster, namespace, resourceType, item.name),
+				CategoryDataPlane,
+				RuleDataPlaneResourceUnhealthy,
+				fmt.Sprintf("%s is %s", label, item.health),
 				target,
 				fmt.Sprintf("health is %s", item.health),
 				impact,
 				severityForHealth(item.health),
 			)
-			attachResourceAnalyzeAction(&sub, cluster, namespace, resourceType, item.name, item.health, item.details)
-			subs = append(subs, sub)
+			p.Cluster = cluster
+			p.Namespace = namespace
+			p.Resource = resRef
+			attachResourceAnalyzeAction(&p, cluster, namespace, resourceType, item.name, item.health, item.details)
+			problems = append(problems, p)
 		} else if strings.EqualFold(item.configuration, "false") {
 			issueText := "configuration validation failed"
 			if item.details != "" {
 				issueText = fmt.Sprintf("configuration validation failed (%s)", item.details)
 			}
 			impact := formatResourceImpact(label, item.name, namespace, item.appLabel, item.details, item.istio)
-			sub := newSubProblemWithSeverity(
+			p := newProblemWithSeverity(
 				dataPlaneConfigID(cluster, namespace, resourceType, item.name),
+				CategoryDataPlane,
+				RuleDataPlaneConfigInvalid,
+				fmt.Sprintf("%s configuration invalid", label),
 				target,
 				issueText,
 				impact,
 				SeverityWarning,
 			)
-			attachResourceAnalyzeAction(&sub, cluster, namespace, resourceType, item.name, "configuration invalid", item.details)
-			subs = append(subs, sub)
+			p.Cluster = cluster
+			p.Namespace = namespace
+			p.Resource = resRef
+			attachResourceAnalyzeAction(&p, cluster, namespace, resourceType, item.name, "configuration invalid", item.details)
+			problems = append(problems, p)
 		} else if resourceType == "argoapp" && strings.EqualFold(item.syncStatus, "OutOfSync") {
-			sub := newSubProblemWithSeverity(
+			p := newProblemWithSeverity(
 				dataPlaneResourceID(cluster, namespace, resourceType, item.name),
+				CategoryDataPlane,
+				RuleDataPlaneArgoOutOfSync,
+				"ArgoCD Application is OutOfSync",
 				target,
 				"sync status is OutOfSync",
 				fmt.Sprintf("ArgoCD Application %q in namespace %q is OutOfSync with its target Git revision.", item.name, namespace),
 				SeverityWarning,
 			)
-			attachResourceAnalyzeAction(&sub, cluster, namespace, resourceType, item.name, "OutOfSync", "")
-			subs = append(subs, sub)
+			p.Cluster = cluster
+			p.Namespace = namespace
+			p.Resource = resRef
+			attachResourceAnalyzeAction(&p, cluster, namespace, resourceType, item.name, "OutOfSync", "")
+			problems = append(problems, p)
 		}
 
 		if resourceType == "workload" && isMissingExpectedSidecar(item.istio, nsInjectionEnabled, nsIsAmbient) {
-			sub := newSubProblemWithSeverity(
+			p := newProblemWithSeverity(
 				meshSidecarInjectionID(cluster, namespace, item.name),
+				CategoryDataPlane,
+				RuleMeshMissingSidecar,
+				"Missing Istio sidecar",
 				target,
 				"missing Istio sidecar in injection-enabled namespace",
 				fmt.Sprintf("%s %q in namespace %q is running without an Istio sidecar proxy despite namespace injection being enabled. mTLS and mesh policies will not apply.", label, item.name, namespace),
 				SeverityWarning,
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = namespace
+			p.Resource = resRef
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze why workload %q in namespace %q is missing an Istio sidecar proxy even though istio-injection is enabled. Use list_or_get_resources (resourceType=\"workload\", namespace=%q, resourceName=%q) to inspect pod labels, annotations, and init containers.",
 				item.name, namespace, namespace, item.name,
 			)
-			subs = append(subs, sub)
+			problems = append(problems, p)
 		}
 	}
-	return subs
+	return problems
 }
 
 func isMissingExpectedSidecar(istio *list_or_get_resources.ResourceListIstioFlags, nsInjectionEnabled, nsIsAmbient bool) bool {
@@ -405,20 +826,20 @@ func extractAppFromLabelsString(labels string) string {
 }
 
 // appsCoveredByWorkloadIssues returns the set of application names in namespace that already have
-// at least one workload or pod sub-problem reported, so redundant App sub-problems can be omitted.
-func appsCoveredByWorkloadIssues(namespace string, workloadListResult interface{}, workloadListSubs, workloadDetailSubs []SubProblem) map[string]bool {
+// at least one workload or pod problem reported, so redundant App problems can be omitted.
+func appsCoveredByWorkloadIssues(namespace string, workloadListResult any, workloadListProblems, workloadDetailProblems []Problem) map[string]bool {
 	covered := make(map[string]bool)
 	unhealthyWorkloads := make(map[string]bool)
 
 	prefix := "/" + namespace + "/"
-	for _, sub := range append(append([]SubProblem(nil), workloadListSubs...), workloadDetailSubs...) {
-		if i := strings.Index(sub.Target, ": "+namespace+"/"); i >= 0 {
-			wlName := strings.TrimSpace(sub.Target[i+len(": "+namespace+"/"):])
+	for _, p := range append(append([]Problem(nil), workloadListProblems...), workloadDetailProblems...) {
+		if i := strings.Index(p.Target, ": "+namespace+"/"); i >= 0 {
+			wlName := strings.TrimSpace(p.Target[i+len(": "+namespace+"/"):])
 			if wlName != "" {
 				unhealthyWorkloads[wlName] = true
 			}
-		} else if i := strings.Index(sub.Target, prefix); i >= 0 {
-			wlName := strings.TrimSpace(sub.Target[i+len(prefix):])
+		} else if i := strings.Index(p.Target, prefix); i >= 0 {
+			wlName := strings.TrimSpace(p.Target[i+len(prefix):])
 			if wlName != "" {
 				unhealthyWorkloads[wlName] = true
 			}
@@ -447,18 +868,18 @@ func appsCoveredByWorkloadIssues(namespace string, workloadListResult interface{
 	return covered
 }
 
-func filterRedundantAppSubProblems(namespace string, appSubs []SubProblem, coveredApps map[string]bool) []SubProblem {
-	if len(appSubs) == 0 || len(coveredApps) == 0 {
-		return appSubs
+func filterRedundantAppProblems(namespace string, appProblems []Problem, coveredApps map[string]bool) []Problem {
+	if len(appProblems) == 0 || len(coveredApps) == 0 {
+		return appProblems
 	}
 	prefix := "App: " + namespace + "/"
-	out := make([]SubProblem, 0, len(appSubs))
-	for _, sub := range appSubs {
-		appName := strings.TrimSpace(strings.TrimPrefix(sub.Target, prefix))
+	out := make([]Problem, 0, len(appProblems))
+	for _, p := range appProblems {
+		appName := strings.TrimSpace(strings.TrimPrefix(p.Target, prefix))
 		if appName != "" && isAppCovered(appName, coveredApps) {
 			continue
 		}
-		out = append(out, sub)
+		out = append(out, p)
 	}
 	return out
 }
@@ -495,14 +916,14 @@ func describeIstioFlags(istio *list_or_get_resources.ResourceListIstioFlags) str
 	}
 }
 
-func attachResourceAnalyzeAction(sub *SubProblem, cluster, namespace, resourceType, name, status, details string) {
-	if sub == nil {
+func attachResourceAnalyzeAction(p *Problem, cluster, namespace, resourceType, name, status, details string) {
+	if p == nil {
 		return
 	}
 	prompt := resourceAnalyzePrompt(cluster, namespace, resourceType, name, status, details)
-	sub.SuggestedPrompt = prompt
-	if len(sub.SuggestedActions) > 0 && sub.SuggestedActions[0].Type == ActionTypeQuestion {
-		sub.SuggestedActions[0].Prompt = prompt
+	p.SuggestedPrompt = prompt
+	if len(p.SuggestedActions) > 0 && p.SuggestedActions[0].Type == ActionTypeQuestion {
+		p.SuggestedActions[0].Prompt = prompt
 	}
 }
 
@@ -533,8 +954,8 @@ func resourceAnalyzePrompt(cluster, namespace, resourceType, name, status, detai
 	return b.String()
 }
 
-func inspectNamespaceServices(ki *mcputil.KialiInterface, cluster, namespace string, listResult interface{}, sem chan struct{}) []SubProblem {
-	if ki == nil || listResult == nil {
+func inspectNamespaceServices(ki *mcputil.KialiInterface, cluster, namespace, rateInterval string, queryTime time.Time, listResult any, sem chan struct{}) []Problem {
+	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil || listResult == nil {
 		return nil
 	}
 	typed, ok := listResult.(map[string][]list_or_get_resources.ResourceListItem)
@@ -558,166 +979,186 @@ func inspectNamespaceServices(ki *mcputil.KialiInterface, cluster, namespace str
 		return nil
 	}
 
+	ctx := ki.Request.Context()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var subs []SubProblem
+	var problems []Problem
 	for _, svcName := range candidates {
 		wg.Add(1)
 		go func(svcName string) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			args := map[string]interface{}{
-				"namespace":    namespace,
-				"resourceName": svcName,
-				"resourceType": "service",
-			}
-			if cluster != "" {
-				args["clusterName"] = cluster
-			}
-			res, code := list_or_get_resources.Execute(ki, args)
-			if code != http.StatusOK {
+			serviceDetails, err := ki.BusinessLayer.Svc.GetServiceDetails(ctx, cluster, namespace, svcName, rateInterval, queryTime)
+			if err != nil {
 				return
 			}
-			detail, ok := res.(list_or_get_resources.ServiceDetailResponse)
-			if !ok {
-				return
-			}
+			detail := list_or_get_resources.TransformServiceDetail(serviceDetails)
 			found := inspectServiceDetail(cluster, namespace, detail)
 			if len(found) > 0 {
 				mu.Lock()
-				subs = append(subs, found...)
+				problems = append(problems, found...)
 				mu.Unlock()
 			}
 		}(svcName)
 	}
 	wg.Wait()
-	sort.Slice(subs, func(i, j int) bool { return subs[i].ID < subs[j].ID })
-	return subs
+	sort.Slice(problems, func(i, j int) bool { return problems[i].ID < problems[j].ID })
+	return problems
 }
 
-func inspectServiceDetail(cluster, namespace string, detail list_or_get_resources.ServiceDetailResponse) []SubProblem {
+func inspectServiceDetail(cluster, namespace string, detail list_or_get_resources.ServiceDetailResponse) []Problem {
 	svcName := detail.Service.Name
 	if svcName == "" {
 		return nil
 	}
 	if len(detail.Endpoints) == 0 && !strings.EqualFold(detail.Service.Type, "ExternalName") && len(detail.Service.Selectors) > 0 {
-		sub := newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			k8sServiceEndpointsID(cluster, namespace, svcName),
+			CategoryDataPlane,
+			RuleK8sZeroEndpoints,
+			"Service has 0 active endpoints",
 			fmt.Sprintf("Service: %s/%s", namespace, svcName),
 			"service has 0 active endpoints",
 			fmt.Sprintf("Service %q in namespace %q has 0 ready endpoints matching selector %v. Traffic to this service will fail with HTTP 503 (NR/UH).", svcName, namespace, detail.Service.Selectors),
 			SeverityCritical,
 		)
-		sub.SuggestedPrompt = fmt.Sprintf(
+		p.Cluster = cluster
+		p.Namespace = namespace
+		p.Resource = &ResourceRef{
+			Kind:      "Service",
+			Name:      svcName,
+			Namespace: namespace,
+			Type:      ResourceTypeService,
+		}
+		p.SuggestedPrompt = fmt.Sprintf(
 			"Analyze why Service %q in namespace %q has 0 active endpoints for selector %v. Use list_or_get_resources (resourceType=\"workload\", namespace=%q) to check if matching workloads exist and why their pods are not ready.",
 			svcName, namespace, detail.Service.Selectors, namespace,
 		)
-		return []SubProblem{sub}
+		return []Problem{p}
 	}
 	return nil
 }
 
-func inspectNamespaceWorkloads(ki *mcputil.KialiInterface, cluster, namespace, controlPlaneVersion string, listResult interface{}, sem chan struct{}) []SubProblem {
-	if ki == nil || listResult == nil {
+func inspectNamespaceWorkloads(ki *mcputil.KialiInterface, cluster, namespace, controlPlaneVersion string, workloads []models.WorkloadListItem, sem chan struct{}) []Problem {
+	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil || len(workloads) == 0 {
 		return nil
 	}
-	typed, ok := listResult.(map[string][]list_or_get_resources.ResourceListItem)
-	if !ok {
-		return nil
-	}
-	var candidates []string
-	for _, items := range typed {
-		for _, item := range items {
-			if item.Name != "" {
-				candidates = append(candidates, item.Name)
-			}
+	var candidates []models.WorkloadListItem
+	for _, wl := range workloads {
+		if wl.Name == "" || wl.PodCount == 0 {
+			continue
 		}
+		candidates = append(candidates, wl)
 	}
-	sort.Strings(candidates)
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Name < candidates[j].Name })
 	if len(candidates) == 0 {
 		return nil
 	}
 
+	ctx := ki.Request.Context()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var subs []SubProblem
-	for _, wlName := range candidates {
+	var problems []Problem
+	for _, wlItem := range candidates {
 		wg.Add(1)
-		go func(wlName string) {
+		go func(wlItem models.WorkloadListItem) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			args := map[string]interface{}{
-				"namespace":    namespace,
-				"resourceName": wlName,
-				"resourceType": "workload",
+			gvk := wlItem.WorkloadGVK
+			if gvk.Kind == "" {
+				gvk = schema.GroupVersionKind{Kind: "workload"}
 			}
-			if cluster != "" {
-				args["clusterName"] = cluster
-			}
-			res, code := list_or_get_resources.Execute(ki, args)
-			if code != http.StatusOK {
+			workloadDetails, err := ki.BusinessLayer.Workload.GetWorkload(ctx, business.WorkloadCriteria{
+				Cluster:               cluster,
+				IncludeHealth:         false,
+				IncludeIstioResources: false,
+				IncludeServices:       false,
+				Namespace:             namespace,
+				WorkloadGVK:           gvk,
+				WorkloadName:          wlItem.Name,
+			})
+			if err != nil || workloadDetails == nil {
 				return
 			}
-			detail, ok := res.(list_or_get_resources.WorkloadDetailResponse)
-			if !ok {
-				return
-			}
+			detail := list_or_get_resources.TransformWorkloadDetail(workloadDetails, nil, nil)
 			found := inspectWorkloadDetail(cluster, namespace, controlPlaneVersion, detail)
 			if len(found) > 0 {
 				mu.Lock()
-				subs = append(subs, found...)
+				problems = append(problems, found...)
 				mu.Unlock()
 			}
-		}(wlName)
+		}(wlItem)
 	}
 	wg.Wait()
-	sort.Slice(subs, func(i, j int) bool { return subs[i].ID < subs[j].ID })
-	return subs
+	sort.Slice(problems, func(i, j int) bool { return problems[i].ID < problems[j].ID })
+	return problems
 }
 
-func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detail list_or_get_resources.WorkloadDetailResponse) []SubProblem {
+func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detail list_or_get_resources.WorkloadDetailResponse) []Problem {
 	wlName := detail.Workload.Name
 	if wlName == "" {
 		return nil
 	}
 	label := resourceLabel("workload", detail.Workload.Kind)
 	target := fmt.Sprintf("%s: %s/%s", label, namespace, wlName)
-	var subs []SubProblem
+	wlKind := detail.Workload.Kind
+	if wlKind == "" {
+		wlKind = "Workload"
+	}
+	wlRes := &ResourceRef{
+		Kind:      wlKind,
+		Name:      wlName,
+		Namespace: namespace,
+		Type:      ResourceTypeWorkload,
+	}
+	var problems []Problem
 
 	// 1. Envoy xDS Sync Status (CDS, EDS, LDS, RDS)
 	if syncIssues := unsyncedXDS(detail.Istio.SyncStatus); len(syncIssues) > 0 {
 		summary := strings.Join(syncIssues, ", ")
-		sub := newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			meshSyncID(cluster, namespace, wlName),
+			CategoryDataPlane,
+			RuleMeshXDSSync,
+			"Envoy xDS sync status is desynchronized",
 			target,
 			fmt.Sprintf("Envoy xDS sync status is desynchronized (%s)", summary),
 			fmt.Sprintf("Sidecar proxy for %s %q in namespace %q is out of sync with istiod (%s). Routing rules or endpoints may be stale.", label, wlName, namespace, summary),
 			SeverityCritical,
 		)
-		sub.SuggestedPrompt = fmt.Sprintf(
+		p.Cluster = cluster
+		p.Namespace = namespace
+		p.Resource = wlRes
+		p.SuggestedPrompt = fmt.Sprintf(
 			"Analyze why Envoy proxy for workload %q in namespace %q has desynchronized xDS status (%s). Use list_or_get_resources (resourceType=\"workload\", namespace=%q, resourceName=%q) and get_logs to check proxy and istiod connectivity.",
 			wlName, namespace, summary, namespace, wlName,
 		)
-		subs = append(subs, sub)
+		problems = append(problems, p)
 	}
 
 	// 2. Outdated Proxy Version vs Control Plane
 	if detail.Istio.ProxyVersion != "" && controlPlaneVersion != "" &&
 		normalizeIstioVersion(detail.Istio.ProxyVersion) != normalizeIstioVersion(controlPlaneVersion) {
-		sub := newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			meshProxyVersionID(cluster, namespace, wlName),
+			CategoryDataPlane,
+			RuleMeshProxyVersion,
+			"Proxy version differs from control plane",
 			target,
 			fmt.Sprintf("proxy version %s differs from control plane %s", detail.Istio.ProxyVersion, controlPlaneVersion),
 			fmt.Sprintf("%s %q in namespace %q is running Envoy proxy version %s while control plane is %s. Restart the workload to re-inject the matching proxy version.", label, wlName, namespace, detail.Istio.ProxyVersion, controlPlaneVersion),
 			SeverityWarning,
 		)
-		sub.SuggestedPrompt = fmt.Sprintf(
+		p.Cluster = cluster
+		p.Namespace = namespace
+		p.Resource = wlRes
+		p.SuggestedPrompt = fmt.Sprintf(
 			"Analyze the proxy version mismatch on workload %q in namespace %q (proxy=%s, control plane=%s) and explain how to safely roll out a restart.",
 			wlName, namespace, detail.Istio.ProxyVersion, controlPlaneVersion,
 		)
-		subs = append(subs, sub)
+		problems = append(problems, p)
 	}
 
 	// 3. Pod Lifecycle & Sidecar Readiness Failures
@@ -725,43 +1166,61 @@ func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detai
 		if pod.Name == "" {
 			continue
 		}
+		podRes := &ResourceRef{
+			Kind:      "Pod",
+			Name:      pod.Name,
+			Namespace: namespace,
+			Type:      ResourceTypePod,
+		}
 		podStatus := strings.TrimSpace(pod.Status)
 		if podStatus != "" && !strings.EqualFold(podStatus, "Running") && !strings.EqualFold(podStatus, "Succeeded") {
 			sev := SeverityCritical
 			if strings.EqualFold(podStatus, "Pending") {
 				sev = SeverityWarning
 			}
-			sub := newSubProblemWithSeverity(
+			p := newProblemWithSeverity(
 				k8sPodLifecycleID(cluster, namespace, wlName, pod.Name),
+				CategoryDataPlane,
+				RuleK8sPodLifecycle,
+				fmt.Sprintf("Pod is %s", podStatus),
 				fmt.Sprintf("Pod: %s/%s", namespace, pod.Name),
 				fmt.Sprintf("pod status is %s (istio-proxy=%s)", podStatus, pod.IstioProxy),
 				fmt.Sprintf("Pod %q of workload %q in namespace %q is in %s state. Check container logs and resource limits (e.g. OOMKilled or CrashLoopBackOff).", pod.Name, wlName, namespace, podStatus),
 				sev,
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = namespace
+			p.Resource = podRes
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze why pod %q (workload %q in namespace %q) is in state %q. Use get_logs (namespace=%q, name=%q, severity=\"ERROR,WARN\") and get_pod_performance (namespace=%q, podName=%q) to check for crashes or OOMKilled containers.",
 				pod.Name, wlName, namespace, podStatus, namespace, pod.Name, namespace, pod.Name,
 			)
-			subs = append(subs, sub)
+			problems = append(problems, p)
 			continue
 		}
 		if detail.Istio.IstioSidecar && pod.IstioProxy != "" && !strings.EqualFold(pod.IstioProxy, "Ready") {
-			sub := newSubProblemWithSeverity(
+			p := newProblemWithSeverity(
 				k8sPodLifecycleID(cluster, namespace, wlName, pod.Name),
+				CategoryDataPlane,
+				RuleK8sSidecarNotReady,
+				"istio-proxy sidecar is not ready",
 				fmt.Sprintf("Pod: %s/%s", namespace, pod.Name),
 				fmt.Sprintf("istio-proxy sidecar is %s", pod.IstioProxy),
 				fmt.Sprintf("Sidecar container istio-proxy in pod %q (workload %q, namespace %q) is not ready (%s). Check istio-proxy logs and memory limits.", pod.Name, wlName, namespace, pod.IstioProxy),
 				SeverityCritical,
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = namespace
+			p.Resource = podRes
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze why the istio-proxy container in pod %q (workload %q, namespace %q) is not ready (%s). Use get_logs (namespace=%q, name=%q, container=\"istio-proxy\") and get_pod_performance (namespace=%q, podName=%q).",
 				pod.Name, wlName, namespace, pod.IstioProxy, namespace, pod.Name, namespace, pod.Name,
 			)
-			subs = append(subs, sub)
+			problems = append(problems, p)
 		}
 	}
 
-	return subs
+	return problems
 }
 
 func unsyncedXDS(syncStatus *list_or_get_resources.SyncStatus) []string {
@@ -796,14 +1255,14 @@ func normalizeIstioVersion(v string) string {
 	return v
 }
 
-// ambientPolicySubProblems calls analyze_ambient_policies for Ambient namespaces and converts
-// un-enforced L7 policies (missing waypoint) or selector warnings into SubProblems.
-func ambientPolicySubProblems(
+// ambientPolicyProblems calls analyze_ambient_policies for Ambient namespaces and converts
+// un-enforced L7 policies (missing waypoint) or selector warnings into Problems.
+func ambientPolicyProblems(
 	ki *mcputil.KialiInterface,
 	monitored []get_mesh_status.MeshSummaryMonitoredNamespace,
 	cluster, namespace string,
 	sem chan struct{},
-) []SubProblem {
+) []Problem {
 	if ki == nil {
 		return nil
 	}
@@ -827,7 +1286,7 @@ func ambientPolicySubProblems(
 		sem <- struct{}{}
 		defer func() { <-sem }()
 	}
-	args := map[string]interface{}{}
+	args := map[string]any{}
 	if cluster != "" {
 		args["clusterName"] = cluster
 	}
@@ -842,16 +1301,20 @@ func ambientPolicySubProblems(
 	if !ok {
 		return nil
 	}
-	return subProblemsFromAmbientAnalysis(typed)
+	return problemsFromAmbientAnalysis(cluster, typed)
 }
 
-func subProblemsFromAmbientAnalysis(analysis analyze_ambient_policies.PolicyAnalysisResponse) []SubProblem {
-	var subs []SubProblem
+func problemsFromAmbientAnalysis(cluster string, analysis analyze_ambient_policies.PolicyAnalysisResponse) []Problem {
+	var problems []Problem
 	for _, nsAnalysis := range analysis.Namespaces {
 		if !nsAnalysis.NamespaceStatus.IsAmbient {
 			continue
 		}
 		ns := nsAnalysis.NamespaceStatus.Name
+		nsCluster := nsAnalysis.NamespaceStatus.Cluster
+		if nsCluster == "" {
+			nsCluster = cluster
+		}
 		for _, policy := range nsAnalysis.Policies {
 			if !policy.NeedsWaypoint && strings.TrimSpace(policy.Warning) == "" {
 				continue
@@ -859,26 +1322,43 @@ func subProblemsFromAmbientAnalysis(analysis analyze_ambient_policies.PolicyAnal
 			target := fmt.Sprintf("%s: %s/%s", policy.ConfigType, ns, policy.Name)
 			id := securityAmbientPolicyID(ns, policy.ConfigType, policy.Name)
 			sev := SeverityWarning
+			ruleID := RuleSecurityAmbientWarning
+			title := fmt.Sprintf("Ambient policy warning on %s", policy.ConfigType)
 			issue := fmt.Sprintf("Ambient policy warning on %s %q", policy.ConfigType, policy.Name)
 			impact := policy.Warning
 			if policy.NeedsWaypoint {
 				sev = SeverityCritical
+				ruleID = RuleSecurityAmbientWaypoint
+				title = fmt.Sprintf("L7 %s requires a waypoint proxy", policy.ConfigType)
 				issue = fmt.Sprintf("L7 %s %q requires a waypoint proxy but namespace has none", policy.ConfigType, policy.Name)
 				if impact == "" {
 					impact = fmt.Sprintf("%s %q in Ambient namespace %q uses L7 features (%s) and will NOT be enforced without a waypoint proxy.", policy.ConfigType, policy.Name, ns, policy.Reason)
 				}
 			}
-			sub := newSubProblemWithSeverity(id, target, issue, impact, sev)
-			sub.IstioObject = ambientPolicyObjectRef(ns, policy.ConfigType, policy.Name)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			objRef := ambientPolicyObjectRef(ns, policy.ConfigType, policy.Name)
+			p := newProblemWithSeverity(id, CategorySecurity, ruleID, title, target, issue, impact, sev)
+			p.Cluster = nsCluster
+			p.IstioObject = objRef
+			p.Namespace = ns
+			if objRef != nil {
+				p.Resource = &ResourceRef{
+					Group:     objRef.Group,
+					Kind:      objRef.Kind,
+					Name:      objRef.Name,
+					Namespace: objRef.Namespace,
+					Type:      ResourceTypeIstio,
+					Version:   objRef.Version,
+				}
+			}
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze Ambient policy %s %q in namespace %q (%s). Use analyze_ambient_policies (namespace=%q) and manage_istio_config_read to explain how to deploy a waypoint or update targetRefs so this policy is enforced.",
 				policy.ConfigType, policy.Name, ns, impact, ns,
 			)
-			attachIstioAnalyzeAction(&sub)
-			subs = append(subs, sub)
+			attachIstioAnalyzeAction(&p)
+			problems = append(problems, p)
 		}
 	}
-	return subs
+	return problems
 }
 
 func ambientPolicyObjectRef(namespace, kind, name string) *IstioObjectRef {
@@ -905,34 +1385,16 @@ func ambientPolicyObjectRef(namespace, kind, name string) *IstioObjectRef {
 	}
 }
 
-func buildSecurityIssue(ambientSubs, mtlsSubs, plaintextSubs []SubProblem, namespace string) *Issue {
-	var subs []SubProblem
-	subs = append(subs, ambientSubs...)
-	subs = append(subs, mtlsSubs...)
-	subs = append(subs, plaintextSubs...)
-	if len(subs) == 0 {
-		return nil
-	}
-	problem := "Security, mTLS, or Ambient policy enforcement issues detected"
-	if namespace != "" {
-		problem = fmt.Sprintf("Security, mTLS, or Ambient policy issues in namespace %q", namespace)
-	}
-	return &Issue{
-		ID:          idSecurity,
-		Category:    CategorySecurity,
-		Problem:     problem,
-		Description: "Detects un-enforced L7 policies in Ambient namespaces (missing waypoint or targetRefs), partial/disabled namespace mTLS, and plaintext traffic edges.",
-		SubProblems: subs,
-	}
-}
-
-func trafficGraphSubProblems(
+func trafficGraphProblems(
 	ki *mcputil.KialiInterface,
 	monitored []get_mesh_status.MeshSummaryMonitoredNamespace,
 	cluster, namespace string,
 	sem chan struct{},
-) (trafficSubs, plaintextSubs, promScrapeSubs []SubProblem) {
-	if ki == nil {
+) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
+	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil {
+		return nil, nil, nil
+	}
+	if ki.Conf != nil && !ki.Conf.ExternalServices.Prometheus.Enabled {
 		return nil, nil, nil
 	}
 	var nsNames []string
@@ -956,80 +1418,232 @@ func trafficGraphSubProblems(
 		sem <- struct{}{}
 		defer func() { <-sem }()
 	}
-	args := map[string]interface{}{
-		"namespaces": strings.Join(nsNames, ","),
-	}
-	if cluster != "" {
-		args["clusterName"] = cluster
-	}
-	res, code := get_mesh_traffic_graph.Execute(ki, args)
-	if code != http.StatusOK {
-		return nil, nil, nil
-	}
-	graphResp, ok := res.(get_mesh_traffic_graph.CompactGraphResponse)
-	if !ok {
-		return nil, nil, nil
-	}
+
+	ctx := ki.Request.Context()
+	graphReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/ai/graph/namespaces", nil)
+	q := graphReq.URL.Query()
+	q.Set("namespaces", strings.Join(nsNames, ","))
+	q.Set("graphType", mcputil.DefaultGraphType)
+	q.Set("duration", mcputil.DefaultRateInterval)
+	graphReq.URL.RawQuery = q.Encode()
+	graphOpts := graph.NewOptions(graphReq, ki.BusinessLayer, ki.Conf)
+
+	edges, graphErrs := fetchTrafficGraphEdges(ctx, ki, graphOpts)
 	scopeLabel := namespace
 	if scopeLabel == "" {
 		scopeLabel = "mesh"
 	}
-	return subProblemsFromTrafficGraph(scopeLabel, graphResp)
+	return problemsFromTrafficEdges(scopeLabel, cluster, edges, graphErrs)
 }
 
-func subProblemsFromTrafficGraph(scopeLabel string, graphResp get_mesh_traffic_graph.CompactGraphResponse) (trafficSubs, plaintextSubs, promScrapeSubs []SubProblem) {
-	if errMsg, ok := graphResp.Errors["health"]; ok && strings.TrimSpace(errMsg) != "" {
-		sub := newSubProblemWithSeverity(
+func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, graphOpts graph.Options) (edges []trafficEdgeInput, errors map[string]string) {
+	errors = make(map[string]string)
+	defer func() {
+		if r := recover(); r != nil {
+			var msg string
+			switch v := r.(type) {
+			case graph.Response:
+				msg = v.Message
+			case error:
+				msg = v.Error()
+			case string:
+				msg = v
+			default:
+				msg = fmt.Sprintf("%v", v)
+			}
+			log.Errorf("troubleshooting: traffic graph recovered from panic: %s", msg)
+			errors["health"] = msg
+		}
+	}()
+
+	code, payload, _ := graphApi.GraphNamespaces(ctx, ki.BusinessLayer, ki.Prom, graphOpts)
+	if code != http.StatusOK {
+		if msg, ok := payload.(string); ok && strings.TrimSpace(msg) != "" {
+			errors["health"] = msg
+		}
+		return nil, errors
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, errors
+	}
+	var cfg graphCommon.Config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, errors
+	}
+
+	nodeIndex := make(map[string]*graphCommon.NodeData, len(cfg.Elements.Nodes))
+	for _, nw := range cfg.Elements.Nodes {
+		if nw.Data != nil {
+			nodeIndex[nw.Data.ID] = nw.Data
+		}
+	}
+
+	edges = make([]trafficEdgeInput, 0, len(cfg.Elements.Edges))
+	for _, ew := range cfg.Elements.Edges {
+		e := ew.Data
+		if e == nil {
+			continue
+		}
+		srcNode := nodeIndex[e.Source]
+		dstNode := nodeIndex[e.Target]
+		sourceName := graphNodeLabel(srcNode, e.Source)
+		targetName := graphNodeLabel(dstNode, e.Target)
+		var srcNS, dstNS string
+		if srcNode != nil {
+			srcNS = srcNode.Namespace
+		}
+		if dstNode != nil {
+			dstNS = dstNode.Namespace
+		}
+		responseTime := 0
+		if e.ResponseTime != "" {
+			if v, convErr := strconv.Atoi(e.ResponseTime); convErr == nil {
+				responseTime = v
+			}
+		}
+		edges = append(edges, trafficEdgeInput{
+			Health:          e.HealthStatus,
+			MTLS:            e.IsMTLS == "100",
+			Protocol:        e.Traffic.Protocol,
+			ResponseTimeMs:  responseTime,
+			Source:          sourceName,
+			SourceNamespace: srcNS,
+			Target:          targetName,
+			TargetNamespace: dstNS,
+			Throughput:      e.Throughput,
+		})
+	}
+	return edges, errors
+}
+
+func graphNodeLabel(n *graphCommon.NodeData, fallback string) string {
+	if n == nil {
+		return fallback
+	}
+	name := n.ID
+	switch {
+	case n.App != "":
+		name = n.App
+	case n.Workload != "":
+		name = n.Workload
+	case n.Service != "":
+		name = n.Service
+	}
+	if n.Version != "" && n.Version != "unknown" {
+		return fmt.Sprintf("%s (%s)", name, n.Version)
+	}
+	return name
+}
+
+func problemsFromTrafficGraph(scopeLabel string, graphResp get_mesh_traffic_graph.CompactGraphResponse) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
+	edges := make([]trafficEdgeInput, 0, len(graphResp.Traffic))
+	for _, edge := range graphResp.Traffic {
+		edges = append(edges, trafficEdgeInput{
+			Health:         edge.Health,
+			MTLS:           edge.MTLS,
+			Protocol:       edge.Protocol,
+			ResponseTimeMs: edge.ResponseTimeMs,
+			Source:         edge.Source,
+			Target:         edge.Target,
+			Throughput:     edge.Throughput,
+		})
+	}
+	return problemsFromTrafficEdges(scopeLabel, "", edges, graphResp.Errors)
+}
+
+func problemsFromTrafficEdges(scopeLabel, cluster string, edges []trafficEdgeInput, errs map[string]string) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
+	if errMsg, ok := errs["health"]; ok && strings.TrimSpace(errMsg) != "" {
+		p := newProblemWithSeverity(
 			observabilityComponentID("prometheus-health"),
+			CategoryObservabilityStack,
+			RuleObservabilityPromHealth,
+			"Prometheus health query failed",
 			"Prometheus (health metrics)",
 			errMsg,
 			"Health calculation queries to Prometheus failed; traffic health or Envoy stats may be missing or delayed.",
 			SeverityWarning,
 		)
-		promScrapeSubs = append(promScrapeSubs, sub)
+		p.Cluster = cluster
+		p.Resource = &ResourceRef{
+			Kind: "ObservabilityComponent",
+			Name: "Prometheus",
+			Type: ResourceTypeObservability,
+		}
+		promScrapeProblems = append(promScrapeProblems, p)
 	}
 
 	seenEdge := make(map[string]bool)
-	for _, edge := range graphResp.Traffic {
+	for _, edge := range edges {
 		if edge.Source == "" || edge.Target == "" {
 			continue
 		}
-		edgeKey := edge.Source + "->" + edge.Target
+		edgeKey := edge.SourceNamespace + "/" + edge.Source + "->" + edge.TargetNamespace + "/" + edge.Target
 		if seenEdge[edgeKey] {
 			continue
 		}
 		seenEdge[edgeKey] = true
 		edgeTarget := fmt.Sprintf("%s → %s", edge.Source, edge.Target)
+		edgeNS := edge.SourceNamespace
+		if edgeNS == "" {
+			edgeNS = edge.TargetNamespace
+		}
+		edgeScope := scopeLabel
+		if edgeScope == "" || edgeScope == "mesh" {
+			if edgeNS != "" {
+				edgeScope = edgeNS
+			} else {
+				edgeScope = "mesh"
+			}
+		}
+		edgeRes := &ResourceRef{
+			Kind:      "TrafficEdge",
+			Name:      edgeTarget,
+			Namespace: edgeNS,
+			Type:      ResourceTypeTrafficEdge,
+		}
 
 		// 1. BlackHoleCluster / PassthroughCluster egress calls
 		if strings.EqualFold(edge.Target, "BlackHoleCluster") {
-			sub := newSubProblemWithSeverity(
-				trafficEgressID(scopeLabel, edge.Source, "BlackHoleCluster"),
+			p := newProblemWithSeverity(
+				trafficEgressID(edgeScope, edge.Source, "BlackHoleCluster"),
+				CategoryTraffic,
+				RuleTrafficBlackHole,
+				"Outbound traffic blocked by BlackHoleCluster",
 				edgeTarget,
 				"outbound traffic blocked by BlackHoleCluster",
 				fmt.Sprintf("Traffic from %q is targeting BlackHoleCluster (unregistered external host while outbound traffic policy is REGISTRY_ONLY). Define a ServiceEntry to allow this traffic.", edge.Source),
 				SeverityCritical,
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = edgeNS
+			p.Resource = edgeRes
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze why %q is sending traffic to BlackHoleCluster. Use get_mesh_traffic_graph and get_logs (for %q) to identify the target external hostname and create the required ServiceEntry.",
 				edge.Source, edge.Source,
 			)
-			trafficSubs = append(trafficSubs, sub)
+			trafficProblems = append(trafficProblems, p)
 			continue
 		}
 		if strings.EqualFold(edge.Target, "PassthroughCluster") {
-			sub := newSubProblemWithSeverity(
-				trafficEgressID(scopeLabel, edge.Source, "PassthroughCluster"),
+			p := newProblemWithSeverity(
+				trafficEgressID(edgeScope, edge.Source, "PassthroughCluster"),
+				CategoryTraffic,
+				RuleTrafficPassthrough,
+				"Unregistered outbound traffic (PassthroughCluster)",
 				edgeTarget,
 				"outbound traffic to unregistered external host (PassthroughCluster)",
 				fmt.Sprintf("Traffic from %q is routed through PassthroughCluster without a matching ServiceEntry. Register a ServiceEntry to apply Istio policies and telemetry.", edge.Source),
 				SeverityWarning,
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = edgeNS
+			p.Resource = edgeRes
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze outbound traffic from %q to PassthroughCluster. Explain how to identify the external host and register a ServiceEntry.",
 				edge.Source,
 			)
-			trafficSubs = append(trafficSubs, sub)
+			trafficProblems = append(trafficProblems, p)
 			continue
 		}
 
@@ -1039,68 +1653,69 @@ func subProblemsFromTrafficGraph(scopeLabel string, graphResp get_mesh_traffic_g
 			if proto == "" {
 				proto = "Traffic"
 			}
-			sub := newSubProblemWithSeverity(
-				trafficEdgeID(scopeLabel, edge.Source, edge.Target),
+			p := newProblemWithSeverity(
+				trafficEdgeID(edgeScope, edge.Source, edge.Target),
+				CategoryTraffic,
+				RuleTrafficEdgeUnhealthy,
+				fmt.Sprintf("%s traffic is %s", proto, edge.Health),
 				edgeTarget,
 				fmt.Sprintf("%s traffic is %s", proto, edge.Health),
 				fmt.Sprintf("Traffic edge %s (%s) is reporting %s status (response time: %d ms, throughput: %s).", edgeTarget, proto, edge.Health, edge.ResponseTimeMs, edge.Throughput),
 				severityForHealth(edge.Health),
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = edgeNS
+			p.Resource = edgeRes
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze why traffic on edge %s (%s) is %s. Use get_mesh_traffic_graph, get_metrics, and list_traces (error_only=true) to identify whether the errors are HTTP 5xx, 403 RBAC access denied, or upstream circuit breaker / outlier detection ejections.",
 				edgeTarget, proto, edge.Health,
 			)
-			trafficSubs = append(trafficSubs, sub)
+			trafficProblems = append(trafficProblems, p)
 		} else if edge.ResponseTimeMs >= highLatencyThresholdMs {
 			// 3. High latency spike on otherwise healthy edge
-			sub := newSubProblemWithSeverity(
-				trafficLatencyID(scopeLabel, edge.Source, edge.Target),
+			p := newProblemWithSeverity(
+				trafficLatencyID(edgeScope, edge.Source, edge.Target),
+				CategoryTraffic,
+				RuleTrafficHighLatency,
+				"High response latency",
 				edgeTarget,
 				fmt.Sprintf("high response latency (%d ms)", edge.ResponseTimeMs),
 				fmt.Sprintf("Traffic on edge %s has high response time (%d ms).", edgeTarget, edge.ResponseTimeMs),
 				SeverityWarning,
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = edgeNS
+			p.Resource = edgeRes
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze high latency (%d ms) on traffic edge %s. Use get_metrics and list_traces to find the slowest spans and bottleneck service.",
 				edge.ResponseTimeMs, edgeTarget,
 			)
-			trafficSubs = append(trafficSubs, sub)
+			trafficProblems = append(trafficProblems, p)
 		}
 
 		// 4. Plaintext traffic between internal mesh nodes
 		if !edge.MTLS && !strings.EqualFold(edge.Source, "unknown") && !strings.EqualFold(edge.Target, "unknown") {
-			sub := newSubProblemWithSeverity(
-				securityPlaintextEdgeID(scopeLabel, edge.Source, edge.Target),
+			p := newProblemWithSeverity(
+				securityPlaintextEdgeID(edgeScope, edge.Source, edge.Target),
+				CategorySecurity,
+				RuleSecurityPlaintextEdge,
+				"Plaintext traffic detected",
 				edgeTarget,
 				"plaintext traffic detected (mTLS disabled)",
 				fmt.Sprintf("Traffic between %q and %q is not encrypted with mTLS. Check PeerAuthentication, DestinationRule TLS mode, or missing sidecars.", edge.Source, edge.Target),
 				SeverityWarning,
 			)
-			sub.SuggestedPrompt = fmt.Sprintf(
+			p.Cluster = cluster
+			p.Namespace = edgeNS
+			p.Resource = edgeRes
+			p.SuggestedPrompt = fmt.Sprintf(
 				"Analyze why traffic on %s is sent in plaintext without mTLS. Check PeerAuthentication, DestinationRule TLS settings, and sidecar injection status.",
 				edgeTarget,
 			)
-			plaintextSubs = append(plaintextSubs, sub)
+			plaintextProblems = append(plaintextProblems, p)
 		}
 	}
-	return trafficSubs, plaintextSubs, promScrapeSubs
-}
-
-func buildTrafficIssue(trafficSubs []SubProblem, namespace string) *Issue {
-	if len(trafficSubs) == 0 {
-		return nil
-	}
-	problem := "Traffic anomalies, SLO degradations, or unregistered egress detected"
-	if namespace != "" {
-		problem = fmt.Sprintf("Traffic anomalies or SLO degradations in namespace %q", namespace)
-	}
-	return &Issue{
-		ID:          idTraffic,
-		Category:    CategoryTraffic,
-		Problem:     problem,
-		Description: "Detects failing or degraded service-to-service traffic edges, high latency spikes, and calls to BlackHoleCluster or PassthroughCluster.",
-		SubProblems: trafficSubs,
-	}
+	return trafficProblems, plaintextProblems, promScrapeProblems
 }
 
 func resourceLabel(resourceType, kind string) string {
@@ -1121,183 +1736,18 @@ func resourceLabel(resourceType, kind string) string {
 	}
 }
 
-func istioFindings(ki *mcputil.KialiInterface, cluster, namespace string, skip map[string]bool, sem chan struct{}) (critical, warnings []SubProblem, reported map[string]bool) {
-	listed, ok := listIstioConfig(ki, cluster, namespace)
-	if !ok {
-		return nil, nil, nil
-	}
-	return istioSubProblems(listed.Namespaces, skip, func(ns, group, version, kind, name string) *models.IstioValidation {
-		return getIstioValidation(ki, cluster, ns, group, version, kind, name)
-	}, sem)
-}
-
-func istioObjectKey(namespace, kind, name string) string {
-	return namespace + "/" + kind + "/" + name
-}
-
-func istioObjectRef(target istioLookupTarget) *IstioObjectRef {
-	if target.Group == "" || target.Kind == "" || target.Name == "" || target.Namespace == "" || target.Version == "" {
-		return nil
-	}
-	return &IstioObjectRef{
-		Group:     target.Group,
-		Kind:      target.Kind,
-		Name:      target.Name,
-		Namespace: target.Namespace,
-		Version:   target.Version,
-	}
-}
-
-// istioLookupTarget is one object whose validation is loaded with manage_istio_config_read get.
-// ListedValid is true when the list put the object in valid. Kiali keeps valid true when the only checks are warnings.
-type istioLookupTarget struct {
-	Group       string
-	Kind        string
-	ListedValid bool
-	Name        string
-	Namespace   string
-	Version     string
-}
-
-type istioWorkItem struct {
-	notValidated bool
-	target       istioLookupTarget
-}
-
-func istioSubProblems(namespaces map[string]map[string]manage_istio_config.KindValidationResult, skip map[string]bool, lookup func(namespace, group, version, kind, name string) *models.IstioValidation, sem chan struct{}) (critical, warnings []SubProblem, reported map[string]bool) {
-	reported = map[string]bool{}
-	work := istioWorkItems(namespaces, skip)
-	validations := fetchIstioValidations(work, lookup, sem)
-
-	for _, item := range work {
-		if item.notValidated {
-			sub := istioNotValidatedSubProblem(item.target.Namespace, item.target.Kind, item.target.Name, istioObjectID(item.target.Namespace, item.target.Kind, item.target.Name))
-			sub.IstioObject = istioObjectRef(item.target)
-			attachIstioAnalyzeAction(&sub)
-			warnings = append(warnings, sub)
-			reported[istioObjectKey(item.target.Namespace, item.target.Kind, item.target.Name)] = true
-			continue
-		}
-		key := istioObjectKey(item.target.Namespace, item.target.Kind, item.target.Name)
-		validation := validations[key]
-		if item.target.ListedValid {
-			checks := validationChecks(item.target.Namespace, item.target.Kind, item.target.Name, validation)
-			if len(checks) == 0 {
-				continue
-			}
-			sub := validIstioObjectSubProblem(item.target.Namespace, item.target.Kind, item.target.Name, checks)
-			sub.IstioObject = istioObjectRef(item.target)
-			attachIstioAnalyzeAction(&sub)
-			warnings = append(warnings, sub)
-			reported[key] = true
-			continue
-		}
-		// The list marks the object invalid, so the subproblem is critical even when every check is a warning.
-		sub := istioObjectSubProblem(item.target.Namespace, item.target.Kind, item.target.Name, validation)
-		sub.IstioObject = istioObjectRef(item.target)
-		attachIstioAnalyzeAction(&sub)
-		critical = append(critical, sub)
-		reported[key] = true
-	}
-	return critical, warnings, reported
-}
-
-func istioWorkItems(namespaces map[string]map[string]manage_istio_config.KindValidationResult, skip map[string]bool) []istioWorkItem {
-	nsNames := make([]string, 0, len(namespaces))
-	for ns := range namespaces {
-		nsNames = append(nsNames, ns)
-	}
-	sort.Strings(nsNames)
-
-	var work []istioWorkItem
-	for _, ns := range nsNames {
-		kinds := namespaces[ns]
-		gvkKeys := make([]string, 0, len(kinds))
-		for key := range kinds {
-			gvkKeys = append(gvkKeys, key)
-		}
-		sort.Strings(gvkKeys)
-		for _, key := range gvkKeys {
-			group, version, kind, ok := parseGVKKey(key)
-			if !ok {
-				continue
-			}
-			result := kinds[key]
-			for _, name := range sortedNames(result.NotValidated) {
-				if skip[istioObjectKey(ns, kind, name)] {
-					continue
-				}
-				work = append(work, istioWorkItem{
-					notValidated: true,
-					target:       istioLookupTarget{Group: group, Kind: kind, Name: name, Namespace: ns, Version: version},
-				})
-			}
-			for _, name := range sortedNames(result.Invalid) {
-				if skip[istioObjectKey(ns, kind, name)] {
-					continue
-				}
-				work = append(work, istioWorkItem{target: istioLookupTarget{
-					Group: group, Kind: kind, Name: name, Namespace: ns, Version: version,
-				}})
-			}
-			for _, name := range sortedNames(result.Valid) {
-				if skip[istioObjectKey(ns, kind, name)] {
-					continue
-				}
-				work = append(work, istioWorkItem{target: istioLookupTarget{
-					Group: group, Kind: kind, ListedValid: true, Name: name, Namespace: ns, Version: version,
-				}})
-			}
-		}
-	}
-	return work
-}
-
-func fetchIstioValidations(work []istioWorkItem, lookup func(namespace, group, version, kind, name string) *models.IstioValidation, sem chan struct{}) map[string]*models.IstioValidation {
-	found := map[string]*models.IstioValidation{}
-	if lookup == nil {
-		return found
-	}
-	var targets []istioLookupTarget
-	for _, item := range work {
-		if item.notValidated {
-			continue
-		}
-		targets = append(targets, item.target)
-	}
-	if len(targets) == 0 {
-		return found
-	}
-	if sem == nil {
-		sem = make(chan struct{}, troubleshootingLookupParallelism)
-	}
-
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for _, target := range targets {
-		wg.Add(1)
-		go func(target istioLookupTarget) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			validation := lookup(target.Namespace, target.Group, target.Version, target.Kind, target.Name)
-			mu.Lock()
-			found[istioObjectKey(target.Namespace, target.Kind, target.Name)] = validation
-			mu.Unlock()
-		}(target)
-	}
-	wg.Wait()
-	return found
-}
-
-func istioObjectSubProblem(namespace, kind, name string, validation *models.IstioValidation) SubProblem {
+func istioObjectProblem(cluster, namespace, kind, name string, checks []ValidationCheck) Problem {
 	target := fmt.Sprintf("%s: %s/%s", kind, namespace, name)
-	return SubProblem{
-		Checks:   validationChecks(namespace, kind, name, validation),
-		ID:       istioObjectID(namespace, kind, name),
-		Impact:   fmt.Sprintf("%s %q in namespace %q fails validation.", kind, name, namespace),
-		Issue:    fmt.Sprintf("%s %q fails validation", kind, name),
-		Severity: SeverityCritical,
+	return Problem{
+		Category:  CategoryIstioObjects,
+		Checks:    checks,
+		Cluster:   cluster,
+		ID:        istioObjectID(namespace, kind, name),
+		Impact:    fmt.Sprintf("%s %q in namespace %q fails validation.", kind, name, namespace),
+		Namespace: namespace,
+		Problem:   fmt.Sprintf("%s %q fails validation", kind, name),
+		RuleID:    RuleIstioValidationFailed,
+		Severity:  SeverityCritical,
 		SuggestedActions: []SuggestedAction{
 			{
 				Type:        ActionTypeAdvice,
@@ -1306,16 +1756,18 @@ func istioObjectSubProblem(namespace, kind, name string, validation *models.Isti
 			},
 		},
 		Target: target,
+		Title:  fmt.Sprintf("%s validation failed", kind),
 	}
 }
 
-func validIstioObjectSubProblem(namespace, kind, name string, checks []ValidationCheck) SubProblem {
-	sub := istioObjectSubProblem(namespace, kind, name, nil)
-	sub.Checks = checks
-	sub.Impact = fmt.Sprintf("%s %q in namespace %q is valid but has warning validation checks.", kind, name, namespace)
-	sub.Issue = fmt.Sprintf("%s %q has validation checks", kind, name)
-	sub.Severity = SeverityWarning
-	return sub
+func validIstioObjectProblem(cluster, namespace, kind, name string, checks []ValidationCheck) Problem {
+	p := istioObjectProblem(cluster, namespace, kind, name, checks)
+	p.Impact = fmt.Sprintf("%s %q in namespace %q is valid but has warning validation checks.", kind, name, namespace)
+	p.Problem = fmt.Sprintf("%s %q has validation checks", kind, name)
+	p.RuleID = RuleIstioValidationWarning
+	p.Severity = SeverityWarning
+	p.Title = fmt.Sprintf("%s has validation checks", kind)
+	return p
 }
 
 func validationChecks(namespace, kind, name string, validation *models.IstioValidation) []ValidationCheck {
@@ -1354,13 +1806,17 @@ func checkPrompt(namespace, kind, name string, check *models.IstioCheck) string 
 	return fmt.Sprintf("Analyze why %s %s/%s fails check %s: %s. What change fixes it?", kind, namespace, name, check.Code, check.Message)
 }
 
-func istioNotValidatedSubProblem(namespace, kind, name, id string) SubProblem {
+func istioNotValidatedProblem(cluster, namespace, kind, name, id string) Problem {
 	target := fmt.Sprintf("%s: %s/%s", kind, namespace, name)
-	return SubProblem{
-		ID:       id,
-		Impact:   fmt.Sprintf("%s %q in namespace %q was not validated.", kind, name, namespace),
-		Issue:    "validation is not available",
-		Severity: SeverityWarning,
+	return Problem{
+		Category:  CategoryIstioObjects,
+		Cluster:   cluster,
+		ID:        id,
+		Impact:    fmt.Sprintf("%s %q in namespace %q was not validated.", kind, name, namespace),
+		Namespace: namespace,
+		Problem:   "validation is not available",
+		RuleID:    RuleIstioNotValidated,
+		Severity:  SeverityWarning,
 		SuggestedActions: []SuggestedAction{
 			{
 				Type:        ActionTypeAdvice,
@@ -1370,39 +1826,40 @@ func istioNotValidatedSubProblem(namespace, kind, name, id string) SubProblem {
 		},
 		SuggestedPrompt: fmt.Sprintf("Analyze %s %s/%s. Kiali did not validate this object. Is the configuration safe, and what should be checked?", kind, namespace, name),
 		Target:          target,
+		Title:           fmt.Sprintf("%s not validated", kind),
 	}
 }
 
 // attachIstioAnalyzeAction asks the troubleshooter to fetch this object's YAML.
 // The prompt carries the object path and the manage_istio_config_read get parameters.
-func attachIstioAnalyzeAction(sub *SubProblem) {
-	if sub == nil || sub.IstioObject == nil {
+func attachIstioAnalyzeAction(p *Problem) {
+	if p == nil || p.IstioObject == nil {
 		return
 	}
-	obj := sub.IstioObject
+	obj := p.IstioObject
 	action := SuggestedAction{
 		Description: fmt.Sprintf("Analyze the YAML of %s %s", obj.Kind, obj.Name),
-		Prompt:      istioAnalyzePrompt(sub),
+		Prompt:      istioAnalyzePrompt(p),
 		Type:        ActionTypeAnalyze,
 	}
-	sub.SuggestedActions = append([]SuggestedAction{action}, sub.SuggestedActions...)
+	p.SuggestedActions = append([]SuggestedAction{action}, p.SuggestedActions...)
 }
 
 func istioObjectPath(obj *IstioObjectRef) string {
 	return fmt.Sprintf("istio/%s/%s/%s/%s", obj.Group, obj.Version, obj.Kind, obj.Name)
 }
 
-func istioAnalyzePrompt(sub *SubProblem) string {
-	obj := sub.IstioObject
+func istioAnalyzePrompt(p *Problem) string {
+	obj := p.IstioObject
 	var b strings.Builder
 	fmt.Fprintf(&b, "Analyze the YAML of Istio object %s in namespace %s. ", istioObjectPath(obj), obj.Namespace)
 	fmt.Fprintf(&b, "Fetch it with the manage_istio_config_read tool, action get, using namespace=%q, group=%q, version=%q, kind=%q, object=%q. ", obj.Namespace, obj.Group, obj.Version, obj.Kind, obj.Name)
-	if len(sub.Checks) == 0 {
+	if len(p.Checks) == 0 {
 		b.WriteString("Kiali did not report validation checks. Inspect the YAML and say whether the configuration is safe.")
 		return b.String()
 	}
 	b.WriteString("Kiali reported these validation checks:\n")
-	for _, check := range sub.Checks {
+	for _, check := range p.Checks {
 		if check.Path != "" {
 			fmt.Fprintf(&b, "- [%s] %s at %s: %s\n", check.Code, check.Severity, check.Path, check.Message)
 			continue
@@ -1411,86 +1868,4 @@ func istioAnalyzePrompt(sub *SubProblem) string {
 	}
 	b.WriteString("Explain the root cause from the YAML and the minimal change that fixes the checks.")
 	return b.String()
-}
-
-func listIstioConfig(ki *mcputil.KialiInterface, cluster, namespace string) (manage_istio_config.IstioListResult, bool) {
-	if ki == nil {
-		return manage_istio_config.IstioListResult{}, false
-	}
-	args := map[string]interface{}{"action": "list"}
-	if cluster != "" {
-		args["clusterName"] = cluster
-	}
-	if namespace != "" {
-		args["namespace"] = namespace
-	}
-	result, code := manage_istio_config_read.Execute(ki, args)
-	if code != http.StatusOK {
-		log.Debugf("troubleshooting: manage_istio_config_read list namespace %q returned %d: %v", namespace, code, result)
-		return manage_istio_config.IstioListResult{}, false
-	}
-	switch typed := result.(type) {
-	case manage_istio_config.IstioListResult:
-		return typed, true
-	case *manage_istio_config.IstioListResult:
-		if typed != nil {
-			return *typed, true
-		}
-	default:
-		log.Debugf("troubleshooting: manage_istio_config_read list namespace %q returned %T", namespace, result)
-	}
-	return manage_istio_config.IstioListResult{}, false
-}
-
-func getIstioValidation(ki *mcputil.KialiInterface, cluster, namespace, group, version, kind, name string) *models.IstioValidation {
-	if ki == nil {
-		return nil
-	}
-	args := map[string]interface{}{
-		"action":    "get",
-		"namespace": namespace,
-		"group":     group,
-		"version":   version,
-		"kind":      kind,
-		"object":    name,
-	}
-	if cluster != "" {
-		args["clusterName"] = cluster
-	}
-	result, code := manage_istio_config_read.Execute(ki, args)
-	if code != http.StatusOK {
-		log.Debugf("troubleshooting: manage_istio_config_read get %s/%s returned %d: %v", namespace, name, code, result)
-		return nil
-	}
-	switch typed := result.(type) {
-	case models.IstioConfigDetails:
-		return typed.IstioValidation
-	case *models.IstioConfigDetails:
-		if typed != nil {
-			return typed.IstioValidation
-		}
-	default:
-		log.Debugf("troubleshooting: manage_istio_config_read get %s/%s returned %T", namespace, name, result)
-	}
-	return nil
-}
-
-func parseGVKKey(key string) (group, version, kind string, ok bool) {
-	parts := strings.Split(key, "/")
-	if len(parts) < 3 {
-		return "", "", "", false
-	}
-	kind = parts[len(parts)-1]
-	version = parts[len(parts)-2]
-	group = strings.Join(parts[:len(parts)-2], "/")
-	if group == "" || version == "" || kind == "" {
-		return "", "", "", false
-	}
-	return group, version, kind, true
-}
-
-func sortedNames(names []string) []string {
-	out := append([]string(nil), names...)
-	sort.Strings(out)
-	return out
 }

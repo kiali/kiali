@@ -19,10 +19,12 @@ import { PFBadges } from '../../components/Pf/PfBadges';
 import { getGVKTypeString, kindToStringIncludeK8s } from '../../utils/IstioConfigUtils';
 import { TypePopoverBody, TypePopoverHeader } from '../../pages/Namespaces/TypeHeader';
 import { HealthPopoverBody, HealthPopoverHeader } from '../../pages/Namespaces/HealthHeader';
+import type { TroubleshootingListItem } from 'pages/Troubleshooting/TroubleshootingListConfig';
+import { troubleshootingListResource } from 'pages/Troubleshooting/TroubleshootingListConfig';
 
 export type SortResource = AppListItem | WorkloadListItem | ServiceListItem;
 export type TResource = SortResource | IstioConfigItem;
-export type RenderResource = TResource | NamespaceInfo;
+export type RenderResource = TResource | NamespaceInfo | TroubleshootingListItem;
 export type Renderer<R extends RenderResource> = (
   item: R,
   config: Resource,
@@ -328,6 +330,7 @@ type Config = {
   istio: Resource;
   namespaces: Resource;
   services: Resource;
+  troubleshooting: Resource;
   workloads: Resource;
 };
 
@@ -336,6 +339,7 @@ const conf: Config = {
   istio: istio,
   namespaces: namespacesList,
   services: services,
+  troubleshooting: troubleshootingListResource,
   workloads: workloads
 };
 

@@ -7,7 +7,7 @@ import {
   INITIAL_CHAT_AI_STATE,
   INITIAL_TROUBLESHOOTING_STATE
 } from '../ChatAIState';
-import { HIDDEN_SUBPROBLEM_IDS_KEY } from '../../utils/TroubleshootingStorage';
+import { emptyTroubleshootingHideRules, HIDDEN_PROBLEMS_RULES_KEY } from '../../utils/TroubleshootingStorage';
 
 const makeAiEntry = (id: string, overrides: Record<string, unknown> = {}): ImmutableMap<string, unknown> =>
   ImmutableMap({
@@ -117,98 +117,159 @@ describe('AiTroubleshootingStateReducer', () => {
     enabled: true
   };
 
-  it('stores hidden subproblem ids and keeps them when AI config is refreshed', () => {
-    const hidden = AiTroubleshootingStateReducer(
-      { ...INITIAL_TROUBLESHOOTING_STATE, hiddenSubProblemIds: [] },
-      ChatAIActions.hideTroubleshootingSubProblem('sub-1')
+  it('stores hide rules for problem, rule, namespace, and resource type and keeps them across AI config refreshes', () => {
+    let state = AiTroubleshootingStateReducer(
+      { ...INITIAL_TROUBLESHOOTING_STATE, hideRules: emptyTroubleshootingHideRules() },
+      ChatAIActions.hideTroubleshootingProblem('prob-1')
     );
-    expect(hidden.hiddenSubProblemIds).toEqual(['sub-1']);
+    expect(state.hideRules.problemIds).toEqual(['prob-1']);
+    expect(AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingProblem('prob-1'))).toBe(state);
 
-    const again = AiTroubleshootingStateReducer(hidden, ChatAIActions.hideTroubleshootingSubProblem('sub-1'));
-    expect(again).toBe(hidden);
+    state = AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingRule('dp-resource-unhealthy'));
+    state = AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingNamespace('bookinfo'));
+    state = AiTroubleshootingStateReducer(state, ChatAIActions.hideTroubleshootingResourceType('service'));
+    expect(state.hideRules).toEqual({
+      namespaces: ['bookinfo'],
+      problemIds: ['prob-1'],
+      resourceTypes: ['service'],
+      ruleIds: ['dp-resource-unhealthy']
+    });
+    expect(sessionStorage.getItem(HIDDEN_PROBLEMS_RULES_KEY)).toBe(JSON.stringify(state.hideRules));
 
-    const refreshed = AiTroubleshootingStateReducer(hidden, ChatAIActions.setAI(aiConfig));
-    expect(refreshed.hiddenSubProblemIds).toEqual(['sub-1']);
-
-    const shown = AiTroubleshootingStateReducer(refreshed, ChatAIActions.showTroubleshootingSubProblem('sub-1'));
-    expect(shown.hiddenSubProblemIds).toEqual([]);
-  });
-
-  it('hides and shows a parent problem together with its subproblems', () => {
-    const hidden = AiTroubleshootingStateReducer(
-      { ...INITIAL_TROUBLESHOOTING_STATE, hiddenSubProblemIds: ['already'] },
-      ChatAIActions.hideTroubleshootingIssue({ id: 'parent', subProblemIds: ['sub-1', 'sub-2'] })
-    );
-    expect(hidden.hiddenSubProblemIds).toEqual(['already', 'parent', 'sub-1', 'sub-2']);
-
-    const again = AiTroubleshootingStateReducer(
-      hidden,
-      ChatAIActions.hideTroubleshootingIssue({ id: 'parent', subProblemIds: ['sub-1'] })
-    );
-    expect(again).toBe(hidden);
+    const refreshed = AiTroubleshootingStateReducer(state, ChatAIActions.setAI(aiConfig));
+    expect(refreshed.hideRules).toEqual(state.hideRules);
 
     const shown = AiTroubleshootingStateReducer(
-      hidden,
-      ChatAIActions.showTroubleshootingIssue({ id: 'parent', subProblemIds: ['sub-1', 'sub-2'] })
+      AiTroubleshootingStateReducer(refreshed, ChatAIActions.showTroubleshootingNamespace('bookinfo')),
+      ChatAIActions.showTroubleshootingResourceType('service')
     );
-    expect(shown.hiddenSubProblemIds).toEqual(['already']);
+    expect(shown.hideRules).toEqual({
+      namespaces: [],
+      problemIds: ['prob-1'],
+      resourceTypes: [],
+      ruleIds: ['dp-resource-unhealthy']
+    });
+    expect(sessionStorage.getItem(HIDDEN_PROBLEMS_RULES_KEY)).toBe(JSON.stringify(shown.hideRules));
+
+    const cleared = AiTroubleshootingStateReducer(shown, ChatAIActions.clearTroubleshootingHideRules());
+    expect(cleared.hideRules).toEqual(emptyTroubleshootingHideRules());
+    expect(sessionStorage.getItem(HIDDEN_PROBLEMS_RULES_KEY)).toBe(JSON.stringify(emptyTroubleshootingHideRules()));
   });
 
   it('stores the troubleshooting scan and keeps it when AI config is refreshed', () => {
-    const issues = [
+    const problems = [
       {
         category: 'data_plane',
         id: 'dp-1',
-        problem: 'Reviews is unhealthy',
-        subProblems: []
+        impact: 'Reviews is unhealthy',
+        namespace: 'bookinfo',
+        problem: 'health is DEGRADED',
+        ruleId: 'dp-resource-unhealthy',
+        target: 'Workload: bookinfo/reviews',
+        title: 'Workload "reviews" is DEGRADED'
       }
     ];
     const stored = AiTroubleshootingStateReducer(
       INITIAL_TROUBLESHOOTING_STATE,
-      ChatAIActions.setTroubleshootingIssues(issues)
+      ChatAIActions.setTroubleshootingProblems(problems)
     );
     expect(stored.loaded).toBe(true);
     expect(stored.error).toBe('');
-    expect(stored.issues).toEqual(issues);
+    expect(stored.problems).toEqual(problems);
 
     const failed = AiTroubleshootingStateReducer(stored, ChatAIActions.setTroubleshootingError('unavailable'));
     expect(failed.loaded).toBe(true);
     expect(failed.error).toBe('unavailable');
-    expect(failed.issues).toEqual(issues);
+    expect(failed.problems).toEqual(problems);
 
     const refreshed = AiTroubleshootingStateReducer(failed, ChatAIActions.setAI(aiConfig));
-    expect(refreshed.issues).toEqual(issues);
+    expect(refreshed.problems).toEqual(problems);
   });
 
-  it.each([
-    ['loginRequest', LoginActions.loginRequest()],
-    ['logoutSuccess', LoginActions.logoutSuccess()],
-    ['sessionExpired', LoginActions.sessionExpired()]
-  ])('clears scan results on %s', (_name, action) => {
-    sessionStorage.setItem(HIDDEN_SUBPROBLEM_IDS_KEY, JSON.stringify(['sub-1']));
+  it('clears stale scan results on loginRequest while preserving hide rules across page reloads', () => {
+    const savedRules = {
+      namespaces: ['bookinfo'],
+      problemIds: ['prob-1'],
+      resourceTypes: ['service'],
+      ruleIds: ['dp-resource-unhealthy']
+    };
+    sessionStorage.setItem(HIDDEN_PROBLEMS_RULES_KEY, JSON.stringify(savedRules));
+
     const stored = AiTroubleshootingStateReducer(
       {
         error: 'previous',
-        hiddenSubProblemIds: ['sub-1'],
-        issues: [
+        hideRules: savedRules,
+        loaded: true,
+        problems: [
           {
             category: 'data_plane',
             id: 'dp-1',
-            problem: 'Reviews is unhealthy',
-            subProblems: []
+            impact: 'Reviews is unhealthy',
+            namespace: 'bookinfo',
+            problem: 'health is DEGRADED',
+            ruleId: 'dp-resource-unhealthy',
+            target: 'Workload: bookinfo/reviews',
+            title: 'Workload "reviews" is DEGRADED'
           }
-        ],
-        loaded: true
+        ]
+      },
+      LoginActions.loginRequest()
+    );
+
+    expect(stored).toEqual({
+      error: '',
+      hideRules: savedRules,
+      loaded: false,
+      problems: []
+    });
+    expect(sessionStorage.getItem(HIDDEN_PROBLEMS_RULES_KEY)).toBe(JSON.stringify(savedRules));
+  });
+
+  it.each([
+    ['logoutSuccess', LoginActions.logoutSuccess()],
+    ['sessionExpired', LoginActions.sessionExpired()]
+  ])('clears scan results and hide rules on %s', (_name, action) => {
+    sessionStorage.setItem(
+      HIDDEN_PROBLEMS_RULES_KEY,
+      JSON.stringify({
+        namespaces: ['bookinfo'],
+        problemIds: ['prob-1'],
+        resourceTypes: ['service'],
+        ruleIds: ['dp-resource-unhealthy']
+      })
+    );
+    const stored = AiTroubleshootingStateReducer(
+      {
+        error: 'previous',
+        hideRules: {
+          namespaces: ['bookinfo'],
+          problemIds: ['prob-1'],
+          resourceTypes: ['service'],
+          ruleIds: ['dp-resource-unhealthy']
+        },
+        loaded: true,
+        problems: [
+          {
+            category: 'data_plane',
+            id: 'dp-1',
+            impact: 'Reviews is unhealthy',
+            namespace: 'bookinfo',
+            problem: 'health is DEGRADED',
+            ruleId: 'dp-resource-unhealthy',
+            target: 'Workload: bookinfo/reviews',
+            title: 'Workload "reviews" is DEGRADED'
+          }
+        ]
       },
       action
     );
 
     expect(stored).toEqual({
       error: '',
-      hiddenSubProblemIds: [],
-      issues: [],
-      loaded: false
+      hideRules: emptyTroubleshootingHideRules(),
+      loaded: false,
+      problems: []
     });
-    expect(sessionStorage.getItem(HIDDEN_SUBPROBLEM_IDS_KEY)).toBe('[]');
+    expect(sessionStorage.getItem(HIDDEN_PROBLEMS_RULES_KEY)).toBe(JSON.stringify(emptyTroubleshootingHideRules()));
   });
 });

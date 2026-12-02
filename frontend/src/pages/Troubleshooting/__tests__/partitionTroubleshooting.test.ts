@@ -1,105 +1,100 @@
-import type { TroubleshootingIssue } from 'types/Chatbot';
+import type { TroubleshootingHideRules, TroubleshootingProblem } from 'types/Chatbot';
+import { emptyTroubleshootingHideRules } from 'utils/TroubleshootingStorage';
 import {
-  cleanSubProblemIssueText,
-  filterAndGroupTroubleshootingIssues,
-  hiddenProblemsTitle,
-  isRedundantSubProblemImpact,
+  cleanProblemText,
+  countActiveHideRules,
+  getProblemHideReasons,
+  isRedundantProblemImpact,
+  matchesProblemSearch,
   parseTroubleshootingTarget,
-  partitionTroubleshootingIssues,
-  summarizeTroubleshootingIssues,
-  troubleshootingDetectedTitle
+  partitionTroubleshootingProblems,
+  summarizeTroubleshootingProblems,
+  troubleshootingDetail
 } from '../partitionTroubleshooting';
 
-const issue = (id: string, subProblems: TroubleshootingIssue['subProblems']): TroubleshootingIssue => ({
+const makeProblem = (overrides: Partial<TroubleshootingProblem> = {}): TroubleshootingProblem => ({
   category: 'data_plane',
-  id,
-  problem: `Problem ${id}`,
-  subProblems
+  id: 'dp-default-bookinfo-workload-reviews',
+  impact: 'Workload is unhealthy',
+  namespace: 'bookinfo',
+  problem: 'health is DEGRADED',
+  resource: { kind: 'Deployment', name: 'reviews', namespace: 'bookinfo', type: 'workload' },
+  ruleId: 'dp-resource-unhealthy',
+  severity: 'warning',
+  target: 'Workload (Deployment): bookinfo/reviews',
+  title: 'Workload "reviews" is DEGRADED',
+  ...overrides
 });
 
-describe('partitionTroubleshootingIssues', () => {
-  it('keeps a parent with no subproblems in the visible list', () => {
-    const parent = issue('parent', []);
-    const partitioned = partitionTroubleshootingIssues([parent], ['missing']);
+describe('partitionTroubleshootingProblems', () => {
+  it('partitions problems by id, ruleId, namespace, and resourceType', () => {
+    const p1 = makeProblem({
+      id: 'p1',
+      namespace: 'bookinfo',
+      resource: { name: 'productpage', namespace: 'bookinfo', type: 'service' },
+      ruleId: 'dp-resource-unhealthy',
+      severity: 'critical'
+    });
+    const p2 = makeProblem({
+      id: 'p2',
+      namespace: 'alpha',
+      resource: { name: 'details', namespace: 'alpha', type: 'workload' },
+      ruleId: 'mesh-missing-sidecar',
+      severity: 'warning'
+    });
+    const p3 = makeProblem({
+      category: 'observability_stack',
+      id: 'obs-prometheus',
+      namespace: undefined,
+      resource: { kind: 'ObservabilityComponent', name: 'Prometheus', type: 'observability' },
+      ruleId: 'obs-unreachable',
+      severity: 'critical',
+      target: 'Prometheus',
+      title: 'Prometheus is UNREACHABLE'
+    });
 
-    expect(partitioned.visible).toEqual([parent]);
-    expect(partitioned.hidden).toEqual([]);
-  });
+    const rules: TroubleshootingHideRules = {
+      ...emptyTroubleshootingHideRules(),
+      namespaces: ['bookinfo'],
+      resourceTypes: ['observability']
+    };
 
-  it('duplicates a parent when only some subproblems are hidden', () => {
-    const parent = issue('parent', [
-      { id: 'visible', impact: 'ok', issue: 'shown', severity: 'warning', target: 'reviews-v1' },
-      { id: 'hidden', impact: 'bad', issue: 'stored', severity: 'critical', target: 'reviews-v2' }
-    ]);
+    const partitioned = partitionTroubleshootingProblems([p1, p2, p3], rules);
+    expect(partitioned.visible.map(p => p.id)).toEqual(['p2']);
+    expect(partitioned.hidden.map(p => p.id)).toEqual(['p1', 'obs-prometheus']);
+    expect(getProblemHideReasons(p1, rules)).toEqual([{ kind: 'namespace', value: 'bookinfo' }]);
+    expect(getProblemHideReasons(p3, rules)).toEqual([{ kind: 'resourceType', value: 'observability' }]);
+    expect(countActiveHideRules(rules)).toBe(2);
 
-    const partitioned = partitionTroubleshootingIssues([parent], ['hidden', 'stale-id']);
-
-    expect(partitioned.visible).toEqual([{ ...parent, subProblems: [parent.subProblems[0]] }]);
-    expect(partitioned.hidden).toEqual([{ ...parent, subProblems: [parent.subProblems[1]] }]);
-    expect(parent.subProblems).toHaveLength(2);
-  });
-
-  it('hides a parent and every subproblem when the parent id is hidden', () => {
-    const parent = issue('parent', [
-      { id: 'visible', impact: 'ok', issue: 'shown', severity: 'warning', target: 'reviews-v1' },
-      { id: 'kept', impact: 'bad', issue: 'stored', severity: 'critical', target: 'reviews-v2' }
-    ]);
-
-    const partitioned = partitionTroubleshootingIssues([parent], ['parent']);
-
-    expect(partitioned.visible).toEqual([]);
-    expect(partitioned.hidden).toEqual([parent]);
-  });
-
-  it('hides a parent that has no subproblems', () => {
-    const parent = issue('parent', []);
-    const partitioned = partitionTroubleshootingIssues([parent], ['parent']);
-
-    expect(partitioned.visible).toEqual([]);
-    expect(partitioned.hidden).toEqual([parent]);
-  });
-
-  it('moves a parent to the hidden list when every subproblem is hidden', () => {
-    const parent = issue('parent', [{ id: 'hidden', impact: 'bad', issue: 'stored', target: 'reviews' }]);
-    const partitioned = partitionTroubleshootingIssues([parent], ['hidden']);
-
-    expect(partitioned.visible).toEqual([]);
-    expect(partitioned.hidden).toHaveLength(1);
+    const byRule = partitionTroubleshootingProblems([p1, p2], {
+      ...emptyTroubleshootingHideRules(),
+      ruleIds: ['mesh-missing-sidecar']
+    });
+    expect(byRule.visible.map(p => p.id)).toEqual(['p1']);
+    expect(byRule.hidden.map(p => p.id)).toEqual(['p2']);
   });
 });
 
-describe('troubleshooting summary text', () => {
-  it('counts visible problems and subproblem severities', () => {
-    const summary = summarizeTroubleshootingIssues([
-      issue('parent', [
-        { id: 'a', impact: '', issue: '', severity: 'critical', target: 'a' },
-        { id: 'b', impact: '', issue: '', severity: 'warning', target: 'b' },
-        { id: 'c', impact: '', issue: '', severity: 'info', target: 'c' }
-      ])
+describe('troubleshooting helpers', () => {
+  it('summarizes problem severities', () => {
+    const summary = summarizeTroubleshootingProblems([
+      makeProblem({ id: 'a', severity: 'critical' }),
+      makeProblem({ id: 'b', severity: 'warning' }),
+      makeProblem({ id: 'c', severity: 'info' })
     ]);
 
-    expect(summary).toEqual({ critical: 1, problems: 1, subproblems: 3, warning: 1 });
-    // The test i18n stub keeps {{count}} and appends the options. Singular copy has no placeholder.
-    const title = troubleshootingDetectedTitle(summary);
-    expect(title).toContain('Troubleshooting: 1 problem detected');
-    expect(title).toContain('{{count}} subproblems {"count":3}');
-    expect(title).toContain('{{count}} critical {"count":1}');
-    expect(title).toContain('{{count}} warning {"count":1}');
-    expect(troubleshootingDetectedTitle({ critical: 0, problems: 2, subproblems: 1, warning: 0 })).toContain(
-      '1 subproblem'
-    );
-    const hiddenTitle = hiddenProblemsTitle({ critical: 1, problems: 1, subproblems: 1, warning: 0 });
-    expect(hiddenTitle).toContain('Hidden problems: 1 problem detected');
-    expect(hiddenTitle).toContain('1 subproblem');
-    expect(hiddenTitle).toContain('{{count}} critical {"count":1}');
+    expect(summary).toEqual({ critical: 1, problems: 3, warning: 1 });
+    expect(troubleshootingDetail(summary)).toContain('{{count}} problems detected {"count":3}');
+    expect(troubleshootingDetail(summary)).toContain('{{count}} critical {"count":1}');
+    expect(troubleshootingDetail(summary)).toContain('{{count}} warning {"count":1}');
   });
 
-  it('parses target badges, namespaces, and cleans redundant issue/impact text', () => {
-    const drSub = {
+  it('parses structured resources and cleans redundant text', () => {
+    const drProb = makeProblem({
+      category: 'istio_objects',
       checks: [{ code: 'KIA0203', message: 'No matching host', severity: 'critical' }],
       id: 'istio-bookinfo-destinationrule-reviews',
       impact: 'DestinationRule "reviews" in namespace "bookinfo" fails validation.',
-      issue: 'DestinationRule "reviews" fails validation',
       istioObject: {
         group: 'networking.istio.io',
         kind: 'DestinationRule',
@@ -107,104 +102,67 @@ describe('troubleshooting summary text', () => {
         namespace: 'bookinfo',
         version: 'v1'
       },
+      problem: 'DestinationRule "reviews" fails validation',
+      resource: {
+        group: 'networking.istio.io',
+        kind: 'DestinationRule',
+        name: 'reviews',
+        namespace: 'bookinfo',
+        type: 'istio',
+        version: 'v1'
+      },
+      ruleId: 'istio-validation-failed',
       severity: 'critical',
       target: 'DestinationRule: bookinfo/reviews'
-    };
+    });
 
-    const parsed = parseTroubleshootingTarget(drSub);
+    const parsed = parseTroubleshootingTarget(drProb);
     expect(parsed).toEqual({
       badgeKey: 'DestinationRule',
       kind: 'DestinationRule',
       name: 'reviews',
-      namespace: 'bookinfo'
+      namespace: 'bookinfo',
+      resourceType: 'istio'
     });
-    expect(cleanSubProblemIssueText(drSub, parsed)).toBe('fails validation');
-    expect(isRedundantSubProblemImpact(drSub)).toBe(true);
+    expect(cleanProblemText(drProb, parsed)).toBe('fails validation');
+    expect(isRedundantProblemImpact(drProb)).toBe(true);
 
-    const wlSub = {
-      id: 'dp-wl',
+    const wlProb = makeProblem({
       impact: 'Workload (Deployment) "reviews-v2" in namespace "bookinfo" is not healthy. (mesh mode: Sidecar)',
-      issue: 'health is DEGRADED',
-      severity: 'warning',
-      target: 'Workload (Deployment): bookinfo/reviews-v2'
-    };
-    const parsedWl = parseTroubleshootingTarget(wlSub);
+      problem: 'health is DEGRADED',
+      resource: { kind: 'Deployment', name: 'reviews-v2', namespace: 'bookinfo', type: 'workload' }
+    });
+    const parsedWl = parseTroubleshootingTarget(wlProb);
     expect(parsedWl).toEqual({
       badgeKey: 'Workload',
       k8sKind: 'Deployment',
-      kind: 'Workload (Deployment)',
+      kind: 'Deployment',
       name: 'reviews-v2',
-      namespace: 'bookinfo'
+      namespace: 'bookinfo',
+      resourceType: 'workload'
     });
-    expect(isRedundantSubProblemImpact(wlSub)).toBe(false);
+    expect(isRedundantProblemImpact(wlProb)).toBe(false);
 
-    const shaSub = {
-      id: 'mesh-ver',
-      impact: 'Full SHA in impact',
-      issue:
+    const shaProb = makeProblem({
+      problem:
         'proxy version a7556f3c898f59f6bff392afb1debc5081f59044b679e80957ed3b24d26e0eaa differs from control plane 1.31.1',
-      severity: 'warning',
-      target: 'Workload (Deployment): bookinfo/details-v1'
-    };
-    expect(cleanSubProblemIssueText(shaSub, parseTroubleshootingTarget(shaSub))).toBe(
+      resource: { kind: 'Deployment', name: 'details-v1', namespace: 'bookinfo', type: 'workload' }
+    });
+    expect(cleanProblemText(shaProb, parseTroubleshootingTarget(shaProb))).toBe(
       'proxy version a7556f3c... differs from control plane 1.31.1'
     );
   });
 
-  it('filters by severity and search query and groups by namespace or severity', () => {
-    const issues: TroubleshootingIssue[] = [
-      {
-        category: 'data_plane',
-        id: 'dp-bookinfo',
-        problem: 'Namespace bookinfo is DEGRADED',
-        subProblems: [
-          {
-            id: 'sp-crit',
-            impact: 'Crash',
-            issue: 'pod status is CrashLoopBackOff',
-            severity: 'critical',
-            target: 'Pod: bookinfo/reviews-v2-pod'
-          },
-          {
-            id: 'sp-warn',
-            impact: 'Missing sidecar',
-            issue: 'missing Istio sidecar',
-            severity: 'warning',
-            target: 'Workload (Deployment): alpha/details-v1'
-          }
-        ]
-      }
-    ];
-
-    const criticalOnly = filterAndGroupTroubleshootingIssues(issues, {
-      groupBy: 'category',
-      search: '',
-      severityFilter: 'critical'
+  it('matches search queries against ruleId, check codes, namespaces, and resource names', () => {
+    const prob = makeProblem({
+      checks: [{ code: 'KIA1107', message: 'Subset not found', path: 'spec/http[0]' }],
+      namespace: 'alpha',
+      ruleId: 'istio-validation-warning'
     });
-    expect(criticalOnly).toHaveLength(1);
-    expect(criticalOnly[0].subProblems).toHaveLength(1);
-    expect(criticalOnly[0].subProblems[0].id).toBe('sp-crit');
 
-    const bySearch = filterAndGroupTroubleshootingIssues(issues, {
-      groupBy: 'category',
-      search: 'alpha',
-      severityFilter: 'all'
-    });
-    expect(bySearch[0].subProblems).toHaveLength(1);
-    expect(bySearch[0].subProblems[0].id).toBe('sp-warn');
-
-    const byNamespace = filterAndGroupTroubleshootingIssues(issues, {
-      groupBy: 'namespace',
-      search: '',
-      severityFilter: 'all'
-    });
-    expect(byNamespace.map(g => g.problem)).toEqual(['Namespace: alpha', 'Namespace: bookinfo']);
-
-    const bySeverity = filterAndGroupTroubleshootingIssues(issues, {
-      groupBy: 'severity',
-      search: '',
-      severityFilter: 'all'
-    });
-    expect(bySeverity.map(g => g.problem)).toEqual(['Critical issues', 'Warning issues']);
+    expect(matchesProblemSearch(prob, 'kia1107')).toBe(true);
+    expect(matchesProblemSearch(prob, 'alpha')).toBe(true);
+    expect(matchesProblemSearch(prob, 'istio-validation-warning')).toBe(true);
+    expect(matchesProblemSearch(prob, 'nonexistent')).toBe(false);
   });
 });

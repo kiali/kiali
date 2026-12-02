@@ -91,10 +91,12 @@ type StatefulFiltersProps = ReduxProps & {
   initialFilters: FilterType[];
   initialToggles?: ToggleType[];
   onColumnManagementClick?: () => void;
-  onFilterChange: (active: ActiveFiltersInfo) => void;
+  onFilterChange?: (active: ActiveFiltersInfo) => void;
   onToggleChange?: (active: ActiveTogglesInfo) => void;
   ref?: React.RefObject<StatefulFiltersComponent>;
   toolbarClass?: string;
+  /** The current URL filters when the page owns filter state. */
+  urlFilters?: ActiveFiltersInfo;
 };
 
 interface StatefulFiltersState {
@@ -202,7 +204,9 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
     super(props);
     this.textInputRef = React.createRef<HTMLInputElement>();
     this.state = {
-      activeFilters: this.props.cleanState ? { filters: [], op: 'or' } : FilterSelected.init(this.props.initialFilters),
+      activeFilters:
+        this.props.urlFilters ??
+        (this.props.cleanState ? { filters: [], op: 'or' } : FilterSelected.init(this.props.initialFilters)),
       activeToggles: Toggles.init(this.props.initialToggles ?? []),
       currentFilterType: this.props.initialFilters[0],
       filterTypes: this.props.initialFilters,
@@ -231,7 +235,8 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
       })
     ) {
       const current = this.getCurrentFilterTypes();
-      const active = FilterHelper.setFiltersToURL(this.props.initialFilters, this.state.activeFilters);
+      const active =
+        this.props.urlFilters ?? FilterHelper.setFiltersToURL(this.props.initialFilters, this.state.activeFilters);
 
       this.setState({
         currentFilterType: current,
@@ -240,6 +245,10 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
       });
 
       this.loadDynamicFilters();
+    } else if (this.props.urlFilters) {
+      if (this.props.urlFilters !== prevProps.urlFilters) {
+        this.setState({ activeFilters: this.props.urlFilters });
+      }
     } else if (
       !this.props.cleanState &&
       !FilterHelper.filtersMatchURL(this.state.filterTypes, this.state.activeFilters)
@@ -271,9 +280,11 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
 
   updateActiveFilters = (activeFilters: ActiveFiltersInfo): void => {
     const cleanFilters = FilterHelper.setFiltersToURL(this.state.filterTypes, activeFilters);
-    FilterSelected.setSelected(cleanFilters);
+    if (!this.props.urlFilters) {
+      FilterSelected.setSelected(cleanFilters);
+    }
     this.setState({ activeFilters: cleanFilters, currentValue: '' });
-    this.props.onFilterChange(cleanFilters);
+    this.props.onFilterChange?.(cleanFilters);
   };
 
   filterAdded = (field: FilterType, value: string): void => {

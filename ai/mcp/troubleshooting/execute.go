@@ -10,7 +10,7 @@ import (
 	"github.com/kiali/kiali/ai/mcputil"
 )
 
-func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(ki *mcputil.KialiInterface, args map[string]any) (any, int) {
 	clusterName := mcputil.GetStringOrDefault(args, ki.Conf.KubernetesConfig.ClusterName, "clusterName")
 	namespace := strings.TrimSpace(mcputil.GetStringArg(args, "namespace"))
 
@@ -29,81 +29,71 @@ func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface
 		return "unexpected mesh status response type", http.StatusInternalServerError
 	}
 
-	issues := collectIssues(ki, summary, clusterName, namespace)
-	if issues == nil {
-		issues = []Issue{}
+	problems := collectProblems(ki, summary, clusterName, namespace)
+	if problems == nil {
+		problems = []Problem{}
 	}
-	allowSuggestions := suggestionsAllowed(ki)
-	if !allowSuggestions {
-		clearSuggestedActions(issues)
+	if !suggestionsAllowed(ki) {
+		clearSuggestedActions(problems)
 	}
 
-	return issues, http.StatusOK
+	return problems, http.StatusOK
 }
 
-func collectIssues(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSummaryFormatted, cluster, namespace string) []Issue {
+func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSummaryFormatted, cluster, namespace string) []Problem {
 	seenTargets := make(map[string]bool)
-	var issues []Issue
-	if issue := controlPlaneIssue(summary.Components.ControlPlane, cluster, seenTargets); issue != nil {
-		issues = append(issues, *issue)
-	}
-	// Data-plane resource lists, Istio object gets, Ambient policy checks, and traffic graph queries
-	// all hit the API. Run them together and share one lookup limit so a large mesh does not
-	// multiply the number of in-flight reads.
-	sem := make(chan struct{}, troubleshootingLookupParallelism)
-	var dataPlane []Issue
-	var istio *Issue
-	var ambientSubs []SubProblem
-	var trafficSubs []SubProblem
-	var plaintextSubs []SubProblem
-	var mtlsSubs []SubProblem
-	var promScrapeSubs []SubProblem
+	var problems []Problem
 
-	nsMeta := fetchNamespaceMetadata(ki, cluster, sem)
-	mtlsSubs = namespaceMTLSSubProblems(summary.Components.DataPlane.MonitoredNamespaces, nsMeta, cluster, namespace)
+	problems = append(problems, controlPlaneProblems(summary.Components.ControlPlane, cluster, seenTargets)...)
+
+	// Data-plane resource lists, Istio config/validations, Ambient policy checks, and traffic graph queries
+	// hit Kiali caches/APIs. Run them together and share one lookup semaphore so a large mesh does not
+	// multiply concurrent reads.
+	sem := make(chan struct{}, troubleshootingLookupParallelism)
+	var dataPlane []Problem
+	var istio []Problem
+	var ambient []Problem
+	var traffic []Problem
+	var plaintext []Problem
+	var promScrape []Problem
+
+	nsMeta := fetchNamespaceMetadata(ki, cluster, namespace)
+	mtls := namespaceMTLSProblems(summary.Components.DataPlane.MonitoredNamespaces, nsMeta, cluster, namespace)
 
 	var wg sync.WaitGroup
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
-		dataPlane = dataPlaneIssues(ki, summary.Components.DataPlane, summary.Environment.IstioVersion, nsMeta, cluster, namespace, seenTargets, sem)
+		dataPlane = dataPlaneProblems(ki, summary.Components.DataPlane, summary.Environment.IstioVersion, nsMeta, cluster, namespace, seenTargets, sem)
 	}()
 	go func() {
 		defer wg.Done()
-		istio = istioObjectsIssue(ki, cluster, namespace, sem)
+		istio = istioProblems(ki, cluster, namespace)
 	}()
 	go func() {
 		defer wg.Done()
-		ambientSubs = ambientPolicySubProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, sem)
+		ambient = ambientPolicyProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, sem)
 	}()
 	go func() {
 		defer wg.Done()
-		trafficSubs, plaintextSubs, promScrapeSubs = trafficGraphSubProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, sem)
+		traffic, plaintext, promScrape = trafficGraphProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, sem)
 	}()
 	wg.Wait()
 
-	issues = append(issues, dataPlane...)
-	// Istio object validation stays in its own category, even when the same namespace is also an unhealthy data plane.
-	if istio != nil {
-		issues = append(issues, *istio)
-	}
-	if secIssue := buildSecurityIssue(ambientSubs, mtlsSubs, plaintextSubs, namespace); secIssue != nil {
-		issues = append(issues, *secIssue)
-	}
-	if trfIssue := buildTrafficIssue(trafficSubs, namespace); trfIssue != nil {
-		issues = append(issues, *trfIssue)
-	}
-	if issue := observabilityIssue(summary.Components.ObservabilityStack, summary.CriticalAlerts, promScrapeSubs, seenTargets); issue != nil {
-		issues = append(issues, *issue)
-	}
-	if issue := connectivityIssue(summary.ConnectivityGraph, summary.CriticalAlerts, cluster, namespace, seenTargets); issue != nil {
-		issues = append(issues, *issue)
-	}
-	return issues
+	problems = append(problems, dataPlane...)
+	problems = append(problems, istio...)
+	problems = append(problems, ambient...)
+	problems = append(problems, mtls...)
+	problems = append(problems, plaintext...)
+	problems = append(problems, traffic...)
+	problems = append(problems, observabilityProblems(summary.Components.ObservabilityStack, summary.CriticalAlerts, promScrape, seenTargets)...)
+	problems = append(problems, connectivityProblems(summary.ConnectivityGraph, summary.CriticalAlerts, cluster, namespace, seenTargets)...)
+
+	return problems
 }
 
-func controlPlaneIssue(cp get_mesh_status.MeshSummaryControlPlane, cluster string, seenTargets map[string]bool) *Issue {
-	var subs []SubProblem
+func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster string, seenTargets map[string]bool) []Problem {
+	var problems []Problem
 	for _, node := range cp.Nodes {
 		if cluster != "" && node.Cluster != "" && node.Cluster != cluster {
 			continue
@@ -116,42 +106,58 @@ func controlPlaneIssue(cp get_mesh_status.MeshSummaryControlPlane, cluster strin
 			target = node.Namespace + "/" + node.Name
 		}
 		markSeen(seenTargets, node.Name, target)
-		sub := newSubProblemWithSeverity(
+		nodeCluster := node.Cluster
+		if nodeCluster == "" {
+			nodeCluster = cluster
+		}
+		p := newProblemWithSeverity(
 			controlPlaneNodeID(node.Cluster, node.Namespace, node.Name),
+			CategoryControlPlane,
+			RuleControlPlaneUnhealthy,
+			fmt.Sprintf("Control plane component is %s", node.Status),
 			"Control plane: "+target,
 			fmt.Sprintf("status is %s", node.Status),
 			"Mesh configuration, xDS synchronization, and sidecar injection may be impaired.",
 			severityForHealth(node.Status),
 		)
-		sub.SuggestedPrompt = fmt.Sprintf(
+		p.Cluster = nodeCluster
+		p.Namespace = node.Namespace
+		p.Resource = &ResourceRef{
+			Kind:      "ControlPlane",
+			Name:      node.Name,
+			Namespace: node.Namespace,
+			Type:      ResourceTypeControlPlane,
+		}
+		p.SuggestedPrompt = fmt.Sprintf(
 			"Analyze why control plane component %s (cluster %q) is reporting status %q. Use get_mesh_status and get_logs (in namespace %q for workload %q with severity=\"ERROR,WARN\") to identify the root cause.",
 			target, node.Cluster, node.Status, node.Namespace, node.Name,
 		)
-		subs = append(subs, sub)
+		problems = append(problems, p)
 	}
-	if len(subs) == 0 && !isHealthyStatus(cp.Status) {
+	if len(problems) == 0 && !isHealthyStatus(cp.Status) {
 		markSeen(seenTargets, "istiod", "control plane")
-		subs = append(subs, newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			idControlPlaneStatus,
+			CategoryControlPlane,
+			RuleControlPlaneStatus,
+			fmt.Sprintf("Control plane is %s", cp.Status),
 			"Control plane",
 			fmt.Sprintf("status is %s", cp.Status),
 			"Mesh configuration and sidecar injection may be impaired.",
 			severityForHealth(cp.Status),
-		))
+		)
+		p.Cluster = cluster
+		p.Resource = &ResourceRef{
+			Kind: "ControlPlane",
+			Name: "Control plane",
+			Type: ResourceTypeControlPlane,
+		}
+		problems = append(problems, p)
 	}
-	if len(subs) == 0 {
-		return nil
-	}
-	return &Issue{
-		ID:          idControlPlane,
-		Category:    CategoryControlPlane,
-		Problem:     fmt.Sprintf("Control plane is %s", displayStatus(cp.Status, subs)),
-		Description: "One or more Istio control plane components are not healthy.",
-		SubProblems: subs,
-	}
+	return problems
 }
 
-func dataPlaneIssues(
+func dataPlaneProblems(
 	ki *mcputil.KialiInterface,
 	dp get_mesh_status.MeshSummaryDataPlane,
 	controlPlaneVersion string,
@@ -159,7 +165,7 @@ func dataPlaneIssues(
 	cluster, namespace string,
 	seenTargets map[string]bool,
 	sem chan struct{},
-) []Issue {
+) []Problem {
 	var pending []unhealthyNamespace
 	var targets []string
 	var health []string
@@ -197,7 +203,7 @@ func dataPlaneIssues(
 	}
 	found := analyzeMonitoredNamespaces(ki, pending, controlPlaneVersion, sem)
 
-	var issues []Issue
+	var problems []Problem
 	for i, ns := range pending {
 		nsHealthy := isHealthyStatus(health[i])
 		if nsHealthy && len(found[i]) == 0 {
@@ -205,52 +211,57 @@ func dataPlaneIssues(
 		}
 		markSeen(seenTargets, ns.Name)
 		if nsHealthy {
-			issues = append(issues, Issue{
-				ID:          dataPlaneNamespaceID(ns.Cluster, ns.Name),
-				Category:    CategoryDataPlane,
-				Problem:     fmt.Sprintf("Namespace %q has workload or configuration anomalies", ns.Name),
-				Description: fmt.Sprintf("Anomalies were detected in data plane namespace %q.", ns.Name),
-				SubProblems: found[i],
-			})
+			problems = append(problems, found[i]...)
 			continue
 		}
-		nsSub := newSubProblemWithSeverity(
-			dataPlaneNamespaceSubProblemID(ns.Cluster, ns.Name),
+		nsProb := newProblemWithSeverity(
+			dataPlaneNamespaceID(ns.Cluster, ns.Name),
+			CategoryDataPlane,
+			RuleDataPlaneNamespaceUnhealthy,
+			fmt.Sprintf("Namespace %q is %s", ns.Name, health[i]),
 			"Namespace: "+targets[i],
 			fmt.Sprintf("health is %s", health[i]),
 			"Workloads, services, or apps in this namespace may be failing or degraded.",
 			severityForHealth(health[i]),
 		)
-		subs := namespaceFindings(nsSub, found[i], nil)
-		issues = append(issues, Issue{
-			ID:          dataPlaneNamespaceID(ns.Cluster, ns.Name),
-			Category:    CategoryDataPlane,
-			Problem:     fmt.Sprintf("Namespace %q is %s", ns.Name, health[i]),
-			Description: fmt.Sprintf("The mesh status reports the data plane namespace %q is %s.", ns.Name, health[i]),
-			SubProblems: subs,
-		})
+		nsProb.Cluster = ns.Cluster
+		nsProb.Namespace = ns.Name
+		nsProb.Resource = &ResourceRef{
+			Kind:      "Namespace",
+			Name:      ns.Name,
+			Namespace: ns.Name,
+			Type:      ResourceTypeNamespace,
+		}
+		problems = append(problems, namespaceFindings(nsProb, found[i], nil)...)
 	}
-	if ztunnelIssue := buildZtunnelIssue(dp.Ztunnel, seenTargets); ztunnelIssue != nil {
-		issues = append(issues, *ztunnelIssue)
-	}
-	return issues
+	problems = append(problems, buildZtunnelProblems(dp.Ztunnel, cluster, seenTargets)...)
+	return problems
 }
 
-func buildZtunnelIssue(ztunnel *get_mesh_status.MeshSummaryZtunnel, seenTargets map[string]bool) *Issue {
+func buildZtunnelProblems(ztunnel *get_mesh_status.MeshSummaryZtunnel, cluster string, seenTargets map[string]bool) []Problem {
 	if ztunnel == nil {
 		return nil
 	}
-	var subs []SubProblem
+	var problems []Problem
 	if !isHealthyStatus(ztunnel.DaemonSet.Status) {
-		sub := newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			idDataPlaneZtunnelDS,
+			CategoryDataPlane,
+			RuleDataPlaneZtunnelDS,
+			fmt.Sprintf("ztunnel DaemonSet is %s", ztunnel.DaemonSet.Status),
 			"DaemonSet: ztunnel",
 			fmt.Sprintf("status is %s (%d/%d pods ready)",
 				ztunnel.DaemonSet.Status, ztunnel.DaemonSet.ReadyPods, ztunnel.DaemonSet.DesiredPods),
 			"Ambient L4 traffic and HBONE mTLS tunneling may be disrupted.",
 			severityForHealth(ztunnel.DaemonSet.Status),
 		)
-		subs = append(subs, sub)
+		p.Cluster = cluster
+		p.Resource = &ResourceRef{
+			Kind: "DaemonSet",
+			Name: "ztunnel",
+			Type: ResourceTypeZtunnel,
+		}
+		problems = append(problems, p)
 	}
 	for _, pod := range ztunnel.Pods {
 		if pod.Ready && strings.EqualFold(pod.Phase, "Running") {
@@ -260,33 +271,31 @@ func buildZtunnelIssue(ztunnel *get_mesh_status.MeshSummaryZtunnel, seenTargets 
 		if pod.Node != "" {
 			target = fmt.Sprintf("Pod: ztunnel/%s (node %s)", pod.Name, pod.Node)
 		}
-		sub := newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			dataPlaneZtunnelPodID(pod.Name),
+			CategoryDataPlane,
+			RuleDataPlaneZtunnelPod,
+			"ztunnel pod is not ready",
 			target,
 			fmt.Sprintf("phase is %s (ready=%t)", pod.Phase, pod.Ready),
 			fmt.Sprintf("Ambient ztunnel pod %q on node %q is not ready. Workloads on this node may lose L4 mesh connectivity.", pod.Name, pod.Node),
 			SeverityCritical,
 		)
-		subs = append(subs, sub)
+		p.Cluster = cluster
+		p.Resource = &ResourceRef{
+			Kind: "Pod",
+			Name: "ztunnel/" + pod.Name,
+			Type: ResourceTypeZtunnel,
+		}
+		problems = append(problems, p)
 	}
-	if len(subs) == 0 {
-		return nil
+	if len(problems) > 0 {
+		markSeen(seenTargets, "ztunnel")
 	}
-	markSeen(seenTargets, "ztunnel")
-	status := ztunnel.DaemonSet.Status
-	if isHealthyStatus(status) {
-		status = "DEGRADED"
-	}
-	return &Issue{
-		ID:          idDataPlaneZtunnel,
-		Category:    CategoryDataPlane,
-		Problem:     fmt.Sprintf("ztunnel is %s", status),
-		Description: "Ambient data plane (ztunnel) is not fully ready.",
-		SubProblems: subs,
-	}
+	return problems
 }
 
-func observabilityIssue(obs get_mesh_status.MeshSummaryObservabilityStack, alerts []get_mesh_status.MeshSummaryCriticalAlert, extraSubs []SubProblem, seenTargets map[string]bool) *Issue {
+func observabilityProblems(obs get_mesh_status.MeshSummaryObservabilityStack, alerts []get_mesh_status.MeshSummaryCriticalAlert, extra []Problem, seenTargets map[string]bool) []Problem {
 	type named struct {
 		name, status string
 	}
@@ -299,7 +308,7 @@ func observabilityIssue(obs get_mesh_status.MeshSummaryObservabilityStack, alert
 		{"OTel", obs.OTel},
 		{"Perses", obs.Perses},
 	}
-	var subs []SubProblem
+	var problems []Problem
 	for _, c := range components {
 		if strings.TrimSpace(c.status) == "" || isHealthyStatus(c.status) {
 			continue
@@ -314,29 +323,29 @@ func observabilityIssue(obs get_mesh_status.MeshSummaryObservabilityStack, alert
 			impact = alert.Impact
 		}
 		markSeen(seenTargets, c.name)
-		subs = append(subs, newSubProblemWithSeverity(
+		p := newProblemWithSeverity(
 			observabilityComponentID(c.name),
+			CategoryObservabilityStack,
+			RuleObservabilityUnreachable,
+			fmt.Sprintf("%s is %s", c.name, c.status),
 			c.name,
 			issue,
 			impact,
 			severityForHealth(c.status),
-		))
+		)
+		p.Resource = &ResourceRef{
+			Kind: "ObservabilityComponent",
+			Name: c.name,
+			Type: ResourceTypeObservability,
+		}
+		problems = append(problems, p)
 	}
-	subs = append(subs, extraSubs...)
-	if len(subs) == 0 {
-		return nil
-	}
-	return &Issue{
-		ID:          idObservability,
-		Category:    CategoryObservabilityStack,
-		Problem:     "Observability stack has unreachable or unhealthy components",
-		Description: "Kiali cannot reach one or more observability backends or metric queries failed.",
-		SubProblems: subs,
-	}
+	problems = append(problems, extra...)
+	return problems
 }
 
-func connectivityIssue(edges []get_mesh_status.MeshSummaryEdge, alerts []get_mesh_status.MeshSummaryCriticalAlert, cluster, namespace string, seenTargets map[string]bool) *Issue {
-	var subs []SubProblem
+func connectivityProblems(edges []get_mesh_status.MeshSummaryEdge, alerts []get_mesh_status.MeshSummaryCriticalAlert, cluster, namespace string, seenTargets map[string]bool) []Problem {
+	var problems []Problem
 	for _, edge := range edges {
 		if isHealthyStatus(edge.Status) {
 			continue
@@ -360,43 +369,70 @@ func connectivityIssue(edges []get_mesh_status.MeshSummaryEdge, alerts []get_mes
 			impact = alert.Impact
 		}
 		markSeen(seenTargets, edge.To)
-		subs = append(subs, newSubProblemWithSeverity(
+		target := fmt.Sprintf("%s → %s", edge.From, edge.To)
+		edgeNS := namespaceFromSlashTarget(edge.To)
+		if edgeNS == "" {
+			edgeNS = namespaceFromSlashTarget(edge.From)
+		}
+		edgeCluster := edge.ToCluster
+		if edgeCluster == "" {
+			edgeCluster = edge.FromCluster
+		}
+		if edgeCluster == "" {
+			edgeCluster = cluster
+		}
+		p := newProblemWithSeverity(
 			connectivityEdgeID(edge.From, edge.To),
-			fmt.Sprintf("%s → %s", edge.From, edge.To),
+			CategoryConnectivity,
+			RuleConnectivityUnhealthy,
+			fmt.Sprintf("Connectivity to %s is %s", edge.To, edge.Status),
+			target,
 			issue,
 			impact,
 			severityForHealth(edge.Status),
-		))
+		)
+		p.Cluster = edgeCluster
+		p.Namespace = edgeNS
+		p.Resource = &ResourceRef{
+			Kind:      "ConnectivityEdge",
+			Name:      target,
+			Namespace: edgeNS,
+			Type:      ResourceTypeConnectivity,
+		}
+		problems = append(problems, p)
 	}
-	if len(subs) == 0 {
-		return nil
-	}
-	return &Issue{
-		ID:          idConnectivity,
-		Category:    CategoryConnectivity,
-		Problem:     "Mesh connectivity problems detected",
-		Description: "One or more connections from Kiali or the control plane are not healthy.",
-		SubProblems: subs,
-	}
+	return problems
 }
 
-func newSubProblem(id, target, issue, impact string) SubProblem {
-	return newSubProblemWithSeverity(id, target, issue, impact, SeverityCritical)
+func namespaceFromSlashTarget(v string) string {
+	v = strings.TrimSpace(v)
+	ns, _, ok := strings.Cut(v, "/")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(ns)
 }
 
-func newSubProblemWithSeverity(id, target, issue, impact, severity string) SubProblem {
+func newProblem(id, category, ruleID, title, target, issue, impact string) Problem {
+	return newProblemWithSeverity(id, category, ruleID, title, target, issue, impact, SeverityCritical)
+}
+
+func newProblemWithSeverity(id, category, ruleID, title, target, issue, impact, severity string) Problem {
 	if severity == "" {
 		severity = SeverityCritical
 	}
 	prompt, actions := generateSuggestions(target, issue)
-	return SubProblem{
+	return Problem{
+		Category:         category,
 		ID:               id,
 		Impact:           impact,
-		Issue:            issue,
+		Problem:          issue,
+		RuleID:           ruleID,
 		Severity:         severity,
 		SuggestedActions: actions,
 		SuggestedPrompt:  prompt,
 		Target:           target,
+		Title:            title,
 	}
 }
 
@@ -499,14 +535,4 @@ func severityForHealth(status string) string {
 	default:
 		return SeverityCritical
 	}
-}
-
-func displayStatus(overall string, subs []SubProblem) string {
-	if strings.TrimSpace(overall) != "" && !isHealthyStatus(overall) {
-		return overall
-	}
-	if len(subs) > 0 {
-		return "not healthy"
-	}
-	return overall
 }

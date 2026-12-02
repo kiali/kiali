@@ -10,7 +10,7 @@ import type { DurationInSeconds, Password, TimeInSeconds, UserName } from '../ty
 import { HTTP_VERBS } from '../types/Common';
 import type { DashboardModel } from 'types/Dashboards';
 import type { GrafanaInfo } from '../types/GrafanaInfo';
-import type { AIUsageResponse, ChatSessionUsageResponse, TroubleshootingIssue } from '../types/Chatbot';
+import type { AIUsageResponse, ChatSessionUsageResponse, TroubleshootingProblem } from '../types/Chatbot';
 import type { GraphDefinition, GraphElementsQuery, NodeParamsType } from '../types/Graph';
 import { NodeType } from '../types/Graph';
 import type {
@@ -1606,8 +1606,8 @@ export const deleteChatConversations = (conversationIDs: string): Promise<ApiRes
   return newRequest<Record<string, string>>(HTTP_VERBS.DELETE, urls.chatDeleteConversations, { conversationIDs }, {});
 };
 
-export const getAITroubleshooting = (): Promise<ApiResponse<TroubleshootingIssue[]>> => {
-  return newRequest<TroubleshootingIssue[]>(HTTP_VERBS.POST, urls.aiTroubleshooting, {}, {});
+export const getAITroubleshooting = (): Promise<ApiResponse<TroubleshootingProblem[]>> => {
+  return newRequest<TroubleshootingProblem[]>(HTTP_VERBS.POST, urls.aiTroubleshooting, {}, {});
 };
 
 export const getAISessionUsage = (

@@ -7,7 +7,17 @@ import { kindToStringIncludeK8s } from '../../utils/IstioConfigUtils';
 import { getPagePath } from '../../utils/NavigationUtils';
 import { useKialiTranslation } from 'utils/I18nUtils';
 
-const titles = ['applications', 'istio', 'istio/new', 'mesh', 'namespaces', 'overview', 'services', 'workloads'];
+const titles = [
+  'applications',
+  'istio',
+  'istio/new',
+  'mesh',
+  'namespaces',
+  'overview',
+  'services',
+  'troubleshooting',
+  'workloads'
+];
 
 const resolvePageTitleKey = (path: string): string => {
   if (path.startsWith('istio')) {
@@ -32,6 +42,10 @@ const resolvePageTitleKey = (path: string): string => {
 
   if (path.startsWith('namespaces')) {
     return 'Namespaces';
+  }
+
+  if (path.startsWith('troubleshooting')) {
+    return 'Troubleshooting';
   }
 
   if (path.startsWith('overview')) {

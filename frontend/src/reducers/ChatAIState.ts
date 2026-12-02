@@ -6,10 +6,14 @@ import { getType } from 'types/typesafeActionsLegacy';
 import { ChatAIActions } from 'actions/ChatAIActions';
 import { LoginActions } from 'actions/LoginActions';
 import { List as ImmutableList, Map as ImmutableMap } from 'immutable';
-import type { ChatAIConfig } from 'types/Chatbot';
+import type { ChatAIConfig, TroubleshootingHideRules } from 'types/Chatbot';
 import { invalidateTroubleshootingScans } from 'services/AiTroubleshooting';
 import { readAlwaysNavigatePreference, readReviewPromptBeforeSendPreference } from 'utils/ChatAIPreferences';
-import { readHiddenSubProblemIds, writeHiddenSubProblemIds } from 'utils/TroubleshootingStorage';
+import {
+  emptyTroubleshootingHideRules,
+  readTroubleshootingHideRules,
+  writeTroubleshootingHideRules
+} from 'utils/TroubleshootingStorage';
 
 export const INITIAL_AI_RIGHT_VIEW_STATE: AIRightView = {
   allowed: false,
@@ -18,15 +22,15 @@ export const INITIAL_AI_RIGHT_VIEW_STATE: AIRightView = {
 
 export const clearedTroubleshootingState = (): TroubleshootingAIState => ({
   error: '',
-  hiddenSubProblemIds: [],
-  issues: [],
-  loaded: false
+  hideRules: emptyTroubleshootingHideRules(),
+  loaded: false,
+  problems: []
 });
 
 export const INITIAL_TROUBLESHOOTING_STATE: TroubleshootingAIState = {
   ...clearedTroubleshootingState(),
-  // Restore hide choices after a full page reload in the same browser tab.
-  hiddenSubProblemIds: readHiddenSubProblemIds()
+  // Restore hide rules after a full page reload in the same browser tab.
+  hideRules: readTroubleshootingHideRules()
 };
 
 export const INITIAL_CHAT_AI_STATE: ChatAIState = {
@@ -171,75 +175,129 @@ export const AiConsumptionStateReducer = (
   }
 };
 
-const visibilityIds = (id: string, subProblemIds: readonly string[]): string[] =>
-  [id, ...subProblemIds].filter(hiddenId => hiddenId.length > 0);
-
-const nextHiddenIds = (current: readonly string[], ids: readonly string[], hide: boolean): string[] | undefined => {
-  const hidden = new Set(current);
-  let changed = false;
-  ids.forEach(id => {
-    if (hide) {
-      if (!hidden.has(id)) {
-        hidden.add(id);
-        changed = true;
-      }
-      return;
+const updateHideRuleList = (
+  hideRules: TroubleshootingHideRules,
+  key: keyof TroubleshootingHideRules,
+  value: string,
+  add: boolean
+): TroubleshootingHideRules | undefined => {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const current = hideRules[key] ?? [];
+  if (add) {
+    if (current.includes(trimmed)) {
+      return undefined;
     }
-    if (hidden.delete(id)) {
-      changed = true;
-    }
-  });
-  return changed ? Array.from(hidden) : undefined;
+    return { ...hideRules, [key]: [...current, trimmed] };
+  }
+  if (!current.includes(trimmed)) {
+    return undefined;
+  }
+  return { ...hideRules, [key]: current.filter(item => item !== trimmed) };
 };
 
 export const AiTroubleshootingStateReducer = (
   state: TroubleshootingAIState = INITIAL_TROUBLESHOOTING_STATE,
   action: KialiAppAction
 ): TroubleshootingAIState => {
+  const hideRules = state.hideRules ?? emptyTroubleshootingHideRules();
+
   switch (action.type) {
-    case getType(ChatAIActions.setTroubleshootingIssues):
-      return updateState(state, { error: '', issues: action.payload ?? [], loaded: true });
+    case getType(ChatAIActions.setTroubleshootingProblems):
+      return updateState(state, { error: '', loaded: true, problems: action.payload ?? [] });
     case getType(ChatAIActions.setTroubleshootingError):
       return updateState(state, { error: action.payload, loaded: true });
-    case getType(ChatAIActions.hideTroubleshootingIssue): {
-      const hiddenSubProblemIds = nextHiddenIds(
-        state.hiddenSubProblemIds ?? [],
-        visibilityIds(action.payload.id, action.payload.subProblemIds),
-        true
-      );
-      return hiddenSubProblemIds ? updateState(state, { hiddenSubProblemIds }) : state;
-    }
-    case getType(ChatAIActions.hideTroubleshootingSubProblem): {
-      const hiddenSubProblemIds = state.hiddenSubProblemIds ?? [];
-      if (hiddenSubProblemIds.includes(action.payload)) {
-        return state;
+    case getType(ChatAIActions.hideTroubleshootingProblem): {
+      const next = updateHideRuleList(hideRules, 'problemIds', action.payload, true);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
       }
-      return updateState(state, { hiddenSubProblemIds: [...hiddenSubProblemIds, action.payload] });
+      return state;
     }
-    case getType(ChatAIActions.showTroubleshootingIssue): {
-      const hiddenSubProblemIds = nextHiddenIds(
-        state.hiddenSubProblemIds ?? [],
-        visibilityIds(action.payload.id, action.payload.subProblemIds),
-        false
-      );
-      return hiddenSubProblemIds ? updateState(state, { hiddenSubProblemIds }) : state;
-    }
-    case getType(ChatAIActions.showTroubleshootingSubProblem): {
-      const hiddenSubProblemIds = state.hiddenSubProblemIds ?? [];
-      if (!hiddenSubProblemIds.includes(action.payload)) {
-        return state;
+    case getType(ChatAIActions.showTroubleshootingProblem): {
+      const next = updateHideRuleList(hideRules, 'problemIds', action.payload, false);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
       }
-      return updateState(state, {
-        hiddenSubProblemIds: hiddenSubProblemIds.filter(id => id !== action.payload)
-      });
+      return state;
     }
-    // Token-auth logout keeps the SPA alive; drop the previous user's scan so the
-    // next login never shows stale results while a new scan is in flight.
-    case getType(LoginActions.loginRequest):
+    case getType(ChatAIActions.hideTroubleshootingRule): {
+      const next = updateHideRuleList(hideRules, 'ruleIds', action.payload, true);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
+    case getType(ChatAIActions.showTroubleshootingRule): {
+      const next = updateHideRuleList(hideRules, 'ruleIds', action.payload, false);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
+    case getType(ChatAIActions.hideTroubleshootingNamespace): {
+      const next = updateHideRuleList(hideRules, 'namespaces', action.payload, true);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
+    case getType(ChatAIActions.showTroubleshootingNamespace): {
+      const next = updateHideRuleList(hideRules, 'namespaces', action.payload, false);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
+    case getType(ChatAIActions.hideTroubleshootingResourceType): {
+      const next = updateHideRuleList(hideRules, 'resourceTypes', action.payload, true);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
+    case getType(ChatAIActions.showTroubleshootingResourceType): {
+      const next = updateHideRuleList(hideRules, 'resourceTypes', action.payload, false);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
+    case getType(ChatAIActions.clearTroubleshootingHideRules): {
+      const hasAny =
+        hideRules.namespaces.length > 0 ||
+        hideRules.problemIds.length > 0 ||
+        hideRules.resourceTypes.length > 0 ||
+        hideRules.ruleIds.length > 0;
+      if (hasAny) {
+        const cleared = emptyTroubleshootingHideRules();
+        writeTroubleshootingHideRules(cleared);
+        return updateState(state, { hideRules: cleared });
+      }
+      return state;
+    }
+    // Check-credentials on page reload (anonymous/header auth) also dispatches loginRequest;
+    // drop any stale scan while keeping session hide rules intact until explicit logout/expiry.
+    case getType(LoginActions.loginRequest): {
+      invalidateTroubleshootingScans();
+      return updateState(state, { error: '', loaded: false, problems: [] });
+    }
+    // Token-auth logout keeps the SPA alive; drop the previous user's scan and hide rules
+    // so the next login never sees stale results or hidden state.
     case getType(LoginActions.logoutSuccess):
     case getType(LoginActions.sessionExpired): {
       invalidateTroubleshootingScans();
-      writeHiddenSubProblemIds([]);
+      writeTroubleshootingHideRules(emptyTroubleshootingHideRules());
       return clearedTroubleshootingState();
     }
     default:
