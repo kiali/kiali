@@ -4,6 +4,7 @@ import { KialiIcon } from 'config/KialiIcon';
 import { Paths } from 'config';
 import { PFColors } from 'components/Pf/PfColors';
 import { useKialiDispatch, useKialiSelector } from 'hooks/redux';
+import { useRefreshInterval } from 'hooks/refresh';
 import {
   partitionTroubleshootingProblems,
   summarizeTroubleshootingProblems
@@ -32,11 +33,20 @@ const healthyOnlyStyle = kialiStyle({
 
 export const TroubleshootingStats: React.FC = () => {
   const dispatch = useKialiDispatch();
+  const { lastRefreshAt } = useRefreshInterval();
   const error = useKialiSelector(state => state.ai.troubleshooting.error);
   const hideRules = useKialiSelector(state => state.ai.troubleshooting.hideRules);
   const problems = useKialiSelector(state => state.ai.troubleshooting.problems);
   const loaded = useKialiSelector(state => state.ai.troubleshooting.loaded);
   const [refreshing, setRefreshing] = React.useState(false);
+
+  React.useEffect(() => {
+    let current = true;
+    void loadTroubleshootingScan(dispatch, () => current);
+    return () => {
+      current = false;
+    };
+  }, [dispatch, lastRefreshAt]);
 
   const summary = React.useMemo(() => {
     const visible = partitionTroubleshootingProblems(problems, hideRules).visible;

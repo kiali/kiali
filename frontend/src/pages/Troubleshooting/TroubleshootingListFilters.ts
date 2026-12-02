@@ -1,4 +1,5 @@
 import { TextInputTypes } from '@patternfly/react-core';
+import { homeCluster } from 'config/ServerConfig';
 import type { RunnableFilter } from 'types/Filters';
 import { AllFilterTypes, FILTER_ACTION_APPEND } from 'types/Filters';
 import { matchesProblemSearch, troubleshootingResourceTypeLabels } from './partitionTroubleshooting';
@@ -42,6 +43,17 @@ export const troubleshootingListFilters = (
       run: (item, active) =>
         active.filters.some(
           ({ value }) => value === item.problem.category || value === categories[item.problem.category]
+        )
+    },
+    {
+      action: FILTER_ACTION_APPEND,
+      category: 'Cluster',
+      filterType: TextInputTypes.text,
+      filterValues: [],
+      placeholder: translateFn('Filter by Cluster'),
+      run: (item, active) =>
+        active.filters.some(({ value }) =>
+          (item.problem.cluster || homeCluster?.name || '').toLowerCase().includes(value.trim().toLowerCase())
         )
     },
     {
@@ -91,6 +103,8 @@ export const troubleshootingSorts: Record<string, (a: TroubleshootingListItem, b
         labels[b.problem.category] ?? b.problem.category
       );
     },
+    cl: (a, b) =>
+      (a.problem.cluster || homeCluster?.name || '').localeCompare(b.problem.cluster || homeCluster?.name || ''),
     ns: (a, b) =>
       (a.problem.namespace || a.target.namespace || '').localeCompare(b.problem.namespace || b.target.namespace || ''),
     resource: (a, b) => a.name.localeCompare(b.name),

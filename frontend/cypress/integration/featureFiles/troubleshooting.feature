@@ -22,7 +22,7 @@ Feature: Kiali Troubleshooting page
   Scenario: The Troubleshooting page displays detected problems
     When user visits the Troubleshooting page
     Then the Troubleshooting page should show problem "High HTTP 5xx error rate"
-    And the Troubleshooting page should show problem "Service productpage is returning 5xx errors."
+    And the Troubleshooting page should show problem "Workload kiali-traffic-generator is misconfigured"
 
   Scenario: Resource column links navigate to affected resources and Istio checks open in Details
     When user visits the Troubleshooting page

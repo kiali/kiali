@@ -28,7 +28,7 @@ import "strings"
 //	traffic-egress-{namespace}-{from}-{target}  BlackHoleCluster or PassthroughCluster traffic
 //	obs-{component}                             grafana, jaeger, prometheus, ...
 //	conn-{from}-{to}                            one unhealthy edge
-//	istio-{namespace}-{kind}-{name}             one Istio object and all of its checks
+//	istio-{namespace}-{group}-{kind}-{name}     one Istio or Gateway API object and all of its checks
 
 const (
 	idControlPlaneStatus = "cp-status"
@@ -104,8 +104,8 @@ func k8sServiceEndpointsID(cluster, namespace, service string) string {
 	return slug("k8s", cluster, namespace, "endpoints", service)
 }
 
-func istioObjectID(namespace, kind, name string) string {
-	return slug("istio", namespace, kind, name)
+func istioObjectID(namespace, group, kind, name string) string {
+	return slug("istio", namespace, group, kind, name)
 }
 
 func securityAmbientPolicyID(namespace, kind, name string) string {

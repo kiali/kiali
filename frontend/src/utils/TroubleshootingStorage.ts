@@ -3,6 +3,7 @@ import type { TroubleshootingHideRules } from 'types/Chatbot';
 export const HIDDEN_PROBLEMS_RULES_KEY = 'kiali-troubleshooting-hidden-rules';
 
 export const emptyTroubleshootingHideRules = (): TroubleshootingHideRules => ({
+  clusters: [],
   namespaces: [],
   problemIds: [],
   resourceTypes: [],
@@ -44,6 +45,7 @@ export const readTroubleshootingHideRules = (): TroubleshootingHideRules => {
     }
     const record = parsed as Record<string, unknown>;
     return {
+      clusters: sanitizeStringList(record.clusters),
       namespaces: sanitizeStringList(record.namespaces),
       problemIds: sanitizeStringList(record.problemIds),
       resourceTypes: sanitizeStringList(record.resourceTypes),

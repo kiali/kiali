@@ -241,6 +241,22 @@ export const AiTroubleshootingStateReducer = (
       }
       return state;
     }
+    case getType(ChatAIActions.hideTroubleshootingCluster): {
+      const next = updateHideRuleList(hideRules, 'clusters', action.payload, true);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
+    case getType(ChatAIActions.showTroubleshootingCluster): {
+      const next = updateHideRuleList(hideRules, 'clusters', action.payload, false);
+      if (next) {
+        writeTroubleshootingHideRules(next);
+        return updateState(state, { hideRules: next });
+      }
+      return state;
+    }
     case getType(ChatAIActions.hideTroubleshootingNamespace): {
       const next = updateHideRuleList(hideRules, 'namespaces', action.payload, true);
       if (next) {
@@ -275,6 +291,7 @@ export const AiTroubleshootingStateReducer = (
     }
     case getType(ChatAIActions.clearTroubleshootingHideRules): {
       const hasAny =
+        hideRules.clusters.length > 0 ||
         hideRules.namespaces.length > 0 ||
         hideRules.problemIds.length > 0 ||
         hideRules.resourceTypes.length > 0 ||

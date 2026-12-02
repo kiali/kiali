@@ -319,6 +319,7 @@ export type TroubleshootingResourceRef = {
 };
 
 export type TroubleshootingHideRules = {
+  clusters: string[];
   namespaces: string[];
   problemIds: string[];
   resourceTypes: string[];

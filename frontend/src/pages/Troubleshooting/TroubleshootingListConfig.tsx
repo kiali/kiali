@@ -15,7 +15,6 @@ import { t, t as translate } from 'utils/I18nUtils';
 import { getNamespaceDetailUrl } from 'utils/NamespaceUtils';
 import type { ParsedTroubleshootingTarget } from './partitionTroubleshooting';
 import {
-  cleanProblemText,
   getRuleDisplayLabel,
   isRedundantProblemImpact,
   parseTroubleshootingTarget,
@@ -65,6 +64,18 @@ const problemCellStyle = kialiStyle({
   $nest: {
     '&&': { whiteSpace: 'normal', minWidth: '14rem' }
   }
+});
+
+const problemRowStyle = kialiStyle({
+  alignItems: 'center',
+  display: 'inline-flex',
+  gap: PFSpacer.xs
+});
+
+const detailsIconButtonStyle = kialiStyle({
+  flexShrink: 0,
+  paddingBlock: 0,
+  paddingInline: PFSpacer.xs
 });
 
 const problemSummaryStyle = kialiStyle({
@@ -122,9 +133,13 @@ const FindingDetails = ({ problem }: { problem: TroubleshootingProblem }): React
       }
       headerContent={t('Finding details')}
     >
-      <Button data-test="troubleshooting-list-details" isInline variant="link">
-        {t('Details')}
-      </Button>
+      <Button
+        aria-label={t('Finding details')}
+        className={detailsIconButtonStyle}
+        data-test="troubleshooting-list-details"
+        icon={<KialiIcon.Info />}
+        variant="plain"
+      />
     </Popover>
   );
 };
@@ -134,7 +149,7 @@ const renderSeverity = (item: TroubleshootingListItem): React.JSX.Element => {
   const label = troubleshootingSeverityLabels()[severity ?? ''] ?? severity ?? t('Unknown');
 
   return (
-    <Td dataLabel={t('Severity')}>
+    <Td dataLabel={t('Severity')} style={{ verticalAlign: 'middle' }}>
       <span className={resourceStyle}>
         {severity === 'critical' && <KialiIcon.ExclamationCircle status="danger" />}
         {severity === 'warning' && <KialiIcon.ExclamationTriangle status="warning" />}
@@ -157,12 +172,34 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
     name: 'Category',
     param: 'category',
     renderer: (item: TroubleshootingListItem): React.JSX.Element => (
-      <Td dataLabel={t('Category')}>
+      <Td dataLabel={t('Category')} style={{ verticalAlign: 'middle' }}>
         {troubleshootingCategoryLabels()[item.problem.category] ?? item.problem.category}
       </Td>
     ),
     sortable: true,
     title: 'Category',
+    width: 10
+  },
+  {
+    name: 'Cluster',
+    param: 'cl',
+    renderer: (item: TroubleshootingListItem): React.JSX.Element => {
+      const cluster = item.problem.cluster || homeCluster?.name;
+      return (
+        <Td dataLabel={t('Cluster')} style={{ verticalAlign: 'middle' }}>
+          {cluster ? (
+            <span className={resourceStyle}>
+              <PFBadge badge={PFBadges.Cluster} size="sm" />
+              {cluster}
+            </span>
+          ) : (
+            '—'
+          )}
+        </Td>
+      );
+    },
+    sortable: true,
+    title: 'Cluster',
     width: 10
   },
   {
@@ -172,7 +209,7 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
       const namespace = item.problem.namespace || item.target.namespace;
       const cluster = item.problem.cluster || homeCluster?.name;
       return (
-        <Td dataLabel={t('Namespace')}>
+        <Td dataLabel={t('Namespace')} style={{ verticalAlign: 'middle' }}>
           {namespace ? (
             <KialiLink
               dataTest="troubleshooting-list-namespace-link"
@@ -194,7 +231,7 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
     name: 'Resource',
     param: 'resource',
     renderer: (item: TroubleshootingListItem): React.JSX.Element => (
-      <Td dataLabel={t('Resource')}>
+      <Td dataLabel={t('Resource')} style={{ verticalAlign: 'middle' }}>
         <FindingResource item={item} />
       </Td>
     ),
@@ -204,15 +241,12 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
   {
     name: 'Problem',
     param: 'problem',
-    renderer: ({ problem, target }: TroubleshootingListItem): React.JSX.Element => {
+    renderer: ({ problem }: TroubleshootingListItem): React.JSX.Element => {
       const headline = truncateLongHashes(problem.title || problem.problem);
-      const summary = cleanProblemText(problem, target);
-      const showSummary = Boolean(summary && summary !== headline);
       return (
-        <Td className={problemCellStyle} dataLabel={t('Problem')}>
-          <strong>{headline}</strong>
-          {showSummary && <div className={problemSummaryStyle}>{summary}</div>}
-          <div>
+        <Td className={problemCellStyle} dataLabel={t('Problem')} style={{ verticalAlign: 'middle' }}>
+          <div className={problemRowStyle}>
+            <span>{headline}</span>
             <FindingDetails problem={problem} />
           </div>
         </Td>
@@ -220,7 +254,7 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
     },
     sortable: true,
     title: 'Problem',
-    width: 45
+    width: 40
   }
 ];
 

@@ -59,6 +59,9 @@ export const clearResourceHealth = createStandardAction(ActionKeys.CHAT_AI_CLEAR
 export const clearTroubleshootingHideRules = createStandardAction(
   ActionKeys.CHAT_AI_CLEAR_TROUBLESHOOTING_HIDE_RULES
 )();
+export const hideTroubleshootingCluster = createStandardAction(
+  ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_CLUSTER
+)<string>();
 export const hideTroubleshootingNamespace = createStandardAction(
   ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_NAMESPACE
 )<string>();
@@ -73,6 +76,9 @@ export const setTroubleshootingError = createStandardAction(ActionKeys.CHAT_AI_S
 export const setTroubleshootingProblems = createStandardAction(ActionKeys.CHAT_AI_SET_TROUBLESHOOTING_PROBLEMS)<
   TroubleshootingProblem[]
 >();
+export const showTroubleshootingCluster = createStandardAction(
+  ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_CLUSTER
+)<string>();
 export const showTroubleshootingNamespace = createStandardAction(
   ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_NAMESPACE
 )<string>();
@@ -107,12 +113,14 @@ export const ChatAIActions = {
   setResourceHealth,
   clearResourceHealth,
   clearTroubleshootingHideRules,
+  hideTroubleshootingCluster,
   hideTroubleshootingNamespace,
   hideTroubleshootingProblem,
   hideTroubleshootingResourceType,
   hideTroubleshootingRule,
   setTroubleshootingError,
   setTroubleshootingProblems,
+  showTroubleshootingCluster,
   showTroubleshootingNamespace,
   showTroubleshootingProblem,
   showTroubleshootingResourceType,
