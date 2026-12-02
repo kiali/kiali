@@ -337,7 +337,12 @@ export const TroubleshootingListPage: React.FC = () => {
   const hiddenFiltersRowContent =
     activeHideRuleCount > 0 ? (
       <ToolbarItem columnGap={{ default: 'columnGapSm' }} data-test="troubleshooting-active-hide-rules">
-        <LabelGroup categoryName={t('Hide:')} numLabels={10}>
+        <LabelGroup
+          categoryName={t('Hide:')}
+          collapsedText={t('${remaining} more')}
+          expandedText={t('Show less')}
+          numLabels={10}
+        >
           {(hideRules.clusters ?? []).map(cluster => (
             <Label
               closeBtnProps={{ 'aria-label': t('Unhide cluster {{cluster}}', { cluster }) }}

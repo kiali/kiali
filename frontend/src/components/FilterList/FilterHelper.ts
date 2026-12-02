@@ -4,6 +4,7 @@ import { config } from '../../config';
 import type { ActiveFilter, ActiveFiltersInfo, FilterType, LabelOperation, RunnableFilter } from '../../types/Filters';
 import { DEFAULT_LABEL_OPERATION, ID_LABEL_OPERATION } from '../../types/Filters';
 import type { SortField } from '../../types/SortFilters';
+import { t } from 'utils/I18nUtils';
 
 export const perPageOptions: number[] = [5, 10, 15];
 const defaultDuration = 600;
@@ -11,13 +12,26 @@ const defaultRefreshInterval = config.toolbar.defaultRefreshInterval;
 
 const getFilterUrlParam = (filter: FilterType): string => filter.urlParam ?? camelCase(filter.category);
 
+const getStoredFilterValue = (filter: FilterType, value: string): string => {
+  if (!filter.useOptionIds || filter.filterValues.some(option => option.id === value)) {
+    return value;
+  }
+
+  // Accept labels saved by older URLs in English or in the current language.
+  return filter.filterValues.find(option => option.title === value || t(option.title) === value)?.id ?? value;
+};
+
 export const getFiltersFromURL = (
   filterTypes: FilterType[],
   urlParams = new URLSearchParams(location.getSearch())
 ): ActiveFiltersInfo => {
   const activeFilters: ActiveFilter[] = [];
   filterTypes.forEach(filter => {
-    urlParams.getAll(getFilterUrlParam(filter)).forEach(value => {
+    const urlValues = urlParams.getAll(getFilterUrlParam(filter));
+    const values = filter.useOptionIds
+      ? new Set(urlValues.map(value => getStoredFilterValue(filter, value)))
+      : urlValues;
+    values.forEach(value => {
       activeFilters.push({
         category: filter.category,
         value: value
@@ -53,8 +67,9 @@ export const setFiltersToURL = (
       return;
     }
 
-    cleanFilters.push(activeFilter);
-    urlParams.append(getFilterUrlParam(filterType), activeFilter.value);
+    const value = getStoredFilterValue(filterType, activeFilter.value);
+    cleanFilters.push({ ...activeFilter, value });
+    urlParams.append(getFilterUrlParam(filterType), value);
   });
 
   urlParams.append(ID_LABEL_OPERATION, filters.op);
