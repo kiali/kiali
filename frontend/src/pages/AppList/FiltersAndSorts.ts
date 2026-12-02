@@ -1,6 +1,7 @@
-import { ActiveFiltersInfo, FILTER_ACTION_APPEND, FilterType, ToggleType } from '../../types/Filters';
-import { AppListItem } from '../../types/AppList';
-import { SortField } from '../../types/SortFilters';
+import type { ActiveFiltersInfo, FilterType, ToggleType } from '../../types/Filters';
+import { FILTER_ACTION_APPEND, filterText } from '../../types/Filters';
+import type { AppListItem } from '../../types/AppList';
+import type { SortField } from '../../types/SortFilters';
 import { hasHealth } from '../../types/Health';
 import {
   istioSidecarFilter,
@@ -13,7 +14,7 @@ import {
 import { TextInputTypes } from '@patternfly/react-core';
 import { filterByLabel } from '../../helpers/LabelFilterHelper';
 import { istioConfigTypeFilter } from '../IstioConfigList/FiltersAndSorts';
-import { ObjectReference } from '../../types/IstioObjects';
+import type { ObjectReference } from '../../types/IstioObjects';
 import { serverConfig } from 'config';
 import { getGVKTypeString, istioTypesToGVKString } from '../../utils/IstioConfigUtils';
 import { hasMissingSidecar } from 'components/VirtualList/Config';
@@ -108,8 +109,8 @@ export const sortFields: SortField<AppListItem>[] = [
 ];
 
 const appNameFilter: FilterType = {
-  category: 'App Name',
-  placeholder: 'Filter by App Name',
+  category: filterText('App Name'),
+  placeholder: filterText('Filter by App Name'),
   filterType: TextInputTypes.text,
   action: FILTER_ACTION_APPEND,
   filterValues: []

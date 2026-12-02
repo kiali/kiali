@@ -27,11 +27,16 @@ export interface FilterType {
   loader?: () => Promise<FilterValue[]>;
   placeholder: string;
   urlParam?: string;
+  /** Store option IDs in URLs and filter state. Option titles are translation keys. */
+  useOptionIds?: boolean;
 }
 
 export interface RunnableFilter<T> extends FilterType {
   run: (item: T, filters: ActiveFiltersInfo) => boolean;
 }
+
+/** Marks filter text for extraction while keeping its key stable across languages. */
+export const filterText = (key: string): string => key;
 
 export const FILTER_ACTION_APPEND = 'append';
 export const FILTER_ACTION_UPDATE = 'update';

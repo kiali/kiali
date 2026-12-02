@@ -11,6 +11,7 @@ import { FilterSelected } from 'components/Filters/StatefulFilters';
 import { Paths } from 'config/Paths';
 import { serverConfig, setServerConfig } from 'config/ServerConfig';
 import { triggerRefresh } from 'hooks/refresh';
+import { i18n } from 'i18n';
 import { AiTroubleshootingStateReducer, INITIAL_TROUBLESHOOTING_STATE } from 'reducers/ChatAIState';
 import { INITIAL_TROUBLESHOOTING_LIST_STATE, TroubleshootingListStateReducer } from 'reducers/TroubleshootingListState';
 import * as API from 'services/Api';
@@ -238,6 +239,62 @@ describe('TroubleshootingListPage', () => {
     }
   });
 
+  it('uses a stable ID for translated selections and accepts legacy label URLs', async () => {
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
+    setRouter([
+      { path: '/', element: <Link to="/troubleshooting">Troubleshooting</Link> },
+      { path: '/troubleshooting', element: <TroubleshootingListPage /> }
+    ]);
+    let warningLabel = 'Avertissement';
+    const originalTranslate = i18n.t;
+    const translation = rstest
+      .spyOn(i18n, 't')
+      .mockImplementation((...args) =>
+        args[0] === 'Warning' ? warningLabel : Reflect.apply(originalTranslate, i18n, args)
+      );
+
+    try {
+      await router.navigate('/troubleshooting');
+      render(
+        <Provider store={createStore(testReducer, testState())}>
+          <RouterProvider router={router} />
+        </Provider>
+      );
+
+      const productpage = 'Service "productpage" is UNHEALTHY';
+      const ratings = 'Service "ratings" is DEGRADED';
+      expect(await screen.findByText(productpage)).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Text' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Severity' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Filter by Severity' }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Avertissement' }));
+      expect(new URLSearchParams(router.state.location.search).get('severity')).toBe('warning');
+      expect(screen.getByRole('button', { name: 'Close {{value}} {"value":"Avertissement"}' })).toBeInTheDocument();
+      expect(screen.queryByText(productpage)).not.toBeInTheDocument();
+
+      await act(async () => {
+        await router.navigate('/');
+      });
+      warningLabel = 'Warning';
+      await userEvent.click(screen.getByRole('link', { name: 'Troubleshooting' }));
+      expect(await screen.findByText(ratings)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Close {{value}} {"value":"Warning"}' })).toBeInTheDocument();
+      expect(screen.queryByText(productpage)).not.toBeInTheDocument();
+
+      warningLabel = 'Avertissement';
+      await act(async () => {
+        await router.navigate('/troubleshooting?severity=Warning&severity=Avertissement&severity=warning');
+      });
+      expect(screen.getAllByRole('button', { name: 'Close {{value}} {"value":"Avertissement"}' })).toHaveLength(1);
+      expect(screen.getByText(ratings)).toBeInTheDocument();
+      expect(screen.queryByText(productpage)).not.toBeInTheDocument();
+    } finally {
+      translation.mockRestore();
+      setRouter([{ element: <></> }]);
+    }
+  });
+
   it('hides individual problem, similar rule, namespace, and resource type via row actions and persists rules', async () => {
     (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
 
@@ -396,7 +453,7 @@ describe('TroubleshootingListPage', () => {
     expect(clearAllFilters).toHaveClass('pf-m-inline');
     expect(unhideAll).toHaveClass('pf-m-inline');
     expect(toolbar.querySelector('.pf-v6-c-divider')).toBeInTheDocument();
-    const severityChip = filters.getByRole('button', { name: 'Close warning' });
+    const severityChip = filters.getByRole('button', { name: 'Close {{value}} {"value":"Warning"}' });
     expect(severityChip.compareDocumentPosition(clearAllFilters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(clearAllFilters.compareDocumentPosition(hiddenFilters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(

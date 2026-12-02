@@ -159,6 +159,7 @@ const FindingDetails = ({ problem }: { problem: TroubleshootingProblem }): React
           )}
         </div>
       }
+      closeBtnAriaLabel={t('Close')}
       footerContent={
         problem.ruleId ? (
           <p className={problemDetailsMetadataStyle}>

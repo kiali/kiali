@@ -1,7 +1,8 @@
 import { TextInputTypes } from '@patternfly/react-core';
 import { homeCluster } from 'config/ServerConfig';
+import { identity } from 'lodash-es';
 import type { RunnableFilter } from 'types/Filters';
-import { AllFilterTypes, FILTER_ACTION_APPEND } from 'types/Filters';
+import { AllFilterTypes, FILTER_ACTION_APPEND, filterText } from 'types/Filters';
 import { matchesProblemSearch, troubleshootingResourceTypeLabels } from './partitionTroubleshooting';
 import type { TroubleshootingListItem } from './TroubleshootingListConfig';
 import { troubleshootingCategoryLabels, troubleshootingSeverityLabels } from './TroubleshootingListConfig';
@@ -9,14 +10,14 @@ import { troubleshootingCategoryLabels, troubleshootingSeverityLabels } from './
 export const troubleshootingListFilters = (
   translateFn: (key: string) => string
 ): RunnableFilter<TroubleshootingListItem>[] => {
-  const categories = troubleshootingCategoryLabels(translateFn);
-  const severities = troubleshootingSeverityLabels(translateFn);
-  const resourceTypes = troubleshootingResourceTypeLabels(translateFn);
+  const categories = troubleshootingCategoryLabels(identity);
+  const severities = troubleshootingSeverityLabels(identity);
+  const resourceTypes = troubleshootingResourceTypeLabels(identity);
 
   return [
     {
       action: FILTER_ACTION_APPEND,
-      category: 'Text',
+      category: filterText('Text'),
       filterType: TextInputTypes.text,
       filterValues: [],
       placeholder: translateFn('Filter by text substring'),
@@ -26,29 +27,25 @@ export const troubleshootingListFilters = (
     },
     {
       action: FILTER_ACTION_APPEND,
-      category: 'Severity',
+      category: filterText('Severity'),
       filterType: AllFilterTypes.select,
       filterValues: Object.entries(severities).map(([id, title]) => ({ id, title })),
       placeholder: translateFn('Filter by Severity'),
-      run: (item, active) => {
-        const severity = item.problem.severity ?? '';
-        return active.filters.some(({ value }) => value === severity || value === severities[severity]);
-      }
+      run: (item, active) => active.filters.some(({ value }) => value === item.problem.severity),
+      useOptionIds: true
     },
     {
       action: FILTER_ACTION_APPEND,
-      category: 'Category',
+      category: filterText('Category'),
       filterType: AllFilterTypes.select,
       filterValues: Object.entries(categories).map(([id, title]) => ({ id, title })),
       placeholder: translateFn('Filter by Category'),
-      run: (item, active) =>
-        active.filters.some(
-          ({ value }) => value === item.problem.category || value === categories[item.problem.category]
-        )
+      run: (item, active) => active.filters.some(({ value }) => value === item.problem.category),
+      useOptionIds: true
     },
     {
       action: FILTER_ACTION_APPEND,
-      category: 'Cluster',
+      category: filterText('Cluster'),
       filterType: TextInputTypes.text,
       filterValues: [],
       placeholder: translateFn('Filter by Cluster'),
@@ -59,7 +56,7 @@ export const troubleshootingListFilters = (
     },
     {
       action: FILTER_ACTION_APPEND,
-      category: 'Namespace',
+      category: filterText('Namespace'),
       filterType: TextInputTypes.text,
       filterValues: [],
       placeholder: translateFn('Filter by Namespace'),
@@ -72,14 +69,15 @@ export const troubleshootingListFilters = (
     },
     {
       action: FILTER_ACTION_APPEND,
-      category: 'Resource Type',
+      category: filterText('Resource Type'),
       filterType: AllFilterTypes.select,
       filterValues: Object.entries(resourceTypes).map(([id, title]) => ({ id, title })),
       placeholder: translateFn('Filter by Resource Type'),
       run: (item, active) => {
         const type = item.problem.resource?.type ?? item.target.resourceType ?? '';
-        return active.filters.some(({ value }) => value === type || value === resourceTypes[type]);
-      }
+        return active.filters.some(({ value }) => value === type);
+      },
+      useOptionIds: true
     }
   ];
 };

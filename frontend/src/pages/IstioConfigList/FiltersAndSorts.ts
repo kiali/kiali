@@ -1,7 +1,7 @@
 import type { SortField } from '../../types/SortFilters';
 import type { IstioConfigItem } from '../../types/IstioConfigList';
 import type { FilterType, ToggleType } from '../../types/Filters';
-import { FILTER_ACTION_APPEND, AllFilterTypes } from '../../types/Filters';
+import { FILTER_ACTION_APPEND, AllFilterTypes, filterText } from '../../types/Filters';
 import { serverConfig } from 'config';
 
 export const sortFields: SortField<IstioConfigItem>[] = [
@@ -88,8 +88,8 @@ export const sortFields: SortField<IstioConfigItem>[] = [
 ];
 
 export const istioNameFilter: FilterType = {
-  category: 'Istio Name',
-  placeholder: 'Filter by Istio Name',
+  category: filterText('Istio Name'),
+  placeholder: filterText('Filter by Istio Name'),
   filterType: AllFilterTypes.text,
   action: FILTER_ACTION_APPEND,
   filterValues: []
@@ -97,8 +97,8 @@ export const istioNameFilter: FilterType = {
 
 // Used when Istio Config is implied
 export const istioTypeFilter: FilterType = {
-  category: 'Type',
-  placeholder: 'Filter by Type',
+  category: filterText('Type'),
+  placeholder: filterText('Filter by Type'),
   filterType: AllFilterTypes.typeAhead,
   action: FILTER_ACTION_APPEND,
   filterValues: [
@@ -196,13 +196,13 @@ export const istioTypeFilter: FilterType = {
 // Used when Istio Config should be explicit
 export const istioConfigTypeFilter = {
   ...istioTypeFilter,
-  category: 'Istio Config Type',
-  placeholder: 'Filter by Istio Config Type'
+  category: filterText('Istio Config Type'),
+  placeholder: filterText('Filter by Istio Config Type')
 };
 
 export const configValidationFilter: FilterType = {
-  category: 'Config',
-  placeholder: 'Filter by Config Validation',
+  category: filterText('Config'),
+  placeholder: filterText('Filter by Config Validation'),
   filterType: AllFilterTypes.select,
   action: FILTER_ACTION_APPEND,
   filterValues: [
