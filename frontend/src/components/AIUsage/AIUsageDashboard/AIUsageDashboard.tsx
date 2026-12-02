@@ -4,42 +4,54 @@ import * as API from 'services/Api';
 import { formatTokensInMillions } from 'types/Chatbot';
 import type { AIUsageResponse, UsageValueKind } from 'types/Chatbot';
 import { Chart, ChartAxis, ChartBar, ChartStack, ChartVoronoiContainer } from '@patternfly/react-charts/victory';
-import { getLineChartData } from '../AIStats/calculationData';
+import { getLineChartData } from 'components/AIUsage/AIStats/calculationData';
 import { onAIResponseReceived } from 'utils/aiEvents';
 import { useKialiTranslation } from 'utils/I18nUtils';
-import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
-import { AIConsumptionHeader } from './AIConsumptionHeader';
-import { AIKPI } from '../AIStats/AIKPI';
-import { AIConsumptionTables } from './AIConsumptionTables';
-import { formatAICost, formatConsumptionRangeTitle } from '../aiDashboardUtils';
+import { AIUsageDashboardHeader } from './AIUsageDashboardHeader';
+import { AIKPI } from 'components/AIUsage/AIStats/AIKPI';
+import { AIUsageDashboardTables } from './AIUsageDashboardTables';
+import { formatAICost, formatUsageRangeTitle } from './aiUsageDashboardUtils';
 
 const chartBoxStyle = kialiStyle({
   boxSizing: 'border-box',
-  height: '320px',
-  marginLeft: 'auto',
-  marginRight: 'auto',
+  height: '360px',
   minWidth: 0,
   overflow: 'visible',
-  paddingRight: PFSpacer.lg,
-  width: '95%'
+  width: '100%'
 });
 
-/** Returns the pixel width of a container div, updated via ResizeObserver. */
-const useContainerWidth = (ref: React.RefObject<HTMLDivElement | null>): number => {
+/** Tracks a container's pixel width. Uses a callback ref so observation starts when the node mounts (e.g. after loading). */
+const useContainerWidth = (): [number, (node: HTMLDivElement | null) => void] => {
   const [width, setWidth] = React.useState(0);
-  React.useEffect(() => {
-    if (!ref.current) return;
-    const initial = ref.current.offsetWidth || Math.floor(ref.current.getBoundingClientRect().width);
-    if (initial > 0) setWidth(initial);
+  const observerRef = React.useRef<ResizeObserver | null>(null);
+
+  const setNode = React.useCallback((node: HTMLDivElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (!node) {
+      return;
+    }
+    const measure = (): void => {
+      const next = node.offsetWidth || Math.floor(node.getBoundingClientRect().width);
+      if (next > 0) {
+        setWidth(next);
+      }
+    };
+    measure();
     const observer = new ResizeObserver(entries => {
-      const w = Math.floor(entries[0].contentRect.width);
-      if (w > 0) setWidth(w);
+      const next = Math.floor(entries[0].contentRect.width);
+      if (next > 0) {
+        setWidth(next);
+      }
     });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+    observer.observe(node);
+    observerRef.current = observer;
+  }, []);
+
+  React.useEffect(() => () => observerRef.current?.disconnect(), []);
+
+  return [width, setNode];
 };
 
 const getDefaultRange = (window: string): { fromVal: number; toVal: number } => {
@@ -61,10 +73,9 @@ const getDefaultRange = (window: string): { fromVal: number; toVal: number } => 
   }
 };
 
-export const AIConsumption: React.FC = () => {
+export const AIUsageDashboard: React.FC = () => {
   const { t } = useKialiTranslation();
-  const lineRef = React.useRef<HTMLDivElement>(null);
-  const lineWidth = useContainerWidth(lineRef) || 800;
+  const [lineWidth, lineRef] = useContainerWidth();
 
   const [summary, setSummary] = React.useState<AIUsageResponse['summary'] | null>(null);
   const [timeSeries, setTimeSeries] = React.useState<AIUsageResponse['timeSeries'] | null>(null);
@@ -156,13 +167,7 @@ export const AIConsumption: React.FC = () => {
     [timeSeries, providerVisible, providersOptions, valueKind]
   );
 
-  const chartWidth = Math.max(0, Math.floor(lineWidth * 0.98));
-  const legendRightPadding = React.useMemo(() => {
-    const longest = lineLegend.reduce((max, item) => Math.max(max, item.name.length), 0);
-    const desired = Math.max(180, longest * 10 + 56);
-    const maxRight = Math.max(160, Math.floor(chartWidth * 0.4));
-    return Math.min(desired, maxRight);
-  }, [chartWidth, lineLegend]);
+  const chartWidth = Math.max(0, lineWidth);
 
   // We need to find the currency to use for formatting
   const currency = React.useMemo(() => {
@@ -171,26 +176,23 @@ export const AIConsumption: React.FC = () => {
     return totalRow?.cost?.currency || 'USD';
   }, [summary]);
 
-  const rangeTitle = React.useMemo(
-    () => formatConsumptionRangeTitle(t, window, fromVal, toVal),
-    [t, window, fromVal, toVal]
-  );
+  const rangeTitle = React.useMemo(() => formatUsageRangeTitle(t, window, fromVal, toVal), [t, window, fromVal, toVal]);
 
   const emptyState = (
-    <EmptyState headingLevel="h4" titleText={t('No consumption stats yet')}>
+    <EmptyState headingLevel="h4" titleText={t('No usage stats yet')}>
       <EmptyStateBody>{t('This view will populate after you use Chat AI.')}</EmptyStateBody>
     </EmptyState>
   );
 
   const errorState = (
-    <EmptyState headingLevel="h4" titleText={t('Unable to load consumption stats')}>
+    <EmptyState headingLevel="h4" titleText={t('Unable to load usage stats')}>
       <EmptyStateBody>{error}</EmptyStateBody>
     </EmptyState>
   );
 
   return (
     <div>
-      <AIConsumptionHeader
+      <AIUsageDashboardHeader
         fromVal={fromVal}
         onRangeChange={(newFrom, newTo) => {
           setFromVal(newFrom);
@@ -224,7 +226,7 @@ export const AIConsumption: React.FC = () => {
               />
             </GridItem>
             <GridItem span={12}>
-              <div className={chartBoxStyle} ref={lineRef}>
+              <div className={chartBoxStyle} ref={lineRef} data-test="ai-usage-dashboard-chart">
                 {seriesData.length > 0 && chartWidth > 0 && (
                   <Chart
                     ariaDesc={valueKind === 'cost' ? t('AI cost over time') : t('AI tokens over time')}
@@ -242,11 +244,11 @@ export const AIConsumption: React.FC = () => {
                         }
                       />
                     }
-                    height={320}
+                    height={360}
                     legendData={lineLegend}
-                    legendOrientation="vertical"
-                    legendPosition="right"
-                    padding={{ bottom: 50, left: 70, right: legendRightPadding, top: 20 }}
+                    legendOrientation="horizontal"
+                    legendPosition="bottom"
+                    padding={{ bottom: 90, left: 70, right: 30, top: 20 }}
                     width={chartWidth}
                   >
                     <ChartAxis
@@ -273,7 +275,12 @@ export const AIConsumption: React.FC = () => {
               </div>
             </GridItem>
             <GridItem span={12}>
-              <AIConsumptionTables limit={limit} onLimitChange={setLimit} summary={topSummary} valueKind={valueKind} />
+              <AIUsageDashboardTables
+                limit={limit}
+                onLimitChange={setLimit}
+                summary={topSummary}
+                valueKind={valueKind}
+              />
             </GridItem>
           </>
         )}

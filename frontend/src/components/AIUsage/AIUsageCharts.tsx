@@ -24,7 +24,7 @@ import { KialiIcon } from 'config/KialiIcon';
 import { helpIconStyle } from 'styles/IconStyle';
 import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
-import type { AITimeSeriesEntry, ChatSessionUsageBudget} from 'types/Chatbot';
+import type { AITimeSeriesEntry, ChatSessionUsageBudget } from 'types/Chatbot';
 import { formatCost, formatTokensInMillions } from 'types/Chatbot';
 import { t } from 'utils/I18nUtils';
 import { TOKEN_METRIC_COLORS } from './AIStats/colorPalette';
@@ -62,26 +62,51 @@ const metricToggleStyle = kialiStyle({
   marginBottom: PFSpacer.sm
 });
 
-const useContainerWidth = (ref: React.RefObject<HTMLDivElement | null>): number => {
+const weekChartCardStyle = kialiStyle({
+  display: 'flex',
+  flex: 1,
+  flexDirection: 'column',
+  height: '100%',
+  $nest: {
+    '& .pf-v6-c-card__body': {
+      display: 'flex',
+      flex: 1,
+      flexDirection: 'column',
+      justifyContent: 'center'
+    }
+  }
+});
+
+const useContainerWidth = (): [number, (node: HTMLDivElement | null) => void] => {
   const [width, setWidth] = React.useState(0);
-  React.useEffect(() => {
-    if (!ref.current) {
+  const observerRef = React.useRef<ResizeObserver | null>(null);
+
+  const setNode = React.useCallback((node: HTMLDivElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    if (!node) {
       return;
     }
-    const initial = ref.current.offsetWidth || Math.floor(ref.current.getBoundingClientRect().width);
-    if (initial > 0) {
-      setWidth(initial);
-    }
+    const measure = (): void => {
+      const next = node.offsetWidth || Math.floor(node.getBoundingClientRect().width);
+      if (next > 0) {
+        setWidth(next);
+      }
+    };
+    measure();
     const observer = new ResizeObserver(entries => {
-      const w = Math.floor(entries[0].contentRect.width);
-      if (w > 0) {
-        setWidth(w);
+      const next = Math.floor(entries[0].contentRect.width);
+      if (next > 0) {
+        setWidth(next);
       }
     });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+    observer.observe(node);
+    observerRef.current = observer;
+  }, []);
+
+  React.useEffect(() => () => observerRef.current?.disconnect(), []);
+
+  return [width, setNode];
 };
 
 export const budgetUsedPercent = (max: number, remaining: number): number => {
@@ -108,8 +133,7 @@ export const BudgetBulletCard: React.FC<BudgetBulletCardProps> = ({
   max,
   remaining
 }) => {
-  const wrapRef = React.useRef<HTMLDivElement>(null);
-  const width = useContainerWidth(wrapRef) || 280;
+  const [width, wrapRef] = useContainerWidth();
   const usedPct = budgetUsedPercent(max, remaining);
   const usedLabel = t('Used');
   const used = Math.max(0, max - remaining);
@@ -282,24 +306,25 @@ type CurrentWeekThresholdChartProps = {
 };
 
 export const CurrentWeekThresholdChart: React.FC<CurrentWeekThresholdChartProps> = ({ budget, series }) => {
-  const wrapRef = React.useRef<HTMLDivElement>(null);
-  const width = useContainerWidth(wrapRef) || 400;
+  const [width, wrapRef] = useContainerWidth();
   const points = React.useMemo(
     () => snapToBudgetUsed(padWeekDomain(aggregateCumulative(series)), budget),
     [budget, series]
   );
   const hasTokenBudget = (budget?.max_tokens ?? 0) > 0;
   const hasCostBudget = (budget?.max_cost ?? 0) > 0;
-  const [metric, setMetric] = React.useState<'tokens' | 'cost'>(hasTokenBudget ? 'tokens' : 'cost');
-
-  React.useEffect(() => {
-    if (metric === 'tokens' && !hasTokenBudget && hasCostBudget) {
-      setMetric('cost');
-    }
-    if (metric === 'cost' && !hasCostBudget && hasTokenBudget) {
-      setMetric('tokens');
-    }
-  }, [hasCostBudget, hasTokenBudget, metric]);
+  const [metricPreference, setMetricPreference] = React.useState<'tokens' | 'cost'>(() =>
+    hasTokenBudget ? 'tokens' : 'cost'
+  );
+  // Prefer the user's toggle when that metric is available; otherwise fall back.
+  const metric: 'tokens' | 'cost' =
+    metricPreference === 'tokens' && hasTokenBudget
+      ? 'tokens'
+      : metricPreference === 'cost' && hasCostBudget
+        ? 'cost'
+        : hasTokenBudget
+          ? 'tokens'
+          : 'cost';
 
   const lineData = points.map(point => ({
     name: metric === 'tokens' ? t('Tokens') : t('Cost'),
@@ -320,7 +345,7 @@ export const CurrentWeekThresholdChart: React.FC<CurrentWeekThresholdChartProps>
   const formatY = (value: number): string => (metric === 'tokens' ? formatTokensInMillions(value) : formatCost(value));
 
   return (
-    <Card data-test="current-week-threshold-chart">
+    <Card className={weekChartCardStyle} data-test="current-week-threshold-chart">
       <CardBody>
         {(hasTokenBudget || hasCostBudget) && (
           <ToggleGroup aria-label={t('Budget metric')} className={metricToggleStyle} isCompact>
@@ -328,7 +353,7 @@ export const CurrentWeekThresholdChart: React.FC<CurrentWeekThresholdChartProps>
               <ToggleGroupItem
                 aria-label={t('Tokens')}
                 isSelected={metric === 'tokens'}
-                onClick={() => setMetric('tokens')}
+                onClick={() => setMetricPreference('tokens')}
                 text={t('Tokens')}
               />
             )}
@@ -336,7 +361,7 @@ export const CurrentWeekThresholdChart: React.FC<CurrentWeekThresholdChartProps>
               <ToggleGroupItem
                 aria-label={t('Cost')}
                 isSelected={metric === 'cost'}
-                onClick={() => setMetric('cost')}
+                onClick={() => setMetricPreference('cost')}
                 text={t('Cost')}
               />
             )}

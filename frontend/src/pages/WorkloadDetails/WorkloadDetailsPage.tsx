@@ -8,6 +8,7 @@ import {
   Tab,
   Title,
   TitleSizes,
+  Tooltip,
   TooltipPosition
 } from '@patternfly/react-core';
 import * as API from '../../services/Api';
@@ -45,7 +46,19 @@ import { detailPageTitleStyle, detailTitleRowStyle, detailTitleMainStyle } from 
 import { IstioDashboardsDropdownLoader } from 'components/IstioDashboards/IstioDashboardsDropdown';
 import { hasIstioExternalDashboards } from 'utils/IstioDashboardUtils';
 import { clearChatResourceHealth, publishChatResourceHealth } from 'components/ChatBot/resourceHealth';
+import {
+  AIUsageDashboard,
+  isAIUsageDashboardAllowed,
+  isKialiServerWorkload,
+  showAIUsageDashboardTab
+} from 'components/AIUsage/AIUsageDashboard';
+import { PFSpacer } from 'styles/PfSpacer';
+import { kialiStyle } from 'styles/StyleUtils';
 import { t } from 'utils/I18nUtils';
+
+const aiUsageTabStyle = kialiStyle({
+  padding: PFSpacer.md
+});
 
 type WorkloadDetailsState = {
   cluster?: string;
@@ -57,6 +70,8 @@ type WorkloadDetailsState = {
 };
 
 type ReduxProps = {
+  aiUsageAllowed: boolean;
+  aiUsageTab: boolean;
   duration: DurationInSeconds;
   rangeDuration: TimeRange;
   tracingInfo?: TracingInfo;
@@ -80,7 +95,10 @@ const paramToTab: { [key: string]: number } = {
   out_metrics: 4,
   traces: 5,
   waypoint: 7,
-  ztunnel: 8
+  ztunnel: 8,
+  // Stable ID in staticTabs (same pattern as envoy/ztunnel/waypoint). Must not be derived
+  // per render or refresh remounts the panel and resets AI Usage state.
+  ai_usage: 13
 };
 
 let nextTabIndex = 6;
@@ -410,6 +428,39 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
       paramToTab['waypoint'] = 12;
     }
 
+    // Like waypoint/envoy: AI Usage is a static special-case tab on the Kiali workload when AI
+    // metrics are enabled. Keep it here (before nextTabIndex) so runtime dashboard IDs stay stable.
+    const workload = this.state.workload;
+    if (
+      this.props.aiUsageTab &&
+      isKialiServerWorkload({
+        cluster: workload?.cluster ?? this.state.cluster,
+        labels: workload?.labels,
+        name: workload?.name ?? this.props.workloadId.workload,
+        namespace: workload?.namespace ?? this.props.workloadId.namespace,
+        runtimes: workload?.runtimes
+      })
+    ) {
+      const allowed = this.props.aiUsageAllowed;
+      tabsArray.push(
+        <Tab
+          data-test="workload-ai-usage-tab"
+          eventKey={13}
+          isAriaDisabled={!allowed}
+          key="AI Usage"
+          title={t('AI Usage')}
+          tooltip={!allowed ? <Tooltip content={t('AI Usage is not allowed for this user')} /> : undefined}
+        >
+          {allowed ? (
+            <div className={aiUsageTabStyle}>
+              <AIUsageDashboard />
+            </div>
+          ) : undefined}
+        </Tab>
+      );
+      paramToTab['ai_usage'] = 13;
+    }
+
     // Used by the runtimes tabs
     nextTabIndex = tabsArray.length + 1;
 
@@ -468,6 +519,8 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
 }
 
 const mapStateToProps = (state: KialiAppState): ReduxProps => ({
+  aiUsageAllowed: isAIUsageDashboardAllowed(state.ai),
+  aiUsageTab: showAIUsageDashboardTab(state.ai),
   duration: durationSelector(state),
   rangeDuration: timeRangeSelector(state),
   tracingInfo: state.tracingState.info

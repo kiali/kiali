@@ -38,10 +38,11 @@ import { AIStats } from './AIStats';
 import { BudgetBulletCard, CurrentWeekThresholdChart } from './AIUsageCharts';
 import { getWeekNumber } from './AIStats/calculationData';
 import { TokensMillionsValue } from './TokensMillionsValue';
-import { formatBudgetIntervalTitle } from './aiDashboardUtils';
+import { formatBudgetIntervalTitle } from 'components/AIUsage/AIUsageDashboard/aiUsageDashboardUtils';
 
 const contentStyle = kialiStyle({
-  minHeight: 0
+  minHeight: 0,
+  paddingBottom: PFSpacer.lg
 });
 
 const galleryStyle = kialiStyle({
@@ -75,6 +76,27 @@ const noteStyle = kialiStyle({
 
 const columnTitleStyle = kialiStyle({
   marginBottom: PFSpacer.sm
+});
+
+const sessionColumnStyle = kialiStyle({
+  display: 'flex',
+  flexDirection: 'column',
+  height: '100%'
+});
+
+const sessionEmptyCardStyle = kialiStyle({
+  display: 'flex',
+  flex: 1,
+  flexDirection: 'column',
+  minHeight: '320px',
+  $nest: {
+    '& .pf-v6-c-card__body': {
+      alignItems: 'center',
+      display: 'flex',
+      flex: 1,
+      justifyContent: 'center'
+    }
+  }
 });
 
 const overlaySessionOnWeekSeries = (
@@ -250,19 +272,22 @@ export const AIUsage: React.FC = () => {
     () =>
       [...session]
         .sort((left, right) => right.total_tokens - left.total_tokens)
-        .map(metric => ({
-          cells: [
-            metric.provider,
-            metric.model,
-            metric.request_count.toLocaleString(),
-            <TokensMillionsValue value={metric.prompt_tokens} />,
-            <TokensMillionsValue value={metric.completion_tokens} />,
-            <TokensMillionsValue value={metric.total_tokens} />,
-            <LocalTime time={metric.since} />,
-            <LocalTime time={metric.last_updated} />
-          ],
-          key: `${metric.provider}-${metric.model}`
-        })),
+        .map(metric => {
+          const rowKey = `${metric.provider}-${metric.model}`;
+          return {
+            cells: [
+              metric.provider,
+              metric.model,
+              metric.request_count.toLocaleString(),
+              <TokensMillionsValue key={`${rowKey}-prompt`} value={metric.prompt_tokens} />,
+              <TokensMillionsValue key={`${rowKey}-completion`} value={metric.completion_tokens} />,
+              <TokensMillionsValue key={`${rowKey}-total`} value={metric.total_tokens} />,
+              <LocalTime key={`${rowKey}-since`} time={metric.since} />,
+              <LocalTime key={`${rowKey}-updated`} time={metric.last_updated} />
+            ],
+            key: rowKey
+          };
+        }),
     [session]
   );
 
@@ -272,6 +297,12 @@ export const AIUsage: React.FC = () => {
         {t('This view will populate after you use Chat AI in the current Kiali session.')}
       </EmptyStateBody>
     </EmptyState>
+  );
+
+  const sessionEmptyCard = (
+    <Card className={sessionEmptyCardStyle} isCompact data-test="ai-usage-session-empty">
+      <CardBody>{sessionEmptyState}</CardBody>
+    </Card>
   );
 
   const errorState = (
@@ -323,84 +354,91 @@ export const AIUsage: React.FC = () => {
           {metricsEnabled && budget?.has_budget && <Divider component="div" />}
           <Grid hasGutter className={galleryStyle} data-test="ai-usage-session-grid">
             <GridItem span={12} lg={metricsEnabled ? 6 : 12}>
-              <Title headingLevel="h2" size={TitleSizes.xl} className={columnTitleStyle}>
-                {t('Current session')}
-              </Title>
-              <div className={noteStyle}>
-                {t(
-                  'These token stats are scoped to your current Kiali session and stored in memory on the server. They reset when the server restarts or the session expires.'
-                )}
-              </div>
-              {session.length === 0 ? (
-                sessionEmptyState
-              ) : (
-                <>
-                  <Grid hasGutter className={kpiRowStyle}>
-                    <GridItem span={3}>
-                      <SummaryCard
-                        icon={<ClusterIcon />}
-                        label={t('Requests')}
-                        value={totals.requestCount.toLocaleString()}
-                      />
-                    </GridItem>
-                    <GridItem span={3}>
-                      <SummaryCard
-                        icon={<DesktopIcon />}
-                        label={t('Prompt (M)')}
-                        value={<TokensMillionsValue value={totals.promptTokens} />}
-                      />
-                    </GridItem>
-                    <GridItem span={3}>
-                      <SummaryCard
-                        icon={<CogIcon />}
-                        label={t('Completion (M)')}
-                        value={<TokensMillionsValue value={totals.completionTokens} />}
-                      />
-                    </GridItem>
-                    <GridItem span={3}>
-                      <SummaryCard
-                        icon={<CubesIcon />}
-                        label={t('Total (M)')}
-                        value={<TokensMillionsValue value={totals.totalTokens} />}
-                      />
-                    </GridItem>
-                  </Grid>
-                  <div className={noteStyle}>
-                    {t('Data calculated')} {t('Since')} {since ? <LocalTime time={since} /> : '-'}
-                    <Button
-                      aria-label={t('Refresh')}
-                      icon={<KialiIcon.Sync />}
-                      id="refresh-metrics"
-                      variant={ButtonVariant.link}
-                      onClick={() => void loadMetrics(false)}
-                    />
-                  </div>
-                  <Card>
-                    <CardTitle>{t('Usage by Provider and Model')}</CardTitle>
-                    <CardBody>
-                      <SimpleTable
-                        label={t('Session token usage by provider and model')}
-                        columns={columns}
-                        rows={rows}
-                        emptyState={sessionEmptyState}
-                        variant={TableVariant.compact}
-                      />
-                    </CardBody>
-                  </Card>
-                </>
-              )}
-            </GridItem>
-            {metricsEnabled && (
-              <GridItem span={12} lg={6}>
+              <div className={sessionColumnStyle}>
                 <Title headingLevel="h2" size={TitleSizes.xl} className={columnTitleStyle}>
-                  {t('Current week usage')}
+                  {t('Current session')}
                 </Title>
                 <div className={noteStyle}>
                   {t(
-                    'This chart shows Prometheus usage for the current week, from the start of the week through now. New Chat AI requests are included as soon as they are recorded.'
+                    'These token stats are scoped to your current Kiali session and stored in memory on the server. They reset when the server restarts or the session expires.'
                   )}
                 </div>
-                <CurrentWeekThresholdChart budget={budget} series={currentWeekSeries(currentPeriod, usage, session)} />
+                {session.length === 0 ? (
+                  sessionEmptyCard
+                ) : (
+                  <>
+                    <Grid hasGutter className={kpiRowStyle}>
+                      <GridItem span={3}>
+                        <SummaryCard
+                          icon={<ClusterIcon />}
+                          label={t('Requests')}
+                          value={totals.requestCount.toLocaleString()}
+                        />
+                      </GridItem>
+                      <GridItem span={3}>
+                        <SummaryCard
+                          icon={<DesktopIcon />}
+                          label={t('Prompt (M)')}
+                          value={<TokensMillionsValue value={totals.promptTokens} />}
+                        />
+                      </GridItem>
+                      <GridItem span={3}>
+                        <SummaryCard
+                          icon={<CogIcon />}
+                          label={t('Completion (M)')}
+                          value={<TokensMillionsValue value={totals.completionTokens} />}
+                        />
+                      </GridItem>
+                      <GridItem span={3}>
+                        <SummaryCard
+                          icon={<CubesIcon />}
+                          label={t('Total (M)')}
+                          value={<TokensMillionsValue value={totals.totalTokens} />}
+                        />
+                      </GridItem>
+                    </Grid>
+                    <div className={noteStyle}>
+                      {t('Data calculated')} {t('Since')} {since ? <LocalTime time={since} /> : '-'}
+                      <Button
+                        aria-label={t('Refresh')}
+                        icon={<KialiIcon.Sync />}
+                        id="refresh-metrics"
+                        variant={ButtonVariant.link}
+                        onClick={() => void loadMetrics(false)}
+                      />
+                    </div>
+                    <Card>
+                      <CardTitle>{t('Usage by Provider and Model')}</CardTitle>
+                      <CardBody>
+                        <SimpleTable
+                          label={t('Session token usage by provider and model')}
+                          columns={columns}
+                          rows={rows}
+                          emptyState={sessionEmptyState}
+                          variant={TableVariant.compact}
+                        />
+                      </CardBody>
+                    </Card>
+                  </>
+                )}
+              </div>
+            </GridItem>
+            {metricsEnabled && (
+              <GridItem span={12} lg={6}>
+                <div className={sessionColumnStyle}>
+                  <Title headingLevel="h2" size={TitleSizes.xl} className={columnTitleStyle}>
+                    {t('Current week usage')}
+                  </Title>
+                  <div className={noteStyle}>
+                    {t(
+                      'This chart shows Prometheus usage for the current week, from the start of the week through now. New Chat AI requests are included as soon as they are recorded.'
+                    )}
+                  </div>
+                  <CurrentWeekThresholdChart
+                    budget={budget}
+                    series={currentWeekSeries(currentPeriod, usage, session)}
+                  />
+                </div>
               </GridItem>
             )}
           </Grid>

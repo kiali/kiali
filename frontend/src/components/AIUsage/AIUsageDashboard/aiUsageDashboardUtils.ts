@@ -13,12 +13,7 @@ const monthShort = (date: Date): string => date.toLocaleString(undefined, { mont
 
 const yearShort = (date: Date): string => date.getFullYear().toString().slice(-2);
 
-export const formatConsumptionRangeTitle = (
-  translate: TranslateFn,
-  win: string,
-  fVal: number,
-  tVal: number
-): string => {
+export const formatUsageRangeTitle = (translate: TranslateFn, win: string, fVal: number, tVal: number): string => {
   const fDate = new Date(fVal);
   const tDate = new Date(tVal);
 
@@ -27,32 +22,29 @@ export const formatConsumptionRangeTitle = (
     const tWeek = getISOWeek(tDate).week;
 
     if (fVal === tVal) {
-      return translate('AI Consumption Week {{week}} {{month}} {{year}}', {
+      return translate('Week {{week}} {{month}} {{year}}', {
         week: fWeek,
         month: monthShort(fDate),
         year: yearShort(fDate)
       });
     }
-    return translate(
-      'AI Consumption Week {{fromWeek}} {{fromMonth}} {{fromYear}} - Week {{toWeek}} {{toMonth}} {{toYear}}',
-      {
-        fromWeek: fWeek,
-        fromMonth: monthShort(fDate),
-        fromYear: yearShort(fDate),
-        toWeek: tWeek,
-        toMonth: monthShort(tDate),
-        toYear: yearShort(tDate)
-      }
-    );
+    return translate('Week {{fromWeek}} {{fromMonth}} {{fromYear}} - Week {{toWeek}} {{toMonth}} {{toYear}}', {
+      fromWeek: fWeek,
+      fromMonth: monthShort(fDate),
+      fromYear: yearShort(fDate),
+      toWeek: tWeek,
+      toMonth: monthShort(tDate),
+      toYear: yearShort(tDate)
+    });
   }
 
   if (fVal === tVal) {
-    return translate('AI Consumption {{month}} {{year}}', {
+    return translate('{{month}} {{year}}', {
       month: monthShort(fDate),
       year: yearShort(fDate)
     });
   }
-  return translate('AI Consumption {{fromMonth}} {{fromYear}} - {{toMonth}} {{toYear}}', {
+  return translate('{{fromMonth}} {{fromYear}} - {{toMonth}} {{toYear}}', {
     fromMonth: monthShort(fDate),
     fromYear: yearShort(fDate),
     toMonth: monthShort(tDate),

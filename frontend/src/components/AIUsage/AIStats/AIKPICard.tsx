@@ -66,7 +66,13 @@ export const AIKPICard: React.FC<AIKPICardProps> = ({
   const actionId = `${id}-action`;
 
   return (
-    <Card id={id} isSelectable isSelected={isActive} variant={isActive ? 'default' : 'secondary'}>
+    <Card
+      id={id}
+      isSelectable
+      isSelected={isActive}
+      style={{ height: '100%' }}
+      variant={isActive ? 'default' : 'secondary'}
+    >
       <CardHeader
         selectableActions={{
           selectableActionId: actionId,

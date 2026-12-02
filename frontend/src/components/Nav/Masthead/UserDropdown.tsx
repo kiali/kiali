@@ -13,12 +13,14 @@ import * as API from '../../../services/Api';
 import { kialiStyle } from 'styles/StyleUtils';
 import { namespacesPerClusterSelector } from 'store/Selectors';
 import { PreferencesModal } from './PreferencesModal';
+import { AIUsageModal } from 'components/AIUsage';
 import { isParentOwnedAppearance } from 'utils/AppearanceUtils';
 import { Divider, Dropdown, DropdownGroup, DropdownItem, DropdownList, MenuToggle } from '@patternfly/react-core';
 import type { MenuToggleElement } from '@patternfly/react-core';
 import { t } from 'utils/I18nUtils';
 
 type ReduxStateProps = {
+  aiEnabled: boolean;
   clusters?: string[];
   session?: LoginSession;
 };
@@ -32,6 +34,7 @@ type UserProps = ReduxStateProps & ReduxDispatchProps;
 
 type UserState = {
   checkSessionTimerId?: ReturnType<typeof setInterval>;
+  isAIUsageOpen: boolean;
   isDropdownOpen: boolean;
   isPreferencesOpen: boolean;
   isSessionTimeoutDismissed: boolean;
@@ -52,6 +55,7 @@ class UserDropdownComponent extends React.Component<UserProps, UserState> {
       showSessionTimeOut: false,
       timeCountDownSeconds: this.timeLeft() / MILLISECONDS,
       isSessionTimeoutDismissed: false,
+      isAIUsageOpen: false,
       isDropdownOpen: false,
       isPreferencesOpen: false
     };
@@ -132,6 +136,19 @@ class UserDropdownComponent extends React.Component<UserProps, UserState> {
     });
   };
 
+  openAIUsage = (): void => {
+    this.setState({
+      isDropdownOpen: false,
+      isAIUsageOpen: true
+    });
+  };
+
+  closeAIUsage = (): void => {
+    this.setState({
+      isAIUsageOpen: false
+    });
+  };
+
   openPreferences = (): void => {
     this.setState({
       isDropdownOpen: false,
@@ -146,7 +163,8 @@ class UserDropdownComponent extends React.Component<UserProps, UserState> {
   };
 
   render(): React.ReactNode {
-    const { isDropdownOpen, isPreferencesOpen } = this.state;
+    const { isAIUsageOpen, isDropdownOpen, isPreferencesOpen } = this.state;
+    const showAIUsage = this.props.aiEnabled;
     const showPreferences = !isParentOwnedAppearance();
 
     const clusterIsInSessionInfo = (cluster: string): boolean =>
@@ -170,7 +188,7 @@ class UserDropdownComponent extends React.Component<UserProps, UserState> {
       });
     }
     const hasDropdownActions =
-      showPreferences || canLogout || loggedInClusters.length > 0 || loggedOutClusters.length > 0;
+      showAIUsage || showPreferences || canLogout || loggedInClusters.length > 0 || loggedOutClusters.length > 0;
 
     return (
       <>
@@ -238,12 +256,17 @@ class UserDropdownComponent extends React.Component<UserProps, UserState> {
               </>
             )}
 
+            {showAIUsage && (
+              <DropdownItem data-test="ai-usage" key={'ai_usage_option'} onClick={this.openAIUsage}>
+                {t('AI Usage')}
+              </DropdownItem>
+            )}
             {showPreferences && (
               <DropdownItem data-test="preferences" key={'preferences_option'} onClick={this.openPreferences}>
                 {t('Preferences')}
               </DropdownItem>
             )}
-            {showPreferences && canLogout && <Divider component="li" />}
+            {(showAIUsage || showPreferences) && canLogout && <Divider component="li" />}
             {canLogout && (
               <DropdownItem data-test="user-logout" key={'user_logout_option'} onClick={this.handleLogout}>
                 {t('Logout')}
@@ -252,6 +275,7 @@ class UserDropdownComponent extends React.Component<UserProps, UserState> {
           </Dropdown>
         )}
 
+        <AIUsageModal isOpen={isAIUsageOpen} onClose={this.closeAIUsage} />
         <PreferencesModal isOpen={isPreferencesOpen} onClose={this.closePreferences} />
 
         {authenticationConfig.strategy === AuthStrategy.openshift && authenticationConfig.logoutEndpoint && (
@@ -269,6 +293,7 @@ class UserDropdownComponent extends React.Component<UserProps, UserState> {
 }
 
 const mapStateToProps = (state: KialiAppState): ReduxStateProps => ({
+  aiEnabled: state.ai.enabled,
   clusters: Array.from(namespacesPerClusterSelector(state).keys()),
   session: state.authentication.session
 });

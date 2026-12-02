@@ -17,9 +17,9 @@ import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 import type { UsageValueKind } from 'types/Chatbot';
 import { useKialiTranslation } from 'utils/I18nUtils';
-import { buildMonthRangeOptions, buildWeekRangeOptions } from '../aiDashboardUtils';
+import { buildMonthRangeOptions, buildWeekRangeOptions } from './aiUsageDashboardUtils';
 
-// Sticks to the top of the consumption tab, which scrolls inside a padded container.
+// Sticks to the top of the usage dashboard, which scrolls inside a padded container.
 const headerStyle = kialiStyle({
   alignItems: 'center',
   backgroundColor: PFColors.BackgroundColor100,
@@ -41,7 +41,7 @@ const rangeLabelStyle = kialiStyle({
   marginRight: PFSpacer.sm
 });
 
-export const AIConsumptionHeader: React.FC<{
+export const AIUsageDashboardHeader: React.FC<{
   fromVal: number;
   onRangeChange: (fromVal: number, toVal: number) => void;
   onValueKindChange: (kind: UsageValueKind) => void;
@@ -90,11 +90,11 @@ export const AIConsumptionHeader: React.FC<{
         </Title>
       </GridItem>
       <GridItem span={6}>
-        <Toolbar id="ai-consumption-header-toolbar-group">
+        <Toolbar id="ai-usage-dashboard-header-toolbar-group">
           <ToolbarContent>
             <ToolbarGroup align={{ default: 'alignEnd' }}>
               <ToolbarItem>
-                <div data-test="ai-consumption-tokens-cost-toggle">
+                <div data-test="ai-usage-dashboard-tokens-cost-toggle">
                   <ToggleGroup aria-label={t('Consumption metric')} isCompact>
                     <ToggleGroupItem
                       aria-label={t('Tokens')}
@@ -114,7 +114,7 @@ export const AIConsumptionHeader: React.FC<{
               <ToolbarItem variant="separator" />
               <ToolbarItem>
                 <ToolbarDropdown
-                  id="ai-consumption-window-dd"
+                  id="ai-usage-dashboard-window-dd"
                   handleSelect={value => onWindowChange(value)}
                   value={window}
                   label={windowOptions[window] ?? window}
@@ -126,7 +126,7 @@ export const AIConsumptionHeader: React.FC<{
               <ToolbarItem>
                 <span className={rangeLabelStyle}>{t('From:')}</span>
                 <ToolbarDropdown
-                  id="ai-consumption-from-dd"
+                  id="ai-usage-dashboard-from-dd"
                   handleSelect={value => onRangeChange(parseInt(value.slice(1), 10), toVal)}
                   value={`t${fromVal}`}
                   label={fromOptions[`t${fromVal}`] ?? ''}
@@ -138,7 +138,7 @@ export const AIConsumptionHeader: React.FC<{
               <ToolbarItem>
                 <span className={rangeLabelStyle}>{t('To:')}</span>
                 <ToolbarDropdown
-                  id="ai-consumption-to-dd"
+                  id="ai-usage-dashboard-to-dd"
                   handleSelect={value => onRangeChange(fromVal, parseInt(value.slice(1), 10))}
                   value={`t${toVal}`}
                   label={toOptions[`t${toVal}`] ?? ''}
