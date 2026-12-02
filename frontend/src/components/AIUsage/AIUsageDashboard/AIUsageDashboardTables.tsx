@@ -6,7 +6,7 @@ import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 import type { AITopModelRow, AITopUserRow, AIUsageResponse, UsageValueKind } from 'types/Chatbot';
 import { useKialiTranslation } from 'utils/I18nUtils';
-import { formatAICost } from './aiConsumptionUtils';
+import { formatAICost } from './aiUsageDashboardUtils';
 import { TokensMillionsValue } from 'components/AIUsage/TokensMillionsValue';
 
 const tablesToolbarStyle = kialiStyle({
@@ -96,7 +96,7 @@ const LIMIT_OPTIONS = {
   '20': '20'
 };
 
-export const AIConsumptionTables: React.FC<{
+export const AIUsageDashboardTables: React.FC<{
   limit: number;
   onLimitChange: (limit: number) => void;
   summary: AIUsageResponse['topSummary'] | null;
@@ -119,7 +119,7 @@ export const AIConsumptionTables: React.FC<{
       <div className={tablesToolbarStyle}>
         <span>{t('Show top:')}</span>
         <ToolbarDropdown
-          id="ai-consumption-limit-dd"
+          id="ai-usage-dashboard-limit-dd"
           handleSelect={value => onLimitChange(parseInt(value, 10))}
           value={String(limit)}
           label={String(limit)}

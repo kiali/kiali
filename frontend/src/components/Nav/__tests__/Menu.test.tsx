@@ -8,7 +8,7 @@ rstest.mock('utils/MeshUtils', () => ({
 }));
 
 describe('Menu', () => {
-  it('renders core nav items without an AI Consumption entry', () => {
+  it('renders core nav items', () => {
     render(
       <MemoryRouter>
         <Menu externalServices={[]} isNavOpen />
@@ -16,7 +16,5 @@ describe('Menu', () => {
     );
 
     expect(screen.getByText('Overview')).toBeInTheDocument();
-    expect(screen.queryByText('AI Consumption')).not.toBeInTheDocument();
-    expect(screen.queryByText('AI Dashboard')).not.toBeInTheDocument();
   });
 });

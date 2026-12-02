@@ -46,12 +46,16 @@ import { detailPageTitleStyle, detailTitleRowStyle, detailTitleMainStyle } from 
 import { IstioDashboardsDropdownLoader } from 'components/IstioDashboards/IstioDashboardsDropdown';
 import { hasIstioExternalDashboards } from 'utils/IstioDashboardUtils';
 import { clearChatResourceHealth, publishChatResourceHealth } from 'components/ChatBot/resourceHealth';
-import { AIConsumption, isAIConsumptionAllowed, showAIConsumptionTab } from 'components/aiConsumption';
+import {
+  AIUsageDashboard,
+  isAIUsageDashboardAllowed,
+  showAIUsageDashboardTab
+} from 'components/AIUsage/AIUsageDashboard';
 import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 import { t } from 'utils/I18nUtils';
 
-const aiConsumptionTabStyle = kialiStyle({
+const aiUsageTabStyle = kialiStyle({
   padding: PFSpacer.md
 });
 
@@ -65,8 +69,8 @@ type WorkloadDetailsState = {
 };
 
 type ReduxProps = {
-  aiConsumptionAllowed: boolean;
-  aiConsumptionTab: boolean;
+  aiUsageAllowed: boolean;
+  aiUsageTab: boolean;
   duration: DurationInSeconds;
   rangeDuration: TimeRange;
   tracingInfo?: TracingInfo;
@@ -432,26 +436,26 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
     );
   };
 
-  private aiConsumptionTab(): React.ReactNode | undefined {
-    if (!this.isKialiWorkload() || !this.props.aiConsumptionTab) {
+  private aiUsageTab(): React.ReactNode | undefined {
+    if (!this.isKialiWorkload() || !this.props.aiUsageTab) {
       return undefined;
     }
-    const allowed = this.props.aiConsumptionAllowed;
+    const allowed = this.props.aiUsageAllowed;
     // Place after runtime dashboards (Kiali Internal Metrics).
     const tabKey = Math.max(0, ...Object.values(paramToTab)) + 1;
-    paramToTab['ai_consumption'] = tabKey;
+    paramToTab['ai_usage'] = tabKey;
     return (
       <Tab
-        data-test="workload-ai-consumption-tab"
+        data-test="workload-ai-usage-tab"
         eventKey={tabKey}
         isAriaDisabled={!allowed}
-        key="AI Consumption"
-        title={t('AI Consumption')}
-        tooltip={!allowed ? <Tooltip content={t('AI Consumption is not allowed for this user')} /> : undefined}
+        key="AI Usage"
+        title={t('AI Usage')}
+        tooltip={!allowed ? <Tooltip content={t('AI Usage is not allowed for this user')} /> : undefined}
       >
         {allowed ? (
-          <div className={aiConsumptionTabStyle}>
-            <AIConsumption />
+          <div className={aiUsageTabStyle}>
+            <AIUsageDashboard />
           </div>
         ) : undefined}
       </Tab>
@@ -505,9 +509,9 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
 
   private renderTabs(): React.ReactNode[] {
     // PF4 Tabs doesn't support static tabs followed of an array of tabs created dynamically.
-    // AI Consumption comes after runtime dashboards so it sits right after Kiali Internal Metrics.
+    // AI Usage comes after runtime dashboards so it sits right after Kiali Internal Metrics.
     const tabs = this.staticTabs().concat(this.runtimeTabs());
-    const aiTab = this.aiConsumptionTab();
+    const aiTab = this.aiUsageTab();
     if (aiTab) {
       tabs.push(aiTab);
     }
@@ -516,8 +520,8 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
 }
 
 const mapStateToProps = (state: KialiAppState): ReduxProps => ({
-  aiConsumptionAllowed: isAIConsumptionAllowed(state.ai),
-  aiConsumptionTab: showAIConsumptionTab(state.ai),
+  aiUsageAllowed: isAIUsageDashboardAllowed(state.ai),
+  aiUsageTab: showAIUsageDashboardTab(state.ai),
   duration: durationSelector(state),
   rangeDuration: timeRangeSelector(state),
   tracingInfo: state.tracingState.info

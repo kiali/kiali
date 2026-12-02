@@ -38,7 +38,7 @@ import { AIStats } from './AIStats';
 import { BudgetBulletCard, CurrentWeekThresholdChart } from './AIUsageCharts';
 import { getWeekNumber } from './AIStats/calculationData';
 import { TokensMillionsValue } from './TokensMillionsValue';
-import { formatBudgetIntervalTitle } from 'components/aiConsumption/aiConsumptionUtils';
+import { formatBudgetIntervalTitle } from 'components/AIUsage/AIUsageDashboard/aiUsageDashboardUtils';
 
 const contentStyle = kialiStyle({
   minHeight: 0,

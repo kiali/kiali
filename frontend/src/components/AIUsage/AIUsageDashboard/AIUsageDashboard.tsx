@@ -8,10 +8,10 @@ import { getLineChartData } from 'components/AIUsage/AIStats/calculationData';
 import { onAIResponseReceived } from 'utils/aiEvents';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { kialiStyle } from 'styles/StyleUtils';
-import { AIConsumptionHeader } from './AIConsumptionHeader';
+import { AIUsageDashboardHeader } from './AIUsageDashboardHeader';
 import { AIKPI } from 'components/AIUsage/AIStats/AIKPI';
-import { AIConsumptionTables } from './AIConsumptionTables';
-import { formatAICost, formatConsumptionRangeTitle } from './aiConsumptionUtils';
+import { AIUsageDashboardTables } from './AIUsageDashboardTables';
+import { formatAICost, formatUsageRangeTitle } from './aiUsageDashboardUtils';
 
 const chartBoxStyle = kialiStyle({
   boxSizing: 'border-box',
@@ -73,7 +73,7 @@ const getDefaultRange = (window: string): { fromVal: number; toVal: number } => 
   }
 };
 
-export const AIConsumption: React.FC = () => {
+export const AIUsageDashboard: React.FC = () => {
   const { t } = useKialiTranslation();
   const [lineWidth, lineRef] = useContainerWidth();
 
@@ -176,26 +176,23 @@ export const AIConsumption: React.FC = () => {
     return totalRow?.cost?.currency || 'USD';
   }, [summary]);
 
-  const rangeTitle = React.useMemo(
-    () => formatConsumptionRangeTitle(t, window, fromVal, toVal),
-    [t, window, fromVal, toVal]
-  );
+  const rangeTitle = React.useMemo(() => formatUsageRangeTitle(t, window, fromVal, toVal), [t, window, fromVal, toVal]);
 
   const emptyState = (
-    <EmptyState headingLevel="h4" titleText={t('No consumption stats yet')}>
+    <EmptyState headingLevel="h4" titleText={t('No usage stats yet')}>
       <EmptyStateBody>{t('This view will populate after you use Chat AI.')}</EmptyStateBody>
     </EmptyState>
   );
 
   const errorState = (
-    <EmptyState headingLevel="h4" titleText={t('Unable to load consumption stats')}>
+    <EmptyState headingLevel="h4" titleText={t('Unable to load usage stats')}>
       <EmptyStateBody>{error}</EmptyStateBody>
     </EmptyState>
   );
 
   return (
     <div>
-      <AIConsumptionHeader
+      <AIUsageDashboardHeader
         fromVal={fromVal}
         onRangeChange={(newFrom, newTo) => {
           setFromVal(newFrom);
@@ -229,7 +226,7 @@ export const AIConsumption: React.FC = () => {
               />
             </GridItem>
             <GridItem span={12}>
-              <div className={chartBoxStyle} ref={lineRef} data-test="ai-consumption-chart">
+              <div className={chartBoxStyle} ref={lineRef} data-test="ai-usage-dashboard-chart">
                 {seriesData.length > 0 && chartWidth > 0 && (
                   <Chart
                     ariaDesc={valueKind === 'cost' ? t('AI cost over time') : t('AI tokens over time')}
@@ -278,7 +275,12 @@ export const AIConsumption: React.FC = () => {
               </div>
             </GridItem>
             <GridItem span={12}>
-              <AIConsumptionTables limit={limit} onLimitChange={setLimit} summary={topSummary} valueKind={valueKind} />
+              <AIUsageDashboardTables
+                limit={limit}
+                onLimitChange={setLimit}
+                summary={topSummary}
+                valueKind={valueKind}
+              />
             </GridItem>
           </>
         )}

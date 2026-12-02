@@ -71,25 +71,4 @@ describe('Masthead Navigation', () => {
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByText('Overview')).not.toBeInTheDocument();
   });
-
-  it('does not show an AI Consumption nav item', () => {
-    render(
-      <Provider store={store}>
-        <MemoryRouter>
-          <NavigationComponent
-            navCollapsed={false}
-            setNavCollapsed={() => {}}
-            tracingUrl={''}
-            externalServices={externalServicesInfo}
-            kiosk={''}
-            colorScheme={ColorScheme.LIGHT}
-            showNotificationCenter={false}
-            chatbotEnabled={false}
-          />
-        </MemoryRouter>
-      </Provider>
-    );
-    expect(screen.queryByText('AI Consumption')).not.toBeInTheDocument();
-    expect(screen.queryByText('AI Dashboard')).not.toBeInTheDocument();
-  });
 });

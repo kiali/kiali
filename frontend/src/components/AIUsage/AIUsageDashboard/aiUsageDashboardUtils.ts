@@ -13,12 +13,7 @@ const monthShort = (date: Date): string => date.toLocaleString(undefined, { mont
 
 const yearShort = (date: Date): string => date.getFullYear().toString().slice(-2);
 
-export const formatConsumptionRangeTitle = (
-  translate: TranslateFn,
-  win: string,
-  fVal: number,
-  tVal: number
-): string => {
+export const formatUsageRangeTitle = (translate: TranslateFn, win: string, fVal: number, tVal: number): string => {
   const fDate = new Date(fVal);
   const tDate = new Date(tVal);
 

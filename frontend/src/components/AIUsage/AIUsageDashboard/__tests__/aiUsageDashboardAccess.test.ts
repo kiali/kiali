@@ -1,9 +1,9 @@
-import { isAIConsumptionAllowed, showAIConsumptionTab } from '../aiConsumptionAccess';
+import { isAIUsageDashboardAllowed, showAIUsageDashboardTab } from '../aiUsageDashboardAccess';
 
-describe('aiConsumptionAccess', () => {
+describe('aiUsageDashboardAccess', () => {
   it('shows the tab when AI and consumption metrics are enabled', () => {
     expect(
-      showAIConsumptionTab({
+      showAIUsageDashboardTab({
         enabled: true,
         consumption: { allowed: false, enabled: true }
       } as any)
@@ -12,13 +12,13 @@ describe('aiConsumptionAccess', () => {
 
   it('hides the tab when AI master switch or consumption metrics are off', () => {
     expect(
-      showAIConsumptionTab({
+      showAIUsageDashboardTab({
         enabled: false,
         consumption: { allowed: true, enabled: true }
       } as any)
     ).toBe(false);
     expect(
-      showAIConsumptionTab({
+      showAIUsageDashboardTab({
         enabled: true,
         consumption: { allowed: true, enabled: false }
       } as any)
@@ -27,13 +27,13 @@ describe('aiConsumptionAccess', () => {
 
   it('allows access only when consumption.allowed is true', () => {
     expect(
-      isAIConsumptionAllowed({
+      isAIUsageDashboardAllowed({
         enabled: true,
         consumption: { allowed: true, enabled: true }
       } as any)
     ).toBe(true);
     expect(
-      isAIConsumptionAllowed({
+      isAIUsageDashboardAllowed({
         enabled: true,
         consumption: { allowed: false, enabled: true }
       } as any)
