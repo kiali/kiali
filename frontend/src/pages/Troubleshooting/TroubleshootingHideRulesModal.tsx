@@ -45,9 +45,6 @@ const sectionStyle = kialiStyle({
 });
 
 const quickPickStyle = kialiStyle({
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: PFSpacer.xs,
   marginTop: PFSpacer.xs
 });
 
@@ -89,6 +86,8 @@ export const TroubleshootingHideRulesModal: React.FC<Props> = ({ hideRules, isOp
   }, [problems]);
 
   const activeCount = countActiveHideRules(hideRules);
+  const quickPickNamespaces = discoveredNamespaces.filter(ns => !hideRules.namespaces.includes(ns));
+  const quickPickResourceTypes = discoveredResourceTypes.filter(typeKey => !hideRules.resourceTypes.includes(typeKey));
 
   const handleHideNamespace = (event?: React.FormEvent): void => {
     event?.preventDefault();
@@ -136,23 +135,21 @@ export const TroubleshootingHideRulesModal: React.FC<Props> = ({ hideRules, isOp
                 </Button>
               </InputGroupItem>
             </InputGroup>
-            {discoveredNamespaces.length > 0 && (
-              <div className={quickPickStyle}>
-                {discoveredNamespaces
-                  .filter(ns => !hideRules.namespaces.includes(ns))
-                  .map(ns => (
-                    <Label
-                      color="blue"
-                      data-test={`troubleshooting-quick-hide-ns-${ns}`}
-                      isClickable
-                      key={ns}
-                      onClick={() => dispatch(ChatAIActions.hideTroubleshootingNamespace(ns))}
-                      variant="outline"
-                    >
-                      {`+ ${ns}`}
-                    </Label>
-                  ))}
-              </div>
+            {quickPickNamespaces.length > 0 && (
+              <LabelGroup aria-label={t('Quick hide namespaces')} className={quickPickStyle} numLabels={4}>
+                {quickPickNamespaces.map(ns => (
+                  <Label
+                    color="blue"
+                    data-test={`troubleshooting-quick-hide-ns-${ns}`}
+                    isClickable
+                    key={ns}
+                    onClick={() => dispatch(ChatAIActions.hideTroubleshootingNamespace(ns))}
+                    variant="outline"
+                  >
+                    {`+ ${ns}`}
+                  </Label>
+                ))}
+              </LabelGroup>
             )}
           </FormGroup>
 
@@ -196,23 +193,21 @@ export const TroubleshootingHideRulesModal: React.FC<Props> = ({ hideRules, isOp
                 </Button>
               </InputGroupItem>
             </InputGroup>
-            {discoveredResourceTypes.length > 0 && (
-              <div className={quickPickStyle}>
-                {discoveredResourceTypes
-                  .filter(typeKey => !hideRules.resourceTypes.includes(typeKey))
-                  .map(typeKey => (
-                    <Label
-                      color="blue"
-                      data-test={`troubleshooting-quick-hide-type-${typeKey}`}
-                      isClickable
-                      key={typeKey}
-                      onClick={() => dispatch(ChatAIActions.hideTroubleshootingResourceType(typeKey))}
-                      variant="outline"
-                    >
-                      {`+ ${getResourceTypeDisplayLabel(typeKey, t)}`}
-                    </Label>
-                  ))}
-              </div>
+            {quickPickResourceTypes.length > 0 && (
+              <LabelGroup aria-label={t('Quick hide resource types')} className={quickPickStyle} numLabels={4}>
+                {quickPickResourceTypes.map(typeKey => (
+                  <Label
+                    color="blue"
+                    data-test={`troubleshooting-quick-hide-type-${typeKey}`}
+                    isClickable
+                    key={typeKey}
+                    onClick={() => dispatch(ChatAIActions.hideTroubleshootingResourceType(typeKey))}
+                    variant="outline"
+                  >
+                    {`+ ${getResourceTypeDisplayLabel(typeKey, t)}`}
+                  </Label>
+                ))}
+              </LabelGroup>
             )}
           </FormGroup>
         </Form>
