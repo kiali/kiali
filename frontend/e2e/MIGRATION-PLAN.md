@@ -89,19 +89,21 @@ remains as the historical record.
   (PR #10217)
 - [x] `playwright:run:last-failed` removed — `--last-failed` overwrites `playwright/blob-report/` and produces
   misleading Jenkins failure counts. CI reports reflect the full first pass only. (PR #10195)
-- [x] Decision documented: **`@offline` port is an intentional subset** — 13 Playwright tests cover
-  the offline-specific scenarios (status icon, minigraph offline state, graph view-only traffic
-  actions under fault injection, offline Istio Config list). The remaining ~150 Cypress `@offline`
-  scenario instances were re-runs of core suite scenarios (graph display/toolbar, workloads,
-  column management, apps, etc.) against a must-gather archive, not offline-specific coverage.
-  Re-running the core Playwright suites against must-gather data is a follow-up in
-  [#9712](https://github.com/kiali/kiali/issues/9712), gated on validating the graph/metrics
-  helpers against archived data first.
-- [x] Decision documented: **the 2 unported `@openshift` login scenarios are deferred** — "Openshift
-  login shows error message when code exchange fails" and "Login to two different openshift
-  clusters" require live OpenShift OAuth (the second needs two OCP clusters), which the KinD CI
-  suites cannot provide. They stay in Cypress until OSSMC/OCP e2e infra exists; file a follow-up
-  issue when that work starts.
+- [x] Decision documented: **`@offline` uses Cypress-style dual tags** — `suite-tags.ts` exports
+  (`core1AndOffline`, `core2AndOffline`, `coreCachingAndOffline`, `ambientAndOffline`) rerun live-cluster
+  tests in the `offline` Playwright project (139 tests with `@offline` vs 146 Cypress `@offline` tag
+  instances). Offline-only specs live under `e2e/tests/offline/`. Follow-up in
+  [#9712](https://github.com/kiali/kiali/issues/9712): validate graph/metrics helpers against
+  must-gather archives (not a separate Gherkin port).
+- [x] Playwright offline **must-gather setup** matches Cypress **#10565** (2026-12-02, `95c0f0975`):
+  when `SAIL=false`, `hack/run-integration-tests.sh` calls `hack/offline/supplement-must-gather.sh`
+  after the maistra image so istioctl installs still archive bookinfo/peers (avoids empty offline UI
+  and 90-minute CI timeouts).
+- [x] OpenShift **code-exchange failure** ported in `kiali_login.spec.ts` (skipped when
+  `getAuthStrategy` ≠ `openshift`).
+- [ ] **Deferred (still Cypress-only):** `kiali_login.feature` — "Login to two different openshift
+  clusters" (`@openshift` + `@multi-cluster`). Needs two live OCP clusters; KinD cannot run it.
+  Track when OSSMC/OCP multicluster e2e exists.
 
 ## Phase 0 — Infrastructure
 
