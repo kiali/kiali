@@ -14,6 +14,9 @@ type TroubleshootingSnapshotArgs struct {
 	Direction              string    `json:"direction,omitempty"`
 	DurationSeconds        int       `json:"-"`
 	GraphType              string    `json:"graphType,omitempty"`
+	IsExternalService      bool      `json:"-"`
+	IsObservabilityOnly    bool      `json:"-"`
+	ReporterExplicit       bool      `json:"-"`
 	IncludeEnvoyConfigDump bool      `json:"includeEnvoyConfigDump"`
 	IncludeGraph           bool      `json:"includeGraph"`
 	IncludeLogs            bool      `json:"includeLogs"`
@@ -67,11 +70,23 @@ type EnvoyConfigDumpSource struct {
 }
 
 type TargetSummary struct {
-	Cluster   string   `json:"cluster"`
-	Kind      string   `json:"kind"`
-	Name      string   `json:"name"`
-	Namespace string   `json:"namespace"`
-	Workloads []string `json:"workloads,omitempty"`
+	Cluster      string            `json:"cluster"`
+	Kind         string            `json:"kind"`
+	Name         string            `json:"name"`
+	Namespace    string            `json:"namespace"`
+	ServiceEntry *ServiceEntryInfo `json:"serviceEntry,omitempty"`
+	Workloads    []string          `json:"workloads,omitempty"`
+}
+
+// ServiceEntryInfo describes the ServiceEntry backing an external service.
+// External services have no pods of their own, so this definition is the
+// main configuration to inspect when troubleshooting them.
+type ServiceEntryInfo struct {
+	Hosts      []string `json:"hosts"`
+	Location   string   `json:"location,omitempty"`
+	Name       string   `json:"name"`
+	Namespace  string   `json:"namespace"`
+	Resolution string   `json:"resolution,omitempty"`
 }
 
 type LogEntry struct {
@@ -99,16 +114,27 @@ type TracesResult struct {
 	Traces     []TraceSummary `json:"traces"`
 }
 
+type ObservabilityStackSource struct {
+	Component      string `json:"component"`
+	ConfigKey      string `json:"configKey"`
+	Health         string `json:"health"`
+	HealthCheckURL string `json:"healthCheckUrl,omitempty"`
+	Error          string `json:"error,omitempty"`
+	StatusCode     int    `json:"statusCode,omitempty"`
+	URL            string `json:"url,omitempty"`
+}
+
 type TroubleshootingSnapshotResponse struct {
-	EnvoyConfigDumps []EnvoyConfigDumpSource                      `json:"envoyConfigDumps,omitempty"`
-	Errors           map[string]string                            `json:"errors,omitempty"`
-	Graph            *get_mesh_traffic_graph.CompactGraphResponse `json:"graph,omitempty"`
-	Logs             []PodLogSource                               `json:"logs,omitempty"`
-	Metrics          *get_metrics.LLMMetricsSummary               `json:"metrics,omitempty"`
-	PodPerformance   []PodPerformanceSource                       `json:"podPerformance,omitempty"`
-	Query            TroubleshootingSnapshotArgs                  `json:"query"`
-	Sources          map[string]SourceStatus                      `json:"sources"`
-	Target           TargetSummary                                `json:"target"`
-	Traces           *TracesResult                                `json:"traces,omitempty"`
-	Warnings         []string                                     `json:"warnings,omitempty"`
+	EnvoyConfigDumps   []EnvoyConfigDumpSource                      `json:"envoyConfigDumps,omitempty"`
+	Errors             map[string]string                            `json:"errors,omitempty"`
+	Graph              *get_mesh_traffic_graph.CompactGraphResponse `json:"graph,omitempty"`
+	Logs               []PodLogSource                               `json:"logs,omitempty"`
+	Metrics            *get_metrics.LLMMetricsSummary               `json:"metrics,omitempty"`
+	ObservabilityStack *ObservabilityStackSource                    `json:"observabilityStack,omitempty"`
+	PodPerformance     []PodPerformanceSource                       `json:"podPerformance,omitempty"`
+	Query              TroubleshootingSnapshotArgs                  `json:"query"`
+	Sources            map[string]SourceStatus                      `json:"sources"`
+	Target             TargetSummary                                `json:"target"`
+	Traces             *TracesResult                                `json:"traces,omitempty"`
+	Warnings           []string                                     `json:"warnings,omitempty"`
 }

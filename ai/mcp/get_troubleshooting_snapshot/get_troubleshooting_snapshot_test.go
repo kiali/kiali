@@ -2,12 +2,16 @@ package get_troubleshooting_snapshot
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/config"
@@ -263,6 +267,49 @@ func TestParseArgs_KeepsIncludeFlagsWhenBackendsDisabled(t *testing.T) {
 	assert.True(t, args.IncludeLogs)
 }
 
+func TestParseArgs_RecordsExplicitDirectionAndReporter(t *testing.T) {
+	args, errMsg, code := parseArgs(map[string]interface{}{
+		"namespace":   "bookinfo",
+		"serviceName": "productpage",
+		"reporter":    "destination",
+	}, testKialiInterface())
+	require.Empty(t, errMsg)
+	assert.Equal(t, http.StatusOK, code)
+	assert.True(t, args.ReporterExplicit)
+
+	args, errMsg, code = parseArgs(map[string]interface{}{
+		"namespace":   "bookinfo",
+		"serviceName": "productpage",
+	}, testKialiInterface())
+	require.Empty(t, errMsg)
+	assert.Equal(t, http.StatusOK, code)
+	assert.False(t, args.ReporterExplicit)
+}
+
+func TestCollectPodSources_SkippedForExternalService(t *testing.T) {
+	args := TroubleshootingSnapshotArgs{
+		IncludeLogs:            true,
+		IncludePodPerformance:  true,
+		IncludeEnvoyConfigDump: true,
+		IsExternalService:      true,
+	}
+	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
+
+	collectLogs(testKialiInterface(), args, nil, response)
+	collectPodPerformance(testKialiInterface(), args, nil, response)
+	collectEnvoyConfigDumps(testKialiInterface(), args, nil, response)
+
+	for _, source := range []string{"logs", "podPerformance", "envoyConfigDumps"} {
+		status, ok := response.Sources[source]
+		require.True(t, ok, "expected status for %s", source)
+		assert.False(t, status.Included)
+		assert.Contains(t, status.Reason, "external services")
+	}
+	assert.Empty(t, response.Logs)
+	assert.Empty(t, response.PodPerformance)
+	assert.Empty(t, response.EnvoyConfigDumps)
+}
+
 func TestSnapshotPerformanceTimeRange(t *testing.T) {
 	args := TroubleshootingSnapshotArgs{
 		SinceTime: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC),
@@ -377,4 +424,204 @@ func TestSpanHasError(t *testing.T) {
 			assert.Equal(t, tt.isErr, spanHasError(span))
 		})
 	}
+}
+
+func testConfForObservabilityMatch() *config.Config {
+	conf := config.NewConfig()
+	conf.ExternalServices.Prometheus.Enabled = true
+	conf.ExternalServices.Prometheus.URL = "http://prometheus.istio-system:9090"
+	conf.ExternalServices.Grafana.Enabled = true
+	conf.ExternalServices.Grafana.InternalURL = "http://grafana.istio-system:3000"
+	conf.ExternalServices.Perses.Enabled = true
+	conf.ExternalServices.Perses.InternalURL = "http://perses.perf-test"
+	conf.ExternalServices.Tracing.Enabled = true
+	conf.ExternalServices.Tracing.Provider = config.TempoProvider
+	conf.ExternalServices.Tracing.InternalURL = "http://tracing.istio-system:16685/jaeger"
+	return conf
+}
+
+func TestMatchObservabilityTarget_ConfiguredIntegration(t *testing.T) {
+	conf := testConfForObservabilityMatch()
+
+	cases := []struct {
+		name       string
+		service    string
+		namespace  string
+		wantConfig string
+	}{
+		{"prometheus service in its namespace", "prometheus", "istio-system", "prometheus"},
+		{"prometheus workload in its namespace", "prometheus", "istio-system", "prometheus"},
+		{"grafana in its namespace", "grafana", "istio-system", "grafana"},
+		{"tracing in its namespace", "tracing", "istio-system", "tracing"},
+		{"full host as service name", "prometheus.istio-system", "bookinfo", "prometheus"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			workload := ""
+			if tc.name == "prometheus workload in its namespace" {
+				workload = tc.service
+			}
+			match := matchObservabilityTarget(conf, workload, tc.service, tc.namespace)
+			require.NotNil(t, match)
+			assert.Equal(t, tc.wantConfig, match.configKey)
+		})
+	}
+
+	t.Run("full host with svc suffix", func(t *testing.T) {
+		conf := testConfForObservabilityMatch()
+		conf.ExternalServices.Prometheus.URL = "http://custom-prom.monitoring.svc:9090"
+		match := matchObservabilityTarget(conf, "", "custom-prom", "monitoring")
+		require.NotNil(t, match)
+		assert.Equal(t, "prometheus", match.configKey)
+	})
+}
+
+func TestMatchObservabilityTarget_UnrelatedMeshTargets(t *testing.T) {
+	conf := testConfForObservabilityMatch()
+
+	cases := []struct {
+		name      string
+		workload  string
+		service   string
+		namespace string
+	}{
+		{"same service name in another namespace", "", "prometheus", "team-a"},
+		{"same workload name in another namespace", "grafana", "", "bookinfo"},
+		{"other name in integration namespace", "", "productpage", "istio-system"},
+		{"external host", "", "grafana.corp.com", "bookinfo"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			match := matchObservabilityTarget(conf, tc.workload, tc.service, tc.namespace)
+			assert.Nil(t, match)
+		})
+	}
+}
+
+func TestMatchObservabilityTarget_DisabledNotMatched(t *testing.T) {
+	conf := config.NewConfig()
+	conf.ExternalServices.Prometheus.Enabled = false
+
+	assert.Nil(t, matchObservabilityTarget(conf, "", "prometheus", "istio-system"))
+}
+
+func TestCollectObservabilityStack_HealthCheck(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/-/healthy" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	conf := config.NewConfig()
+	conf.ExternalServices.Prometheus.Enabled = true
+	conf.ExternalServices.Prometheus.URL = server.URL
+	ki := testKialiInterface()
+	ki.Conf = conf
+
+	match := matchObservabilityTarget(conf, "", "prometheus", "istio-system")
+	require.Nil(t, match, "localhost URL should not match by namespace identity")
+
+	// Exercise the collector directly with an explicit target.
+	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
+	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
+	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, response)
+
+	require.NotNil(t, response.ObservabilityStack)
+	assert.Equal(t, "Healthy", response.ObservabilityStack.Health)
+	assert.Equal(t, http.StatusOK, response.ObservabilityStack.StatusCode)
+	assert.Equal(t, server.URL+"/-/healthy", response.ObservabilityStack.HealthCheckURL)
+	status, ok := response.Sources["observabilityStack"]
+	require.True(t, ok)
+	assert.True(t, status.Included)
+}
+
+func TestCollectObservabilityStack_Unreachable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	conf := config.NewConfig()
+	conf.ExternalServices.Prometheus.Enabled = true
+	conf.ExternalServices.Prometheus.URL = server.URL
+	ki := testKialiInterface()
+	ki.Conf = conf
+
+	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
+	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
+	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, response)
+
+	require.NotNil(t, response.ObservabilityStack)
+	assert.Equal(t, "Unreachable", response.ObservabilityStack.Health)
+	assert.Equal(t, http.StatusInternalServerError, response.ObservabilityStack.StatusCode)
+}
+
+func TestCollectObservabilityStack_NilTargetNoop(t *testing.T) {
+	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
+	collectObservabilityStack(testKialiInterface(), TroubleshootingSnapshotArgs{}, nil, response)
+	assert.Nil(t, response.ObservabilityStack)
+	assert.NotContains(t, response.Sources, "observabilityStack")
+}
+
+func TestSnapshotTargetSummary_CopiesServiceEntry(t *testing.T) {
+	entry := &ServiceEntryInfo{Name: "external-api", Namespace: "bookinfo", Hosts: []string{"api.example.com"}}
+	parsed := TroubleshootingSnapshotArgs{ClusterName: "east", Namespace: "bookinfo"}
+	target := TargetSummary{Kind: "externalService", Name: "api.example.com", ServiceEntry: entry}
+	summary := snapshotTargetSummary(parsed, target)
+	assert.Equal(t, entry, summary.ServiceEntry)
+	assert.Equal(t, "east", summary.Cluster)
+	assert.Equal(t, "externalService", summary.Kind)
+}
+
+func TestCollectMeshSources_SkippedForObservabilityOnly(t *testing.T) {
+	args := TroubleshootingSnapshotArgs{
+		IncludeLogs:            true,
+		IncludeMetrics:         true,
+		IncludeGraph:           true,
+		IncludeTraces:          true,
+		IncludePodPerformance:  true,
+		IncludeEnvoyConfigDump: true,
+		IsObservabilityOnly:    true,
+	}
+	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
+	ki := testKialiInterface()
+
+	collectMetrics(ki, args, response)
+	collectGraph(ki, args, response)
+	collectTraces(ki, args, nil, response)
+	collectLogs(ki, args, nil, response)
+	collectPodPerformance(ki, args, nil, response)
+	collectEnvoyConfigDumps(ki, args, nil, response)
+
+	for _, source := range []string{"metrics", "graph", "traces", "logs", "podPerformance", "envoyConfigDumps"} {
+		status, ok := response.Sources[source]
+		require.True(t, ok, "expected status for %s", source)
+		assert.False(t, status.Included)
+		assert.Contains(t, status.Reason, "observabilityStack")
+	}
+}
+
+func TestHostnameMatchesObservabilityTarget(t *testing.T) {
+	assert.True(t, hostnameMatchesObservabilityTarget("prometheus.istio-system", "prometheus", "prometheus.istio-system"))
+	assert.True(t, hostnameMatchesObservabilityTarget("prometheus.istio-system", "prometheus.istio-system", "bookinfo"))
+	assert.False(t, hostnameMatchesObservabilityTarget("prometheus", "prometheus", "prometheus.team-a"))
+}
+
+func TestMatchObservabilityTarget_SingleLabelURLDoesNotMatchWrongNamespace(t *testing.T) {
+	conf := config.NewConfig()
+	conf.ExternalServices.Prometheus.Enabled = true
+	conf.ExternalServices.Prometheus.URL = "http://prometheus:9090"
+	assert.Nil(t, matchObservabilityTarget(conf, "", "prometheus", "team-a"))
+	assert.Nil(t, matchObservabilityTarget(conf, "", "prometheus", "istio-system"))
+}
+
+func TestResourceError_Forbidden(t *testing.T) {
+	errMsg, code := resourceError("service", "bookinfo", "productpage", k8serrors.NewForbidden(schema.GroupResource{}, "", errors.New("denied")))
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.Contains(t, errMsg, "productpage")
 }
