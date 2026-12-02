@@ -8,7 +8,7 @@ test.describe('Graph toolbar', () => {
   });
 
   test('Graph alpha namespace with query params', core1AndOffline, async ({ graphPage }) => {
-    await graphPage.graphNamespaces('alpha', '900000', '300');
+    await graphPage.graphNamespaces('alpha', '900000', '120');
     await graphPage.expectNamespaceInSummaryPanel('alpha');
     await graphPage.expectSelectedDuration('Last 2m');
     await graphPage.expectSelectedRefresh('Every 15m');
