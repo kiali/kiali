@@ -552,9 +552,23 @@ for addon in ${ADDONS}; do
 
     kubectl apply -f https://github.com/open-telemetry/opentelemetry-operator/releases/latest/download/opentelemetry-operator.yaml
     kubectl -n opentelemetry-operator-system wait deployment --all --for=condition=Available --timeout=5m
-    # Wait 10 seconds until https://github.com/open-telemetry/opentelemetry-operator/issues/3194 is fixed.
-    sleep 10
-    kubectl apply -f ${SCRIPT_DIR}/tempo/resources/otel-collector.yaml
+    # The admission webhook is not necessarily serving when the deployment reports
+    # Available (the cert-manager issued cert lags pod readiness), so retry the apply
+    # until the webhook responds.
+    # https://github.com/open-telemetry/opentelemetry-operator/issues/3194
+    otel_collector_applied=false
+    for _ in $(seq 1 24); do
+      if kubectl apply -f ${SCRIPT_DIR}/tempo/resources/otel-collector.yaml; then
+        otel_collector_applied=true
+        break
+      fi
+      echo "Waiting for the opentelemetry-operator admission webhook to be ready..."
+      sleep 5
+    done
+    if [ "${otel_collector_applied}" = "false" ]; then
+      echo "ERROR: Failed to apply otel-collector.yaml: opentelemetry-operator webhook not ready after 2 minutes."
+      exit 1
+    fi
   else
     istio_version=$(kubectl get istios "${ISTIO_NAME}" -o jsonpath='{.spec.version}')
     # Verison comes in the form v1.23.0 but we want 1.23

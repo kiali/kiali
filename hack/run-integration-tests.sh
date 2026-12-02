@@ -1908,6 +1908,13 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_MULTI_MESH}" ]; then
     "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.0 -mid istio_31 -n istio-system-31 -ir "default-v1-31-0"
 
     "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.1 -mid istio_31 -n istio-system-31-1 -ir "default-v1-31-1"
+
+    # Wait for the extra control planes' istiods. Without this the mesh tests can load
+    # the Mesh page before Kiali discovers them: the first mesh graph then has a single
+    # mesh and the page (60s refresh interval) renders the single-mesh layout without
+    # tabs, timing out the multi-mesh assertions.
+    kubectl rollout status deployment/istiod-default-v1-31-0 -n istio-system-31 --timeout=180s
+    kubectl rollout status deployment/istiod-default-v1-31-1 -n istio-system-31-1 --timeout=180s
   fi
 
   infomsg "Setup complete."
