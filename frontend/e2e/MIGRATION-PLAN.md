@@ -162,7 +162,55 @@ remains as the historical record.
   project felt theme — `e2e/tests/appearance/`), AI chatbot not-allowed tooltip, workload Envoy
   memory overview, and the mesh "Kiali and observability hidden by default" check — Cypress
   scenarios added to master after the epic started that the port had missed
+## Coverage gap audit (2026-12-02)
 
+Recount after `95c0f0975` (offline must-gather / #10565 parity) and `a4d1f1b6d` (Playwright CI /
+`SAIL_ARG`). Cypress counts are Gherkin scenario tag instances (feature-level tags included);
+Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.ts` project grep.
+
+| Suite / filter | Cypress tags | Playwright project tests | Notes |
+|----------------|-------------|---------------------------|-------|
+| `@smoke` | 33 | 34 | OK |
+| `@core-1` | 122 | 116 | −6; see port-fidelity bugs below |
+| `@core-2` | 41 | 39 | −2; audit optional |
+| `@core-caching` | 162 | 164 | OK |
+| `@crd-validation` + `@perses` | 30 | 30 | OK |
+| `@ambient` | 9 | 9 | OK |
+| `@waypoint` | 38 | 37 | −1; audit optional |
+| `@waypoint-tracing` | 13 | 13 | OK |
+| `@ambient-multi-primary` | 7 | 7 | OK |
+| `@waypoint-multicluster` | 5 | 4 | −1; audit optional |
+| `@multi-cluster` not `@multi-primary` | ~85* | 81 + 2 mutations | OK |
+| `@multi-primary` | 23 | 23 | OK |
+| `@multi-mesh` | 4 | 4 | OK |
+| `@external-kiali` | 2 | 2 | OK |
+| `@tracing` | 9 | 9 | OK |
+| `@offline` | 146 | 139 | Dual-tag model; not 1:1 instance count |
+| `@ai-chatbot` | 43 | 41 | −2; audit optional |
+
+\*Cypress `cypress:run:multi-cluster` uses `@multi-cluster and not @multi-primary`.
+
+### Gherkin scenarios not migrated (kiali repo)
+
+- [ ] `kiali_login.feature` — **Login to two different openshift clusters** (only remaining
+  exclusive gap for standalone Kiali).
+
+### Port fidelity bugs (ported but wrong / vacuous — fix before cutover)
+
+- [ ] `GraphPage.expectNamespaceDropdownSorted` — queries `label` under the closed MenuToggle;
+  Cypress opens the list and compares checkbox `value`s (`table.ts`). Currently often
+  `expect([]).toEqual([])`. Affects `graph_toolbar.spec.ts` (core-1 + offline).
+- [ ] `graph_toolbar.spec.ts` — "Graph alpha namespace with query params" uses `duration=300` /
+  "Last 5m"; Cypress uses `120` / "Last 2m" (`graph_toolbar.feature`).
+
+### Infra / cutover blockers (not missing `.feature` ports)
+
+- [ ] `demoApps.ts` still shells out to `hack/istio/cypress/*.sh` — relocate before Cypress removal.
+- [ ] `token` auth in `auth.setup.ts` (KinD/Jenkins token CI).
+- [ ] OSSMC tranche (`sidebar_navigation`, `@skip-ossmc` run strategy under kiosk, plugin sync).
+- [ ] Playwright smoke GitHub workflow (`integration-tests-frontend-playwright.yml`) — no
+  `combined-report.xml` artifact upload (other Playwright workflows have JUnit).
+- [ ] React fiber reads in `graphTopology.ts` / `meshTopology.ts` (TODO #9712).
 ## CI / pipelines
 
 - [x] During migration: Playwright runs **alongside** Cypress in GitHub Actions for migrated suites
