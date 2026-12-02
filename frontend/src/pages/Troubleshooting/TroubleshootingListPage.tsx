@@ -18,19 +18,26 @@ import type { IAction } from '@patternfly/react-table';
 import { ChatAIActions } from 'actions/ChatAIActions';
 import { HistoryManager, URLParam } from 'app/History';
 import { DefaultSecondaryMasthead } from 'components/DefaultSecondaryMasthead/DefaultSecondaryMasthead';
-import { getFiltersFromURL, runFilters } from 'components/FilterList/FilterHelper';
+import { getFiltersFromURL, runFilters, setFiltersToURL } from 'components/FilterList/FilterHelper';
 import type { ActiveFiltersInfo } from 'types/Filters';
-import { StatefulFilters } from 'components/Filters/StatefulFilters';
+import { ID_LABEL_OPERATION } from 'types/Filters';
+import { ManagedListColumnsModal } from 'components/Filters/ManagedListColumnsModal';
+import { FilterSelected, StatefulFilters } from 'components/Filters/StatefulFilters';
 import { RenderContent } from 'components/Nav/Page';
 import { Refresh } from 'components/Refresh/Refresh';
 import { VirtualList } from 'components/VirtualList/VirtualList';
 import { RefreshIntervalManual } from 'config/Config';
-import { homeCluster } from 'config/ServerConfig';
+import { Paths } from 'config/Paths';
+import { homeCluster, isMultiCluster } from 'config/ServerConfig';
+import { troubleshootingListColumnsPreset } from 'hooks/managedListColumnsPresets';
 import { useManualRefreshState, useRefreshInterval } from 'hooks/refresh';
 import { useKialiDispatch, useKialiSelector } from 'hooks/redux';
+import { syncManagedListColumnsFromURL } from 'hooks/useManagedListColumns';
 import * as React from 'react';
-import { useLocation } from 'react-router';
+import { useStore } from 'react-redux';
+import { useLocation, useNavigationType } from 'react-router';
 import { loadTroubleshootingScan } from 'services/AiTroubleshooting';
+import type { KialiAppState } from 'store/Store';
 import { kialiStyle } from 'styles/StyleUtils';
 import { PFSpacer } from 'styles/PfSpacer';
 import { useKialiTranslation } from 'utils/I18nUtils';
@@ -83,16 +90,52 @@ const croppedProblemLabelStyle = kialiStyle({
 export const TroubleshootingListPage: React.FC = () => {
   const { t } = useKialiTranslation();
   const dispatch = useKialiDispatch();
-  const { search } = useLocation();
+  const store = useStore<KialiAppState>();
+  const { key, search } = useLocation();
+  const navigationType = useNavigationType();
   const loaded = useManualRefreshState();
   const { lastRefreshAt, refreshInterval } = useRefreshInterval();
   const { error, hideRules, loaded: scanLoaded, problems } = useKialiSelector(state => state.ai.troubleshooting);
 
+  const { columnOrder, hiddenColumnIds } = useKialiSelector(state => state.troubleshootingList);
+  const [showColumnManagement, setShowColumnManagement] = React.useState(false);
+  const hiddenColumns = isMultiCluster ? hiddenColumnIds : [...hiddenColumnIds, 'cluster'];
+
+  React.useEffect(() => {
+    syncManagedListColumnsFromURL({
+      ...troubleshootingListColumnsPreset,
+      ...store.getState().troubleshootingList,
+      dispatch
+    });
+  }, [dispatch, store]);
+
   const filters = React.useMemo(() => troubleshootingListFilters(t), [t]);
   const urlFilters = React.useMemo(() => getFiltersFromURL(filters, new URLSearchParams(search)), [filters, search]);
-  const [filterOverride, setFilterOverride] = React.useState<{ filters: ActiveFiltersInfo; search: string }>();
-  const activeFilters = filterOverride?.search === search ? filterOverride.filters : urlFilters;
+  const [filterOverride, setFilterOverride] = React.useState<{ filters: ActiveFiltersInfo; locationKey: string }>();
+  if (filterOverride && filterOverride.locationKey !== key) {
+    setFilterOverride(undefined);
+  }
+  const activeFilters = filterOverride?.locationKey === key ? filterOverride.filters : urlFilters;
   const params = new URLSearchParams(search);
+  const hasUrlFilters = urlFilters.filters.length > 0 || params.has(ID_LABEL_OPERATION);
+  const enteringPageRef = React.useRef(true);
+
+  React.useEffect(() => {
+    const justEntered = enteringPageRef.current;
+    enteringPageRef.current = false;
+
+    // A fresh menu entry can reuse the last selection. History entries already describe their filters.
+    if (justEntered && navigationType !== 'POP' && !hasUrlFilters) {
+      const remembered = FilterSelected.getSelected(Paths.TROUBLESHOOTING);
+      if (remembered.filters.length > 0) {
+        setFiltersToURL(filters, remembered, { replace: true });
+        return;
+      }
+    }
+
+    FilterSelected.setSelected(activeFilters, Paths.TROUBLESHOOTING);
+  }, [activeFilters, filters, hasUrlFilters, navigationType]);
+
   const showIgnored = params.get(URLParam.SHOW_IGNORED) === 'true';
   const requestedSort = params.get(URLParam.SORT) ?? '';
   const sortParam = Object.hasOwn(troubleshootingSorts, requestedSort) ? requestedSort : 'severity';
@@ -135,11 +178,24 @@ export const TroubleshootingListPage: React.FC = () => {
     });
   }, [activeFilters, direction, error, filters, hiddenRows, partitioned.visible, showIgnored, sortParam]);
 
-  const problemById = React.useMemo(() => {
-    const map = new Map<string, TroubleshootingProblem>();
-    problems.forEach(p => map.set(p.id, p));
-    return map;
-  }, [problems]);
+  const hiddenProblemsByTitle = React.useMemo(() => {
+    const problemById = new Map(problems.map(problem => [problem.id, problem]));
+    const groups = new Map<string, { id: string; problem?: TroubleshootingProblem }[]>();
+
+    hideRules.problemIds.forEach(id => {
+      const problem = problemById.get(id);
+      const title = problem?.title || problem?.problem || id;
+      const entries = groups.get(title) ?? [];
+      entries.push({ id, problem });
+      groups.set(title, entries);
+    });
+
+    return Array.from(groups);
+  }, [hideRules.problemIds, problems]);
+
+  const handleUnhideAll = (): void => {
+    dispatch(ChatAIActions.clearTroubleshootingHideRules());
+  };
 
   const actions = rows.map(({ problem, rowKey, target }) => {
     const cluster = problem.cluster || homeCluster?.name;
@@ -264,11 +320,7 @@ export const TroubleshootingListPage: React.FC = () => {
           </EmptyStateBody>
           <EmptyStateFooter>
             <EmptyStateActions>
-              <Button
-                data-test="troubleshooting-empty-clear-rules"
-                onClick={() => dispatch(ChatAIActions.clearTroubleshootingHideRules())}
-                variant="link"
-              >
+              <Button data-test="troubleshooting-empty-clear-rules" onClick={handleUnhideAll} variant="link">
                 {t('Clear all hide rules')}
               </Button>
             </EmptyStateActions>
@@ -284,8 +336,8 @@ export const TroubleshootingListPage: React.FC = () => {
 
   const hiddenFiltersRowContent =
     activeHideRuleCount > 0 ? (
-      <ToolbarItem data-test="troubleshooting-active-hide-rules">
-        <LabelGroup categoryName={t('Hidden filters:')} numLabels={10}>
+      <ToolbarItem columnGap={{ default: 'columnGapSm' }} data-test="troubleshooting-active-hide-rules">
+        <LabelGroup categoryName={t('Hide:')} numLabels={10}>
           {(hideRules.clusters ?? []).map(cluster => (
             <Label
               closeBtnProps={{ 'aria-label': t('Unhide cluster {{cluster}}', { cluster }) }}
@@ -319,37 +371,52 @@ export const TroubleshootingListPage: React.FC = () => {
               key={`bar-rule-${ruleId}`}
               onClose={() => dispatch(ChatAIActions.showTroubleshootingRule(ruleId))}
             >
-              {t('Rule: {{rule}}', { rule: getRuleDisplayLabel(ruleId, t) })}
+              {getRuleDisplayLabel(ruleId, t)}
             </Label>
           ))}
-          {hideRules.problemIds.map(id => {
-            const problem = problemById.get(id);
-            const title = problem ? problem.title || problem.problem : id;
-            const parsed = problem ? parseTroubleshootingTarget(problem) : undefined;
-            const cluster = problem?.cluster || homeCluster?.name;
-            const namespace = problem?.namespace || parsed?.namespace;
-            const resource = parsed?.name || problem?.resource?.name || problem?.target;
-            const location = [cluster, namespace, resource].filter(Boolean).join('/');
+          {hiddenProblemsByTitle.map(([title, entries]) => {
+            const ids = entries.map(({ id }) => id);
+            const count = ids.length;
+            const closeLabel =
+              count > 1
+                ? t('Unhide {{count}} problems with title {{title}}', { count, title })
+                : t('Unhide problem {{id}}', { id: ids[0] });
             const tooltipContent = (
               <div>
-                {problem && <div>{title}</div>}
-                {location && <div>{location}</div>}
-                <div>{t('ID: {{id}}', { id })}</div>
+                <div>{title}</div>
+                {entries.map(({ id, problem }) => {
+                  const parsed = problem ? parseTroubleshootingTarget(problem) : undefined;
+                  const cluster = problem?.cluster || homeCluster?.name;
+                  const namespace = problem?.namespace || parsed?.namespace;
+                  const resource = parsed?.name || problem?.resource?.name || problem?.target;
+                  const location = [cluster, namespace, resource].filter(Boolean).join('/');
+
+                  return (
+                    <div key={id}>
+                      {location && <div>{location}</div>}
+                      <div>{t('ID: {{id}}', { id })}</div>
+                    </div>
+                  );
+                })}
               </div>
             );
 
             return (
-              <Tooltip content={tooltipContent} key={`bar-prob-${id}`}>
+              <Tooltip content={tooltipContent} key={`bar-prob-${title}`}>
                 <Label
-                  closeBtnProps={{ 'aria-label': t('Unhide problem {{id}}', { id }) }}
-                  onClose={() => dispatch(ChatAIActions.showTroubleshootingProblem(id))}
+                  closeBtnProps={{ 'aria-label': closeLabel }}
+                  onClose={() => dispatch(ChatAIActions.showTroubleshootingProblem(ids))}
                 >
                   <span className={croppedProblemLabelStyle}>{title}</span>
+                  {count > 1 && <span> ({count})</span>}
                 </Label>
               </Tooltip>
             );
           })}
         </LabelGroup>
+        <Button isInline variant="link" onClick={handleUnhideAll}>
+          {t('Unhide all')}
+        </Button>
       </ToolbarItem>
     ) : undefined;
 
@@ -363,7 +430,9 @@ export const TroubleshootingListPage: React.FC = () => {
         <VirtualList
           actions={actions}
           className={listStyle}
+          columnOrder={columnOrder}
           emptyState={emptyState()}
+          hiddenColumns={hiddenColumns}
           loaded={loaded}
           refreshInterval={loaded ? refreshInterval : RefreshIntervalManual}
           rows={rows}
@@ -372,9 +441,13 @@ export const TroubleshootingListPage: React.FC = () => {
         >
           <StatefulFilters
             additionalFilterRowContent={hiddenFiltersRowContent}
+            columnManagement
+            columnManagementButtonTestId="troubleshooting-manage-columns"
+            columnManagementLast
+            compactFilterInputSpacing
             initialFilters={filters}
-            onClearAllFilters={() => dispatch(ChatAIActions.clearTroubleshootingHideRules())}
-            onFilterChange={nextFilters => setFilterOverride({ filters: nextFilters, search })}
+            onColumnManagementClick={() => setShowColumnManagement(true)}
+            onFilterChange={nextFilters => setFilterOverride({ filters: nextFilters, locationKey: key })}
             urlFilters={activeFilters}
           >
             <div className={toolbarControlsStyle} data-test="ai-troubleshooting-toolbar-controls">
@@ -396,6 +469,16 @@ export const TroubleshootingListPage: React.FC = () => {
           </StatefulFilters>
         </VirtualList>
       </RenderContent>
+      {showColumnManagement && (
+        <ManagedListColumnsModal
+          {...troubleshootingListColumnsPreset}
+          columnOrder={columnOrder}
+          dispatch={dispatch}
+          hiddenColumnIds={hiddenColumnIds}
+          isOpen={showColumnManagement}
+          onClose={() => setShowColumnManagement(false)}
+        />
+      )}
     </div>
   );
 };

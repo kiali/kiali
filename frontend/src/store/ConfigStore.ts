@@ -17,6 +17,7 @@ import { INITIAL_NAMESPACE_STATE } from '../reducers/NamespaceState';
 import { INITIAL_NAMESPACES_LIST_STATE } from '../reducers/NamespacesListState';
 import { INITIAL_SERVICES_LIST_STATE } from '../reducers/ServicesListState';
 import { INITIAL_APPS_LIST_STATE } from '../reducers/AppsListState';
+import { INITIAL_TROUBLESHOOTING_LIST_STATE } from '../reducers/TroubleshootingListState';
 import { INITIAL_WORKLOADS_LIST_STATE } from '../reducers/WorkloadsListState';
 import { INITIAL_CLUSTER_STATE } from '../reducers/ClusterState';
 import { INITIAL_TRACING_STATE } from '../reducers/TracingState';
@@ -177,6 +178,7 @@ const initialStore: KialiAppState = {
   namespacesList: INITIAL_NAMESPACES_LIST_STATE,
   servicesList: INITIAL_SERVICES_LIST_STATE,
   appsList: INITIAL_APPS_LIST_STATE,
+  troubleshootingList: INITIAL_TROUBLESHOOTING_LIST_STATE,
   workloadsList: INITIAL_WORKLOADS_LIST_STATE,
   notificationCenter: INITIAL_NOTIFICATION_CENTER_STATE,
   statusState: INITIAL_STATUS_STATE,

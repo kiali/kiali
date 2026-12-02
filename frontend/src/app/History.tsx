@@ -104,6 +104,8 @@ export enum URLParam {
   APPS_COLUMN_ORDER = 'apporder',
   WORKLOADS_HIDDEN_COLUMNS = 'wlhide',
   WORKLOADS_COLUMN_ORDER = 'wlorder',
+  TROUBLESHOOTING_HIDDEN_COLUMNS = 'tshide',
+  TROUBLESHOOTING_COLUMN_ORDER = 'tsorder',
   OVERVIEW_TYPE = 'otype',
   DIRECTION_TYPE = 'drtype',
   QUANTILES = 'quantiles',

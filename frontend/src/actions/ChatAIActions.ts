@@ -82,9 +82,9 @@ export const showTroubleshootingCluster = createStandardAction(
 export const showTroubleshootingNamespace = createStandardAction(
   ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_NAMESPACE
 )<string>();
-export const showTroubleshootingProblem = createStandardAction(
-  ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_PROBLEM
-)<string>();
+export const showTroubleshootingProblem = createStandardAction(ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_PROBLEM)<
+  string | string[]
+>();
 export const showTroubleshootingResourceType = createStandardAction(
   ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_RESOURCE_TYPE
 )<string>();
