@@ -295,8 +295,39 @@ describe('TroubleshootingListPage', () => {
 
     // Click info icon on productpage row (index 1: Prometheus, productpage, ratings)
     fireEvent.click(infoButtons[1]);
-    expect(await screen.findByText('High HTTP 5xx error rate')).toBeInTheDocument();
-    expect(screen.getByText('Requests to productpage are failing')).toBeInTheDocument();
+    const details = within(await screen.findByRole('dialog', { name: 'Problem details' }));
+    expect(details.getByText('High HTTP 5xx error rate')).toBeInTheDocument();
+    expect(details.getByRole('heading', { name: 'Impact' })).toBeInTheDocument();
+    expect(details.getByText('Requests to productpage are failing')).toBeInTheDocument();
+    expect(details.getByText('Unhealthy data plane resource')).toBeInTheDocument();
+    expect(details.queryByRole('heading', { name: 'Validation checks' })).not.toBeInTheDocument();
+  });
+
+  it('shows validation messages above their code and optional path', async () => {
+    const problem = {
+      ...sampleProblems[0],
+      checks: [
+        { code: 'KIA1107', message: 'Subset not found', path: 'spec/http[0]' },
+        { code: 'KIA0203', message: 'No matching host' }
+      ],
+      ruleId: 'istio-validation-failed'
+    };
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: [problem] });
+
+    renderListPage();
+    await screen.findByText(problem.title);
+    fireEvent.click(screen.getByRole('button', { name: 'Problem details' }));
+
+    const details = within(await screen.findByRole('dialog', { name: 'Problem details' }));
+    expect(details.getByRole('heading', { name: 'Validation checks' })).toBeInTheDocument();
+    expect(details.queryByRole('heading', { name: 'Impact' })).not.toBeInTheDocument();
+    const [subsetCheck, hostCheck] = details.getAllByRole('listitem');
+    const message = within(subsetCheck).getByText('Subset not found');
+    const metadata = within(subsetCheck).getByText('KIA1107').parentElement;
+    expect(message.nextElementSibling).toBe(metadata);
+    expect(metadata).toHaveTextContent('KIA1107 · spec/http[0]');
+    expect(within(hostCheck).getByText('KIA0203').parentElement).toHaveTextContent(/^KIA0203$/);
+    expect(details.getByText('Istio validation error')).toBeInTheDocument();
   });
 
   it('hides by namespace with autocompletion and by resource/component via the inline Hide selector', async () => {

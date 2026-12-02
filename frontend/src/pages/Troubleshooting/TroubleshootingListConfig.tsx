@@ -9,7 +9,7 @@ import { homeCluster } from 'config/ServerConfig';
 import { useKialiSelector } from 'hooks/redux';
 import { kialiStyle } from 'styles/StyleUtils';
 import { PFSpacer } from 'styles/PfSpacer';
-import { PFFontSize } from 'styles/PfTypography';
+import { PFFontSize, PFFontWeight } from 'styles/PfTypography';
 import type { TroubleshootingProblem } from 'types/Chatbot';
 import { t, t as translate } from 'utils/I18nUtils';
 import { getNamespaceDetailUrl } from 'utils/NamespaceUtils';
@@ -78,9 +78,22 @@ const detailsIconButtonStyle = kialiStyle({
   paddingInline: PFSpacer.xs
 });
 
-const problemSummaryStyle = kialiStyle({
+const problemDetailsBodyStyle = kialiStyle({
+  display: 'grid',
+  fontSize: PFFontSize.default,
+  gap: PFSpacer.md,
+  overflowWrap: 'anywhere',
+  $nest: {
+    '& h3': { fontSize: PFFontSize.small, fontWeight: PFFontWeight.BodyBold, marginBlockEnd: PFSpacer.xs },
+    '& ul': { listStyleType: 'disc', paddingInlineStart: PFSpacer.md },
+    '& li + li': { marginBlockStart: PFSpacer.sm }
+  }
+});
+
+const problemDetailsMetadataStyle = kialiStyle({
   color: 'var(--pf-t--global--text--color--subtle)',
-  fontSize: PFFontSize.small
+  fontSize: PFFontSize.small,
+  overflowWrap: 'anywhere'
 });
 
 const resourceStyle = kialiStyle({ display: 'flex', alignItems: 'center', gap: PFSpacer.xs });
@@ -107,34 +120,59 @@ const FindingResource = ({ item }: { item: TroubleshootingListItem }): React.JSX
 };
 
 const FindingDetails = ({ problem }: { problem: TroubleshootingProblem }): React.JSX.Element => {
+  const detailsLabel = t('Problem details');
   const impact = isRedundantProblemImpact(problem) ? undefined : problem.impact;
   const checks = problem.checks ?? [];
 
   return (
     <Popover
-      aria-label={t('Finding details')}
+      aria-label={detailsLabel}
       bodyContent={
-        <div>
+        <div className={problemDetailsBodyStyle}>
           <p>{problem.problem}</p>
-          {impact && <p>{impact}</p>}
-          {checks.length > 0 && (
-            <ul>
-              {checks.map(check => (
-                <li data-test="ai-troubleshooting-check" key={`${check.code}-${check.path ?? ''}-${check.message}`}>
-                  {`[${check.code}] ${check.message}${check.path ? ` (${check.path})` : ''}`}
-                </li>
-              ))}
-            </ul>
+          {impact && (
+            <div>
+              <h3>{t('Impact')}</h3>
+              <p>{impact}</p>
+            </div>
           )}
-          {problem.ruleId && (
-            <p className={problemSummaryStyle}>{`${t('Rule')}: ${getRuleDisplayLabel(problem.ruleId)}`}</p>
+          {checks.length > 0 && (
+            <div>
+              <h3>{t('Validation checks')}</h3>
+              <ul>
+                {checks.map(check => (
+                  <li data-test="ai-troubleshooting-check" key={`${check.code}-${check.path ?? ''}-${check.message}`}>
+                    <p>{check.message}</p>
+                    <p className={problemDetailsMetadataStyle}>
+                      <code>{check.code}</code>
+                      {check.path && (
+                        <>
+                          {' · '}
+                          <code>{check.path}</code>
+                        </>
+                      )}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
       }
-      headerContent={t('Finding details')}
+      footerContent={
+        problem.ruleId ? (
+          <p className={problemDetailsMetadataStyle}>
+            <strong>{t('Rule')}</strong> {getRuleDisplayLabel(problem.ruleId)}
+          </p>
+        ) : undefined
+      }
+      hasAutoWidth
+      headerComponent="h2"
+      headerContent={detailsLabel}
+      maxWidth="min(32rem, calc(100vw - 2rem))"
     >
       <Button
-        aria-label={t('Finding details')}
+        aria-label={detailsLabel}
         className={detailsIconButtonStyle}
         data-test="troubleshooting-list-details"
         icon={<KialiIcon.Info />}
