@@ -23,6 +23,7 @@ import (
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/graph"
 	graphApi "github.com/kiali/kiali/graph/api"
+	"github.com/kiali/kiali/log"
 	"github.com/kiali/kiali/models"
 	jaegerModel "github.com/kiali/kiali/tracing/jaeger/model"
 	jaegerModels "github.com/kiali/kiali/tracing/jaeger/model/json"
@@ -87,8 +88,15 @@ func parseArgs(args map[string]interface{}, kialiInterface *mcputil.KialiInterfa
 	parsed.ServiceName = mcputil.GetStringArg(args, "serviceName", "service_name", "service")
 	parsed.ClusterName = mcputil.GetStringOrDefault(args, kialiInterface.Conf.KubernetesConfig.ClusterName, "clusterName", "cluster_name", "cluster")
 	parsed.GraphType = mcputil.GetStringOrDefault(args, "versionedApp", "graphType", "graph_type")
-	parsed.Direction = mcputil.GetStringOrDefault(args, "outbound", "direction")
-	parsed.Reporter = mcputil.GetStringOrDefault(args, "source", "reporter")
+	// Service metrics are destination-side in Istio telemetry: only inbound/destination
+	// queries carry the destination_service_name scoping label. Outbound would match
+	// traffic for the whole cluster, so the defaults differ per target kind.
+	defaultDirection, defaultReporter := "outbound", "source"
+	if parsed.ServiceName != "" {
+		defaultDirection, defaultReporter = "inbound", "destination"
+	}
+	parsed.Direction = mcputil.GetStringOrDefault(args, defaultDirection, "direction")
+	parsed.Reporter = mcputil.GetStringOrDefault(args, defaultReporter, "reporter")
 	parsed.Since = mcputil.GetStringArg(args, "since", "startTime", "start_time")
 	parsed.To = mcputil.GetStringArg(args, "to", "endTime", "end_time")
 	var errMsg string
@@ -283,16 +291,18 @@ func collectMetrics(kialiInterface *mcputil.KialiInterface, args Troubleshooting
 
 	query := models.IstioMetricsQuery{
 		Cluster:   args.ClusterName,
-		Direction: args.Direction,
 		Namespace: args.Namespace,
-		Reporter:  args.Reporter,
 	}
+	// FillDefaults unconditionally overwrites Direction and Reporter, so it must
+	// run before assigning the validated args.
+	query.FillDefaults()
+	query.Direction = args.Direction
+	query.Reporter = args.Reporter
 	if args.ServiceName != "" {
 		query.Service = args.ServiceName
 	} else {
 		query.Workload = args.WorkloadName
 	}
-	query.FillDefaults()
 	query.Start = args.SinceTime
 	query.End = args.ToTime
 	query.Step = time.Duration(defaultStepSeconds(args)) * time.Second
@@ -341,12 +351,26 @@ func collectGraph(kialiInterface *mcputil.KialiInterface, args TroubleshootingSn
 	query.Set("queryTime", strconv.FormatInt(args.ToTime.Unix(), 10))
 	graphRequest.URL.RawQuery = query.Encode()
 
-	code, payload, _ := graphApi.GraphNamespaces(
-		kialiInterface.Request.Context(),
-		kialiInterface.BusinessLayer,
-		kialiInterface.Prom,
-		graph.NewOptions(graphRequest, kialiInterface.BusinessLayer, kialiInterface.Conf),
-	)
+	// The graph API signals errors via panic; without a recover a transient
+	// failure (e.g. Prometheus unreachable) would crash the whole Kiali process.
+	var code int
+	var payload interface{}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				msg := graphPanicMessage(r)
+				log.Errorf("get_troubleshooting_snapshot: graph collection recovered from panic: %s", msg)
+				code = http.StatusInternalServerError
+				payload = msg
+			}
+		}()
+		code, payload, _ = graphApi.GraphNamespaces(
+			kialiInterface.Request.Context(),
+			kialiInterface.BusinessLayer,
+			kialiInterface.Prom,
+			graph.NewOptions(graphRequest, kialiInterface.BusinessLayer, kialiInterface.Conf),
+		)
+	}()
 	if code != http.StatusOK {
 		setError(response, "graph", fmt.Errorf("%v", payload))
 		status.Reason = "graph request failed"
@@ -426,6 +450,9 @@ func collectPodPerformance(kialiInterface *mcputil.KialiInterface, args Troubles
 			if pod == nil || pod.Name == "" || podCount >= args.MaxLogPods {
 				continue
 			}
+			// Count every attempt, not just successes, so failing requests
+			// don't defeat the cap and make the loop hit every pod.
+			podCount++
 			item := PodPerformanceSource{
 				Cluster:   args.ClusterName,
 				Kind:      "pod",
@@ -446,7 +473,6 @@ func collectPodPerformance(kialiInterface *mcputil.KialiInterface, args Troubles
 				item.Error = err.Error()
 			} else {
 				item.Data = perf
-				podCount++
 				status.Included = true
 			}
 			response.PodPerformance = append(response.PodPerformance, item)
@@ -497,6 +523,9 @@ func collectLogs(kialiInterface *mcputil.KialiInterface, args TroubleshootingSna
 			if pod == nil || pod.Name == "" || podCount >= args.MaxLogPods {
 				continue
 			}
+			// Count every attempt, not just successes, so failing requests
+			// don't defeat the cap and make the loop hit every pod.
+			podCount++
 			item := PodLogSource{
 				Cluster:   args.ClusterName,
 				Kind:      "pod",
@@ -508,7 +537,6 @@ func collectLogs(kialiInterface *mcputil.KialiInterface, args TroubleshootingSna
 				item.Error = err.Error()
 			} else {
 				item.Data = logs
-				podCount++
 				status.Included = true
 			}
 			response.Logs = append(response.Logs, item)
@@ -527,16 +555,21 @@ func collectLogs(kialiInterface *mcputil.KialiInterface, args TroubleshootingSna
 }
 
 func fetchPodLogs(ctx context.Context, kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, workloadName string, pod *models.Pod) (LogsResult, error) {
-	tailLines := int64(defaultTailLines)
+	// MaxLines (enforced by Kiali while streaming) is used instead of the k8s
+	// TailLines: TailLines takes the last N lines of the whole log, which for a
+	// historical since/to window returns only recent lines that then get filtered
+	// out, and it never reports truncation. MaxLines keeps the time window correct
+	// and makes linesTruncated accurate.
+	maxLines := defaultTailLines
 	limitBytes := maxLogFetchBytes
 	window := args.ToTime.Sub(args.SinceTime)
 	opts := &business.LogOptions{
 		LogType:  models.LogTypeApp,
 		Duration: &window,
+		MaxLines: &maxLines,
 		PodLogOptions: core_v1.PodLogOptions{
 			Timestamps: true,
 			Container:  containerForPod(pod),
-			TailLines:  &tailLines,
 			LimitBytes: &limitBytes,
 			SinceTime:  &meta_v1.Time{Time: args.SinceTime},
 		},
@@ -592,6 +625,9 @@ func collectEnvoyConfigDumps(kialiInterface *mcputil.KialiInterface, args Troubl
 		if pod == nil {
 			continue
 		}
+		// Count every attempt, not just successes, so failing requests
+		// don't defeat the cap and make the loop hit every workload.
+		dumpCount++
 		item := EnvoyConfigDumpSource{
 			Cluster:   args.ClusterName,
 			Kind:      "pod",
@@ -603,7 +639,6 @@ func collectEnvoyConfigDumps(kialiInterface *mcputil.KialiInterface, args Troubl
 			item.Error = err.Error()
 		} else {
 			item.Data = dump
-			dumpCount++
 			status.Included = true
 		}
 		response.EnvoyConfigDumps = append(response.EnvoyConfigDumps, item)
@@ -697,9 +732,19 @@ func spanHasError(span *jaegerModels.Span) bool {
 	for _, tag := range span.Tags {
 		switch tag.Key {
 		case "error":
-			return tag.Value == true || strings.EqualFold(fmt.Sprintf("%v", tag.Value), "true")
-		case "http.status_code", "grpc.status_code":
-			if code, err := strconv.Atoi(fmt.Sprintf("%v", tag.Value)); err == nil && code >= 500 {
+			// An explicit error=false must not stop the scan: other tags
+			// (e.g. http.status_code) can still report an error.
+			if tag.Value == true || strings.EqualFold(fmt.Sprintf("%v", tag.Value), "true") {
+				return true
+			}
+		case "http.status_code":
+			// 4xx counts as an error, matching Kiali's own error-rate queries.
+			if code, err := strconv.Atoi(fmt.Sprintf("%v", tag.Value)); err == nil && code >= 400 {
+				return true
+			}
+		case "grpc.status_code":
+			// gRPC status codes are 0 (OK) through 16; any non-zero code is an error.
+			if code, err := strconv.Atoi(fmt.Sprintf("%v", tag.Value)); err == nil && code > 0 {
 				return true
 			}
 		case "status":
@@ -732,4 +777,17 @@ func setError(response *TroubleshootingSnapshotResponse, source string, err erro
 		response.Errors = map[string]string{}
 	}
 	response.Errors[source] = err.Error()
+}
+
+func graphPanicMessage(r any) string {
+	switch v := r.(type) {
+	case graph.Response:
+		return v.Message
+	case error:
+		return v.Error()
+	case string:
+		return v
+	default:
+		return fmt.Sprintf("%v", v)
+	}
 }
