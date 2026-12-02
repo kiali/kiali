@@ -10,6 +10,10 @@ import { actionRenderer } from './Renderers';
 import { getGVKTypeString, getIstioObjectGVK, kindToStringIncludeK8s } from '../../utils/IstioConfigUtils';
 
 export const getVirtualItemKey = (item: RenderResource): string => {
+  if ('rowKey' in item) {
+    return item.rowKey;
+  }
+
   const cluster = item.cluster ? `_Cluster${item.cluster}` : '';
   const namespace = 'namespace' in item ? `_Ns${item.namespace}` : '';
   const type =

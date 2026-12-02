@@ -1,23 +1,18 @@
 import { camelCase } from 'lodash-es';
 import { URLParam, HistoryManager, router, location } from '../../app/History';
 import { config } from '../../config';
-import {
-  ActiveFilter,
-  ActiveFiltersInfo,
-  DEFAULT_LABEL_OPERATION,
-  FilterType,
-  ID_LABEL_OPERATION,
-  LabelOperation,
-  RunnableFilter
-} from '../../types/Filters';
-import { SortField } from '../../types/SortFilters';
+import type { ActiveFilter, ActiveFiltersInfo, FilterType, LabelOperation, RunnableFilter } from '../../types/Filters';
+import { DEFAULT_LABEL_OPERATION, ID_LABEL_OPERATION } from '../../types/Filters';
+import type { SortField } from '../../types/SortFilters';
 
 export const perPageOptions: number[] = [5, 10, 15];
 const defaultDuration = 600;
 const defaultRefreshInterval = config.toolbar.defaultRefreshInterval;
 
-export const getFiltersFromURL = (filterTypes: FilterType[]): ActiveFiltersInfo => {
-  const urlParams = new URLSearchParams(location.getSearch());
+export const getFiltersFromURL = (
+  filterTypes: FilterType[],
+  urlParams = new URLSearchParams(location.getSearch())
+): ActiveFiltersInfo => {
   const activeFilters: ActiveFilter[] = [];
   filterTypes.forEach(filter => {
     urlParams.getAll(camelCase(filter.category)).forEach(value => {

@@ -1,21 +1,23 @@
-import type { TroubleshootingIssue, TroubleshootingSubProblem } from 'types/Chatbot';
-import { t } from 'utils/I18nUtils';
+import type { TroubleshootingHideRules, TroubleshootingProblem } from 'types/Chatbot';
+import { t, t as translate } from 'utils/I18nUtils';
 
-export type PartitionedTroubleshootingIssues = {
-  hidden: TroubleshootingIssue[];
-  visible: TroubleshootingIssue[];
+export type PartitionedTroubleshootingProblems = {
+  hidden: TroubleshootingProblem[];
+  visible: TroubleshootingProblem[];
 };
 
 export type TroubleshootingListSummary = {
   critical: number;
   problems: number;
-  subproblems: number;
   warning: number;
 };
 
-export type TroubleshootingSeverityFilter = 'all' | 'critical' | 'warning';
+export type TroubleshootingHideReasonKind = 'namespace' | 'problem' | 'resourceType' | 'rule';
 
-export type TroubleshootingGroupBy = 'category' | 'namespace' | 'severity';
+export type TroubleshootingHideReason = {
+  kind: TroubleshootingHideReasonKind;
+  value: string;
+};
 
 export type ParsedTroubleshootingTarget = {
   badgeKey?: string;
@@ -23,6 +25,7 @@ export type ParsedTroubleshootingTarget = {
   kind?: string;
   name: string;
   namespace?: string;
+  resourceType?: string;
 };
 
 const KIND_TO_BADGE_KEY: Record<string, string> = {
@@ -31,6 +34,7 @@ const KIND_TO_BADGE_KEY: Record<string, string> = {
   'argocd application': 'App',
   authorizationpolicy: 'AuthorizationPolicy',
   'control plane': 'Istio',
+  controlplane: 'Istio',
   daemonset: 'Workload',
   destinationrule: 'DestinationRule',
   envoyfilter: 'EnvoyFilter',
@@ -76,24 +80,99 @@ const KIND_TO_BADGE_KEY: Record<string, string> = {
   ztunnel: 'Ztunnel'
 };
 
+const RESOURCE_TYPE_TO_BADGE_KEY: Record<string, string> = {
+  app: 'App',
+  argoapp: 'App',
+  connectivity: 'NetworkTraffic',
+  control_plane: 'Istio',
+  namespace: 'Namespace',
+  pod: 'Pod',
+  service: 'Service',
+  traffic_edge: 'NetworkTraffic',
+  workload: 'Workload',
+  ztunnel: 'Ztunnel'
+};
+
+export const troubleshootingResourceTypeLabels = (
+  translateFn: (key: string) => string = translate
+): Record<string, string> => ({
+  app: translateFn('Application'),
+  argoapp: translateFn('ArgoCD Application'),
+  connectivity: translateFn('Connectivity'),
+  control_plane: translateFn('Control plane'),
+  istio: translateFn('Istio Object'),
+  namespace: translateFn('Namespace'),
+  observability: translateFn('Observability'),
+  pod: translateFn('Pod'),
+  service: translateFn('Service'),
+  traffic_edge: translateFn('Traffic edge'),
+  workload: translateFn('Workload'),
+  ztunnel: translateFn('Ztunnel')
+});
+
+export const troubleshootingRuleLabels = (
+  translateFn: (key: string) => string = translate
+): Record<string, string> => ({
+  'conn-edge-unhealthy': translateFn('Unhealthy connectivity edge'),
+  'cp-status': translateFn('Unhealthy control plane status'),
+  'cp-unhealthy': translateFn('Unhealthy control plane component'),
+  'dp-argo-out-of-sync': translateFn('Out-of-sync ArgoCD application'),
+  'dp-config-invalid': translateFn('Invalid resource configuration'),
+  'dp-namespace-unhealthy': translateFn('Unhealthy namespace'),
+  'dp-resource-unhealthy': translateFn('Unhealthy data plane resource'),
+  'dp-ztunnel-ds': translateFn('Unhealthy ztunnel DaemonSet'),
+  'dp-ztunnel-pod': translateFn('Unready ztunnel pod'),
+  'istio-not-validated': translateFn('Unvalidated Istio object'),
+  'istio-validation-failed': translateFn('Istio validation error'),
+  'istio-validation-warning': translateFn('Istio validation warning'),
+  'k8s-pod-lifecycle': translateFn('Pod lifecycle failure'),
+  'k8s-sidecar-not-ready': translateFn('Sidecar container not ready'),
+  'k8s-zero-endpoints': translateFn('Service has zero endpoints'),
+  'mesh-missing-sidecar': translateFn('Missing Istio sidecar'),
+  'mesh-proxy-version': translateFn('Proxy version drift'),
+  'mesh-xds-sync': translateFn('Envoy xDS desynchronization'),
+  'obs-prometheus-health': translateFn('Prometheus health query failure'),
+  'obs-unreachable': translateFn('Unreachable observability component'),
+  'sec-ambient-warning': translateFn('Ambient L7 policy warning'),
+  'sec-ambient-waypoint': translateFn('Ambient L7 policy missing waypoint'),
+  'sec-namespace-mtls': translateFn('Namespace mTLS disabled or partial'),
+  'sec-plaintext-edge': translateFn('Plaintext traffic edge'),
+  'traffic-blackhole': translateFn('BlackHoleCluster traffic'),
+  'traffic-edge-unhealthy': translateFn('Failing or degraded traffic edge'),
+  'traffic-high-latency': translateFn('High traffic latency'),
+  'traffic-passthrough': translateFn('PassthroughCluster traffic')
+});
+
+export const getRuleDisplayLabel = (ruleId: string, translateFn: (key: string) => string = translate): string => {
+  const known = troubleshootingRuleLabels(translateFn)[ruleId];
+  if (known) {
+    return known;
+  }
+  return ruleId;
+};
+
+export const getResourceTypeDisplayLabel = (
+  resourceType: string,
+  translateFn: (key: string) => string = translate
+): string => {
+  const known = troubleshootingResourceTypeLabels(translateFn)[resourceType];
+  if (known) {
+    return known;
+  }
+  return resourceType;
+};
+
 const nestedKind = (kindPart: string): string | undefined => kindPart.match(/\(([^)]+)\)\s*$/)?.[1];
 
-export const parseTroubleshootingTarget = (subProblem: TroubleshootingSubProblem): ParsedTroubleshootingTarget => {
-  if (subProblem.istioObject) {
-    const { kind, name, namespace } = subProblem.istioObject;
-    return {
-      badgeKey: KIND_TO_BADGE_KEY[kind.toLowerCase()] ?? kind,
-      kind,
-      name,
-      namespace: namespace || undefined
-    };
-  }
+const parseTargetFallback = (problem: TroubleshootingProblem): ParsedTroubleshootingTarget => {
+  const raw = (problem.target ?? '').trim();
+  const fallbackNs = problem.namespace || undefined;
 
-  const raw = subProblem.target.trim();
   if (raw.includes('→')) {
     return {
       badgeKey: 'NetworkTraffic',
-      name: raw
+      name: raw,
+      namespace: fallbackNs
     };
   }
 
@@ -115,7 +194,8 @@ export const parseTroubleshootingTarget = (subProblem: TroubleshootingSubProblem
       badgeKey: 'Namespace',
       kind: 'Namespace',
       name: nsName,
-      namespace: nsName
+      namespace: fallbackNs ?? nsName,
+      resourceType: 'namespace'
     };
   }
 
@@ -127,7 +207,9 @@ export const parseTroubleshootingTarget = (subProblem: TroubleshootingSubProblem
       return {
         badgeKey: 'Ztunnel',
         kind: kindPart || 'Pod',
-        name: rest
+        name: rest,
+        namespace: fallbackNs,
+        resourceType: 'ztunnel'
       };
     }
     return {
@@ -135,7 +217,7 @@ export const parseTroubleshootingTarget = (subProblem: TroubleshootingSubProblem
       k8sKind: k8sKind ?? (badgeKey === 'Pod' ? 'Pod' : undefined),
       kind: kindPart || undefined,
       name,
-      namespace: ns
+      namespace: fallbackNs ?? ns
     };
   }
 
@@ -143,15 +225,56 @@ export const parseTroubleshootingTarget = (subProblem: TroubleshootingSubProblem
     return {
       badgeKey: 'Ztunnel',
       kind: kindPart || 'DaemonSet',
-      name: rest
+      name: rest,
+      namespace: fallbackNs,
+      resourceType: 'ztunnel'
     };
   }
 
   return {
     badgeKey,
     kind: kindPart || undefined,
-    name: rest
+    name: rest,
+    namespace: fallbackNs
   };
+};
+
+export const parseTroubleshootingTarget = (problem: TroubleshootingProblem): ParsedTroubleshootingTarget => {
+  const namespace = problem.resource?.namespace || problem.istioObject?.namespace || problem.namespace || undefined;
+
+  if (problem.istioObject) {
+    const { kind, name } = problem.istioObject;
+    return {
+      badgeKey: KIND_TO_BADGE_KEY[kind.toLowerCase()] ?? kind,
+      kind,
+      name,
+      namespace,
+      resourceType: problem.resource?.type ?? 'istio'
+    };
+  }
+
+  if (problem.resource) {
+    const { kind, name, type } = problem.resource;
+    let badgeKey: string | undefined;
+    if (type === 'observability') {
+      badgeKey = KIND_TO_BADGE_KEY[name.toLowerCase()] ?? 'MetricStore';
+    } else if (type === 'istio' && kind) {
+      badgeKey = KIND_TO_BADGE_KEY[kind.toLowerCase()] ?? kind;
+    } else {
+      badgeKey = RESOURCE_TYPE_TO_BADGE_KEY[type] ?? (kind ? KIND_TO_BADGE_KEY[kind.toLowerCase()] : undefined);
+    }
+
+    return {
+      badgeKey,
+      k8sKind: type === 'pod' ? (kind ?? 'Pod') : type === 'workload' ? kind : undefined,
+      kind: kind || undefined,
+      name,
+      namespace,
+      resourceType: type
+    };
+  }
+
+  return parseTargetFallback(problem);
 };
 
 const LONG_HEX_HASH_REGEX = /\b([0-9a-f]{12,64})\b/gi;
@@ -159,13 +282,10 @@ const LONG_HEX_HASH_REGEX = /\b([0-9a-f]{12,64})\b/gi;
 export const truncateLongHashes = (text: string): string =>
   text.replace(LONG_HEX_HASH_REGEX, match => `${match.slice(0, 8)}...`);
 
-// Strips redundant `<Kind> "<name>" ` prefixes from subProblem.issue when the card header already displays the badge and name,
-// and shortens long SHA hashes to 8 characters in the title.
-export const cleanSubProblemIssueText = (
-  subProblem: TroubleshootingSubProblem,
-  parsed: ParsedTroubleshootingTarget
-): string => {
-  let issue = subProblem.issue.trim();
+// Strips redundant `<Kind> "<name>" ` prefixes from problem.problem when the row already displays the badge and name,
+// and shortens long SHA hashes to 8 characters.
+export const cleanProblemText = (problem: TroubleshootingProblem, parsed: ParsedTroubleshootingTarget): string => {
+  let text = (problem.problem ?? '').trim();
   if (parsed.name) {
     const candidates = [
       parsed.kind ? `${parsed.kind} "${parsed.name}" ` : '',
@@ -174,22 +294,22 @@ export const cleanSubProblemIssueText = (
     ].filter(Boolean);
 
     for (const prefix of candidates) {
-      if (issue.startsWith(prefix)) {
-        issue = issue.slice(prefix.length).trim();
+      if (text.startsWith(prefix)) {
+        text = text.slice(prefix.length).trim();
         break;
       }
     }
   }
-  return truncateLongHashes(issue);
+  return truncateLongHashes(text);
 };
 
-// Returns true when the impact text only repeats the object name/namespace validation failure already shown in the header and checks list.
-export const isRedundantSubProblemImpact = (subProblem: TroubleshootingSubProblem): boolean => {
-  const checks = subProblem.checks ?? [];
+// Returns true when the impact text only repeats the object name/namespace validation failure already shown in the checks list.
+export const isRedundantProblemImpact = (problem: TroubleshootingProblem): boolean => {
+  const checks = problem.checks ?? [];
   if (checks.length > 0) {
     return true;
   }
-  const impact = (subProblem.impact ?? '').trim();
+  const impact = (problem.impact ?? '').trim();
   if (!impact) {
     return true;
   }
@@ -203,191 +323,95 @@ export const isRedundantSubProblemImpact = (subProblem: TroubleshootingSubProble
   return false;
 };
 
-// A hidden parent id hides that problem and every subproblem.
-// Otherwise a parent with both hidden and visible subproblems is copied into both lists.
-// Parents with no subproblems stay visible unless their own id is hidden.
-export const partitionTroubleshootingIssues = (
-  issues: TroubleshootingIssue[],
-  hiddenIds: readonly string[]
-): PartitionedTroubleshootingIssues => {
-  const hiddenSet = new Set(hiddenIds);
-  const hidden: TroubleshootingIssue[] = [];
-  const visible: TroubleshootingIssue[] = [];
+export const getProblemHideReasons = (
+  problem: TroubleshootingProblem,
+  hideRules: TroubleshootingHideRules
+): TroubleshootingHideReason[] => {
+  const reasons: TroubleshootingHideReason[] = [];
+  if (hideRules.problemIds.includes(problem.id)) {
+    reasons.push({ kind: 'problem', value: problem.id });
+  }
+  if (problem.ruleId && hideRules.ruleIds.includes(problem.ruleId)) {
+    reasons.push({ kind: 'rule', value: problem.ruleId });
+  }
+  const parsed = parseTroubleshootingTarget(problem);
+  const namespace = problem.namespace || parsed.namespace;
+  if (namespace && hideRules.namespaces.includes(namespace)) {
+    reasons.push({ kind: 'namespace', value: namespace });
+  }
+  const resourceType = problem.resource?.type ?? parsed.resourceType;
+  if (resourceType && hideRules.resourceTypes.includes(resourceType)) {
+    reasons.push({ kind: 'resourceType', value: resourceType });
+  }
+  return reasons;
+};
 
-  issues.forEach(issue => {
-    if (hiddenSet.has(issue.id)) {
-      hidden.push(issue);
-      return;
-    }
+export const isProblemHidden = (problem: TroubleshootingProblem, hideRules: TroubleshootingHideRules): boolean =>
+  getProblemHideReasons(problem, hideRules).length > 0;
 
-    const subProblems = issue.subProblems ?? [];
-    if (subProblems.length === 0) {
-      visible.push(issue);
-      return;
-    }
+export const countActiveHideRules = (hideRules: TroubleshootingHideRules): number =>
+  hideRules.namespaces.length + hideRules.problemIds.length + hideRules.resourceTypes.length + hideRules.ruleIds.length;
 
-    const visibleSubs = subProblems.filter(subProblem => !hiddenSet.has(subProblem.id));
-    const hiddenSubs = subProblems.filter(subProblem => hiddenSet.has(subProblem.id));
-    if (visibleSubs.length > 0) {
-      visible.push({ ...issue, subProblems: visibleSubs });
-    }
-    if (hiddenSubs.length > 0) {
-      hidden.push({ ...issue, subProblems: hiddenSubs });
+export const partitionTroubleshootingProblems = (
+  problems: TroubleshootingProblem[],
+  hideRules: TroubleshootingHideRules
+): PartitionedTroubleshootingProblems => {
+  const hidden: TroubleshootingProblem[] = [];
+  const visible: TroubleshootingProblem[] = [];
+
+  problems.forEach(problem => {
+    if (isProblemHidden(problem, hideRules)) {
+      hidden.push(problem);
+    } else {
+      visible.push(problem);
     }
   });
 
   return { hidden, visible };
 };
 
-export const summarizeTroubleshootingIssues = (issues: TroubleshootingIssue[]): TroubleshootingListSummary => {
+export const summarizeTroubleshootingProblems = (problems: TroubleshootingProblem[]): TroubleshootingListSummary => {
   let critical = 0;
-  let subproblems = 0;
   let warning = 0;
 
-  issues.forEach(issue => {
-    (issue.subProblems ?? []).forEach(subProblem => {
-      subproblems += 1;
-      if (subProblem.severity === 'critical') {
-        critical += 1;
-      } else if (subProblem.severity === 'warning') {
-        warning += 1;
-      }
-    });
+  problems.forEach(problem => {
+    if (problem.severity === 'critical') {
+      critical += 1;
+    } else if (problem.severity === 'warning') {
+      warning += 1;
+    }
   });
 
-  return { critical, problems: issues.length, subproblems, warning };
+  return { critical, problems: problems.length, warning };
 };
 
 export const troubleshootingDetail = (summary: TroubleshootingListSummary): string => {
   const detected =
     summary.problems === 1 ? t('1 problem detected') : t('{{count}} problems detected', { count: summary.problems });
-  const subproblems =
-    summary.subproblems === 1 ? t('1 subproblem') : t('{{count}} subproblems', { count: summary.subproblems });
 
-  return `${detected} (${subproblems}, ${t('{{count}} critical', { count: summary.critical })}, ${t('{{count}} warning', { count: summary.warning })})`;
+  return `${detected} (${t('{{count}} critical', { count: summary.critical })}, ${t('{{count}} warning', { count: summary.warning })})`;
 };
 
-export const troubleshootingDetectedTitle = (summary: TroubleshootingListSummary): string =>
-  `${t('Troubleshooting')}: ${troubleshootingDetail(summary)}`;
-
-export const hiddenProblemsTitle = (summary: TroubleshootingListSummary): string =>
-  `${t('Hidden problems')}: ${troubleshootingDetail(summary)}`;
-
-const matchesSubProblemSearch = (
-  issue: TroubleshootingIssue,
-  subProblem: TroubleshootingSubProblem,
-  query: string
-): boolean => {
+export const matchesProblemSearch = (problem: TroubleshootingProblem, query: string): boolean => {
   if (!query) {
     return true;
   }
-  const parsed = parseTroubleshootingTarget(subProblem);
+  const parsed = parseTroubleshootingTarget(problem);
   const haystacks = [
-    issue.problem,
-    issue.category,
-    subProblem.id,
-    subProblem.target,
-    subProblem.issue,
-    subProblem.impact,
+    problem.id,
+    problem.ruleId,
+    problem.title,
+    problem.problem,
+    problem.impact,
+    problem.category,
+    problem.target,
+    problem.namespace ?? '',
+    problem.cluster ?? '',
     parsed.name,
     parsed.namespace ?? '',
     parsed.kind ?? '',
-    ...(subProblem.checks ?? []).flatMap(c => [c.code, c.message, c.path ?? ''])
+    parsed.resourceType ?? '',
+    ...(problem.checks ?? []).flatMap(c => [c.code, c.message, c.path ?? ''])
   ];
   return haystacks.some(h => h.toLowerCase().includes(query));
-};
-
-export const filterAndGroupTroubleshootingIssues = (
-  issues: TroubleshootingIssue[],
-  options: {
-    groupBy: TroubleshootingGroupBy;
-    search: string;
-    severityFilter: TroubleshootingSeverityFilter;
-  }
-): TroubleshootingIssue[] => {
-  const query = options.search.trim().toLowerCase();
-  const { groupBy, severityFilter } = options;
-
-  const filteredIssues: TroubleshootingIssue[] = [];
-  issues.forEach(issue => {
-    const subProblems = issue.subProblems ?? [];
-    if (subProblems.length === 0) {
-      if (
-        severityFilter === 'all' &&
-        (!query || issue.problem.toLowerCase().includes(query) || issue.category.toLowerCase().includes(query))
-      ) {
-        filteredIssues.push(issue);
-      }
-      return;
-    }
-
-    const matchingSubs = subProblems.filter(sub => {
-      if (severityFilter !== 'all' && sub.severity !== severityFilter) {
-        return false;
-      }
-      return matchesSubProblemSearch(issue, sub, query);
-    });
-
-    if (matchingSubs.length > 0) {
-      filteredIssues.push({ ...issue, subProblems: matchingSubs });
-    }
-  });
-
-  if (groupBy === 'category') {
-    return filteredIssues;
-  }
-
-  if (groupBy === 'severity') {
-    const criticalSubs: TroubleshootingSubProblem[] = [];
-    const warningSubs: TroubleshootingSubProblem[] = [];
-    filteredIssues.forEach(issue => {
-      (issue.subProblems ?? []).forEach(sub => {
-        if (sub.severity === 'critical') {
-          criticalSubs.push(sub);
-        } else {
-          warningSubs.push(sub);
-        }
-      });
-    });
-
-    const grouped: TroubleshootingIssue[] = [];
-    if (criticalSubs.length > 0) {
-      grouped.push({
-        category: 'critical',
-        id: 'group-severity-critical',
-        problem: t('Critical issues'),
-        subProblems: criticalSubs
-      });
-    }
-    if (warningSubs.length > 0) {
-      grouped.push({
-        category: 'warning',
-        id: 'group-severity-warning',
-        problem: t('Warning issues'),
-        subProblems: warningSubs
-      });
-    }
-    return grouped;
-  }
-
-  // Group by namespace
-  const byNamespace = new Map<string, TroubleshootingSubProblem[]>();
-  filteredIssues.forEach(issue => {
-    (issue.subProblems ?? []).forEach(sub => {
-      const parsed = parseTroubleshootingTarget(sub);
-      const ns = parsed.namespace || t('Mesh-wide');
-      const list = byNamespace.get(ns) ?? [];
-      list.push(sub);
-      byNamespace.set(ns, list);
-    });
-  });
-
-  return Array.from(byNamespace.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([ns, subs]) => ({
-      category: 'namespace',
-      id: `group-ns-${ns}`,
-      problem: ns === t('Mesh-wide') ? ns : `${t('Namespace')}: ${ns}`,
-      subProblems: subs
-    }));
 };

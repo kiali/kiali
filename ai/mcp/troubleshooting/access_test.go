@@ -30,19 +30,17 @@ func TestSuggestionsAllowed(t *testing.T) {
 }
 
 func TestClearSuggestedActions(t *testing.T) {
-	issues := []Issue{{
-		SubProblems: []SubProblem{{
-			SuggestedActions: []SuggestedAction{
-				{Type: ActionTypeAdvice, Command: "kubectl get pods"},
-				{Type: ActionTypeAnalyze, Prompt: "analyze this"},
-				{Type: ActionTypeQuestion, Prompt: "why is this failing?"},
-			},
-			SuggestedPrompt: "keep this prompt",
-		}},
+	problems := []Problem{{
+		SuggestedActions: []SuggestedAction{
+			{Type: ActionTypeAdvice, Command: "kubectl get pods"},
+			{Type: ActionTypeAnalyze, Prompt: "analyze this"},
+			{Type: ActionTypeQuestion, Prompt: "why is this failing?"},
+		},
+		SuggestedPrompt: "keep this prompt",
 	}}
-	clearSuggestedActions(issues)
-	require.Len(t, issues[0].SubProblems[0].SuggestedActions, 2)
-	assert.Equal(t, ActionTypeAnalyze, issues[0].SubProblems[0].SuggestedActions[0].Type)
-	assert.Equal(t, ActionTypeQuestion, issues[0].SubProblems[0].SuggestedActions[1].Type)
-	assert.Equal(t, "keep this prompt", issues[0].SubProblems[0].SuggestedPrompt)
+	clearSuggestedActions(problems)
+	require.Len(t, problems[0].SuggestedActions, 2)
+	assert.Equal(t, ActionTypeAnalyze, problems[0].SuggestedActions[0].Type)
+	assert.Equal(t, ActionTypeQuestion, problems[0].SuggestedActions[1].Type)
+	assert.Equal(t, "keep this prompt", problems[0].SuggestedPrompt)
 }

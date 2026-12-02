@@ -5,6 +5,8 @@ import { LoginThunkActions } from '../LoginThunkActions';
 import { LoginStatus } from '../../store/Store';
 import * as API from '../../services/Api';
 
+import { emptyTroubleshootingHideRules, HIDDEN_PROBLEMS_RULES_KEY } from '../../utils/TroubleshootingStorage';
+
 const session = {
   expiresOn: '2018-05-29 21:51:40.186179601 +0200 CEST m=+36039.431579761',
   username: 'admin'
@@ -53,7 +55,16 @@ describe('LoginThunkActions.logout', () => {
     rstest.clearAllMocks();
   });
 
-  it('redirects to IdP when backend returns 200 with redirect_url', async () => {
+  it('redirects to IdP when backend returns 200 with redirect_url and clears troubleshooting hide rules', async () => {
+    sessionStorage.setItem(
+      HIDDEN_PROBLEMS_RULES_KEY,
+      JSON.stringify({
+        namespaces: ['bookinfo'],
+        problemIds: [],
+        resourceTypes: [],
+        ruleIds: []
+      })
+    );
     rstest.spyOn(API, 'logout').mockResolvedValue({
       status: 200,
       data: { redirect_url: 'https://idp.example.com/logout?id_token_hint=abc' },
@@ -67,6 +78,7 @@ describe('LoginThunkActions.logout', () => {
 
     expect(window.location.href).toBe('https://idp.example.com/logout?id_token_hint=abc');
     expect(dispatch).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(HIDDEN_PROBLEMS_RULES_KEY)).toBe(JSON.stringify(emptyTroubleshootingHideRules()));
   });
 
   it('dispatches logoutSuccess when backend returns 204', async () => {

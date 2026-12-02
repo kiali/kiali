@@ -1,13 +1,13 @@
 package troubleshooting
 
 const (
+	CategoryConnectivity       = "connectivity"
 	CategoryControlPlane       = "control_plane"
 	CategoryDataPlane          = "data_plane"
 	CategoryIstioObjects       = "istio_objects"
+	CategoryObservabilityStack = "observability_stack"
 	CategorySecurity           = "security"
 	CategoryTraffic            = "traffic"
-	CategoryObservabilityStack = "observability_stack"
-	CategoryConnectivity       = "connectivity"
 
 	SeverityCritical = "critical"
 	SeverityWarning  = "warning"
@@ -20,6 +20,19 @@ const (
 
 	UIActionAsk = "Ask"
 	UIActionFix = "Fix"
+
+	ResourceTypeApp           = "app"
+	ResourceTypeArgoApp       = "argoapp"
+	ResourceTypeConnectivity  = "connectivity"
+	ResourceTypeControlPlane  = "control_plane"
+	ResourceTypeIstio         = "istio"
+	ResourceTypeNamespace     = "namespace"
+	ResourceTypeObservability = "observability"
+	ResourceTypePod           = "pod"
+	ResourceTypeService       = "service"
+	ResourceTypeTrafficEdge   = "traffic_edge"
+	ResourceTypeWorkload      = "workload"
+	ResourceTypeZtunnel       = "ztunnel"
 )
 
 // Request is the POST /api/ai/troubleshooting body.
@@ -31,24 +44,33 @@ type Request struct {
 	Prompt      string `json:"prompt,omitempty"`
 }
 
-type Issue struct {
-	Category    string       `json:"category"`
-	Description string       `json:"description,omitempty"`
-	ID          string       `json:"id"`
-	Problem     string       `json:"problem"`
-	SubProblems []SubProblem `json:"subProblems"`
-}
-
-type SubProblem struct {
+// Problem is one unique mesh troubleshooting finding returned as a flat list.
+type Problem struct {
+	Category         string            `json:"category"`
 	Checks           []ValidationCheck `json:"checks,omitempty"`
+	Cluster          string            `json:"cluster,omitempty"`
 	ID               string            `json:"id"`
 	Impact           string            `json:"impact"`
-	Issue            string            `json:"issue"`
 	IstioObject      *IstioObjectRef   `json:"istioObject,omitempty"`
-	Severity         string            `json:"severity,omitempty"`
+	Namespace        string            `json:"namespace,omitempty"`
+	Problem          string            `json:"problem"`
+	Resource         *ResourceRef      `json:"resource,omitempty"`
+	RuleID           string            `json:"ruleId"`
+	Severity         string            `json:"severity"`
 	SuggestedActions []SuggestedAction `json:"suggestedActions,omitempty"`
 	SuggestedPrompt  string            `json:"suggestedPrompt,omitempty"`
 	Target           string            `json:"target"`
+	Title            string            `json:"title"`
+}
+
+// ResourceRef identifies the affected Kubernetes, Istio, mesh, or observability resource.
+type ResourceRef struct {
+	Group     string `json:"group,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+	Type      string `json:"type"`
+	Version   string `json:"version,omitempty"`
 }
 
 // IstioObjectRef identifies an Istio config object so the UI can open its details page.
@@ -61,7 +83,7 @@ type IstioObjectRef struct {
 }
 
 // ValidationCheck is one Kiali validation result on an Istio object.
-// Several checks for the same object share one sub-problem.
+// Several checks for the same object share one problem.
 type ValidationCheck struct {
 	Code            string `json:"code"`
 	Message         string `json:"message"`

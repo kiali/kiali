@@ -10,7 +10,7 @@ import type {
   ChatResourceHealth,
   PendingChatPrompt,
   Tool,
-  TroubleshootingIssue
+  TroubleshootingProblem
 } from 'types/Chatbot';
 
 export const setAI = createStandardAction(ActionKeys.CHAT_AI_SET_AI)<AIConfig>();
@@ -56,27 +56,33 @@ export const setInteractionMode = createStandardAction(ActionKeys.CHAT_AI_SET_IN
 }>();
 export const setResourceHealth = createStandardAction(ActionKeys.CHAT_AI_SET_RESOURCE_HEALTH)<ChatResourceHealth>();
 export const clearResourceHealth = createStandardAction(ActionKeys.CHAT_AI_CLEAR_RESOURCE_HEALTH)();
-type TroubleshootingIssueVisibilityPayload = {
-  id: string;
-  subProblemIds: string[];
-};
-
-export const hideTroubleshootingIssue = createStandardAction(
-  ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_ISSUE
-)<TroubleshootingIssueVisibilityPayload>();
-export const hideTroubleshootingSubProblem = createStandardAction(
-  ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_SUBPROBLEM
+export const clearTroubleshootingHideRules = createStandardAction(
+  ActionKeys.CHAT_AI_CLEAR_TROUBLESHOOTING_HIDE_RULES
+)();
+export const hideTroubleshootingNamespace = createStandardAction(
+  ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_NAMESPACE
 )<string>();
+export const hideTroubleshootingProblem = createStandardAction(
+  ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_PROBLEM
+)<string>();
+export const hideTroubleshootingResourceType = createStandardAction(
+  ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_RESOURCE_TYPE
+)<string>();
+export const hideTroubleshootingRule = createStandardAction(ActionKeys.CHAT_AI_HIDE_TROUBLESHOOTING_RULE)<string>();
 export const setTroubleshootingError = createStandardAction(ActionKeys.CHAT_AI_SET_TROUBLESHOOTING_ERROR)<string>();
-export const setTroubleshootingIssues = createStandardAction(ActionKeys.CHAT_AI_SET_TROUBLESHOOTING_ISSUES)<
-  TroubleshootingIssue[]
+export const setTroubleshootingProblems = createStandardAction(ActionKeys.CHAT_AI_SET_TROUBLESHOOTING_PROBLEMS)<
+  TroubleshootingProblem[]
 >();
-export const showTroubleshootingIssue = createStandardAction(
-  ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_ISSUE
-)<TroubleshootingIssueVisibilityPayload>();
-export const showTroubleshootingSubProblem = createStandardAction(
-  ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_SUBPROBLEM
+export const showTroubleshootingNamespace = createStandardAction(
+  ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_NAMESPACE
 )<string>();
+export const showTroubleshootingProblem = createStandardAction(
+  ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_PROBLEM
+)<string>();
+export const showTroubleshootingResourceType = createStandardAction(
+  ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_RESOURCE_TYPE
+)<string>();
+export const showTroubleshootingRule = createStandardAction(ActionKeys.CHAT_AI_SHOW_TROUBLESHOOTING_RULE)<string>();
 
 export const ChatAIActions = {
   setAI,
@@ -100,12 +106,17 @@ export const ChatAIActions = {
   clearOpenTool,
   setResourceHealth,
   clearResourceHealth,
-  hideTroubleshootingIssue,
-  hideTroubleshootingSubProblem,
+  clearTroubleshootingHideRules,
+  hideTroubleshootingNamespace,
+  hideTroubleshootingProblem,
+  hideTroubleshootingResourceType,
+  hideTroubleshootingRule,
   setTroubleshootingError,
-  setTroubleshootingIssues,
-  showTroubleshootingIssue,
-  showTroubleshootingSubProblem
+  setTroubleshootingProblems,
+  showTroubleshootingNamespace,
+  showTroubleshootingProblem,
+  showTroubleshootingResourceType,
+  showTroubleshootingRule
 };
 
 export type ChatAIAction = ActionType<typeof ChatAIActions>;

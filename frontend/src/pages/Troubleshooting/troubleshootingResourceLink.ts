@@ -3,12 +3,11 @@ import { GetIstioObjectUrl } from 'components/Link/IstioObjectLink';
 import { getServiceURL } from 'components/Link/ServiceLink';
 import { getWorkloadLink } from 'components/Link/WorkloadLink';
 import { config, Paths } from 'config';
-import type { TroubleshootingIssue, TroubleshootingSubProblem } from 'types/Chatbot';
-import { DefaultTrafficRates, GraphLayout, GraphType } from 'types/Graph';
+import type { TroubleshootingProblem } from 'types/Chatbot';
+import { GraphLayout } from 'types/Graph';
 import { t } from 'utils/I18nUtils';
 import { isOSSMC, OSSM_CONSOLE } from 'utils/NavigationUtils';
 import type { ParsedTroubleshootingTarget } from './partitionTroubleshooting';
-import { parseTroubleshootingTarget } from './partitionTroubleshooting';
 
 export type TroubleshootingResourceLink = {
   dataTest: string;
@@ -33,9 +32,7 @@ const KIND_TO_K8S_RESOURCE: Record<string, string> = {
   StatefulSet: 'statefulsets'
 };
 
-const GRAPH_NODE_BADGES = new Set(['App', 'Namespace', 'NetworkTraffic', 'Pod', 'Service', 'Workload']);
 const OBSERVABILITY_BADGE_KEYS = new Set(['Grafana', 'MetricStore', 'Perses', 'TraceStore']);
-const UNHEALTHY_STATUS = /\b(UNHEALTHY|DEGRADED|NOT_READY|FAILING)\b/i;
 
 const timeValues = (options?: TroubleshootingLinkOptions): { duration: number; refresh: number } => ({
   duration: options?.duration ?? config.toolbar.defaultDuration,
@@ -68,18 +65,6 @@ const namespaceLink = (namespace: string, options?: TroubleshootingLinkOptions):
 
 const observabilityMeshLink = (options?: TroubleshootingLinkOptions): string =>
   withTimeParams(`/${Paths.MESH}?${URLParam.MESH_KIALI}=true&${URLParam.MESH_LAYOUT}=${GraphLayout.Dagre}`, options);
-
-const namespaceGraphLink = (namespace: string, options?: TroubleshootingLinkOptions): string => {
-  const { duration, refresh } = timeValues(options);
-  return appendQuery('/graph/namespaces', {
-    [URLParam.GRAPH_TRAFFIC]: DefaultTrafficRates.join(','),
-    [URLParam.GRAPH_TYPE]: GraphType.VERSIONED_APP,
-    [URLParam.NAMESPACES]: namespace,
-    [URLParam.DURATION]: duration,
-    [URLParam.REFRESH_INTERVAL]: refresh,
-    [URLParam.GRAPH_LAYOUT]: GraphLayout.Dagre
-  });
-};
 
 const inOssmc = (options?: TroubleshootingLinkOptions): boolean => options?.isOssmc ?? isOSSMC();
 
@@ -169,109 +154,17 @@ export const toOssmcConsoleUrl = (kialiUrl: string): string => {
 const localizeUrl = (kialiUrl: string, options?: TroubleshootingLinkOptions): string =>
   inOssmc(options) ? toOssmcConsoleUrl(kialiUrl) : kialiUrl;
 
-const isMeshWide = (namespace: string): boolean => namespace === t('Mesh-wide') || namespace === 'Mesh-wide';
-
-export const getTroubleshootingIssueNamespace = (issue: TroubleshootingIssue): string | undefined => {
-  if (issue.id.startsWith('group-ns-')) {
-    const ns = issue.id.slice('group-ns-'.length);
-    return ns && !isMeshWide(ns) ? ns : undefined;
-  }
-
-  const quoted = issue.problem.match(/Namespace ["']([^"']+)["']/);
-  if (quoted?.[1]) {
-    return quoted[1];
-  }
-
-  const labeled = issue.problem.match(/^Namespace:\s+(.+)$/);
-  if (labeled?.[1] && !isMeshWide(labeled[1])) {
-    return labeled[1];
-  }
-
-  const namespaces = new Set(
-    (issue.subProblems ?? [])
-      .map(sub => parseTroubleshootingTarget(sub).namespace)
-      .filter((ns): ns is string => Boolean(ns))
-  );
-  return namespaces.size === 1 ? [...namespaces][0] : undefined;
-};
-
-const issueHasGraphNodes = (issue: TroubleshootingIssue): boolean => {
-  if (UNHEALTHY_STATUS.test(issue.problem) || UNHEALTHY_STATUS.test(issue.description ?? '')) {
-    return true;
-  }
-  return (issue.subProblems ?? []).some(sub => {
-    const badgeKey = parseTroubleshootingTarget(sub).badgeKey;
-    return Boolean(badgeKey && GRAPH_NODE_BADGES.has(badgeKey));
-  });
-};
-
-const isObservabilityIssue = (issue: TroubleshootingIssue): boolean => {
-  if (issue.category === 'observability_stack') {
-    return true;
-  }
-  return (issue.subProblems ?? []).some(sub => {
-    const badgeKey = parseTroubleshootingTarget(sub).badgeKey;
-    return Boolean(badgeKey && OBSERVABILITY_BADGE_KEYS.has(badgeKey));
-  });
-};
-
-const viewMeshLink = (options?: TroubleshootingLinkOptions): TroubleshootingResourceLink => ({
-  dataTest: 'ai-troubleshooting-view-mesh',
-  label: t('View Mesh'),
-  to: localizeUrl(observabilityMeshLink(options), options)
-});
-
 /**
- * Parent-problem links: View Mesh for the observability stack, namespace
- * details when the issue is scoped to one namespace, plus Check graph when
- * that namespace has unhealthy graph nodes.
- */
-export const getTroubleshootingIssueLinks = (
-  issue: TroubleshootingIssue,
-  options?: TroubleshootingLinkOptions
-): TroubleshootingResourceLink[] => {
-  if (issue.category === 'observability_stack') {
-    return [viewMeshLink(options)];
-  }
-
-  const links: TroubleshootingResourceLink[] = [];
-  if (isObservabilityIssue(issue)) {
-    links.push(viewMeshLink(options));
-  }
-
-  const namespace = getTroubleshootingIssueNamespace(issue);
-  if (!namespace) {
-    return links;
-  }
-
-  links.push({
-    dataTest: 'ai-troubleshooting-view-namespace',
-    label: t('View Namespace'),
-    to: localizeUrl(namespaceLink(namespace, options), options)
-  });
-
-  if (issueHasGraphNodes(issue)) {
-    links.push({
-      dataTest: 'ai-troubleshooting-check-graph',
-      label: t('Check graph'),
-      to: localizeUrl(namespaceGraphLink(namespace, options), options)
-    });
-  }
-
-  return links;
-};
-
-/**
- * Resolves a details-page link for a troubleshooting subproblem target.
+ * Resolves a details-page link for a troubleshooting problem's affected resource.
  * Paths are Kiali routes, rewritten for OSSMC when running in the plugin.
  */
 export const getTroubleshootingResourceLink = (
-  subProblem: TroubleshootingSubProblem,
+  problem: TroubleshootingProblem,
   parsed: ParsedTroubleshootingTarget,
   options?: TroubleshootingLinkOptions
 ): TroubleshootingResourceLink | undefined => {
-  if (subProblem.istioObject) {
-    const { group, kind, name, namespace, version } = subProblem.istioObject;
+  if (problem.istioObject) {
+    const { group, kind, name, namespace, version } = problem.istioObject;
     return {
       dataTest: 'ai-troubleshooting-view-resource',
       label: t('View IstioObject'),
@@ -279,7 +172,15 @@ export const getTroubleshootingResourceLink = (
     };
   }
 
-  const { badgeKey, k8sKind, name, namespace } = parsed;
+  const { badgeKey, k8sKind, name, namespace, resourceType } = parsed;
+  if (resourceType === 'observability' || (badgeKey && OBSERVABILITY_BADGE_KEYS.has(badgeKey))) {
+    return {
+      dataTest: 'ai-troubleshooting-view-mesh',
+      label: t('View Mesh'),
+      to: localizeUrl(observabilityMeshLink(options), options)
+    };
+  }
+
   if (!badgeKey || !name) {
     return undefined;
   }

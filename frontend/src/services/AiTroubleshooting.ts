@@ -3,7 +3,7 @@ import type { Dispatch } from 'redux';
 import { ChatAIActions } from 'actions/ChatAIActions';
 import type { KialiAppAction } from 'actions/KialiAppAction';
 import type { ApiError } from 'types/Api';
-import type { TroubleshootingIssue } from 'types/Chatbot';
+import type { TroubleshootingProblem } from 'types/Chatbot';
 import * as API from 'services/Api';
 
 // Bumped on logout/login so in-flight scans from a previous browser session cannot
@@ -27,9 +27,9 @@ export const loadTroubleshootingScan = async (
     if (!isCurrent() || session !== troubleshootingScanSession) {
       return;
     }
-    const data = response.data as TroubleshootingIssue[] | { issues?: TroubleshootingIssue[] } | undefined;
-    const issues = Array.isArray(data) ? data : (data?.issues ?? []);
-    dispatch(ChatAIActions.setTroubleshootingIssues(issues));
+    const data = response.data as TroubleshootingProblem[] | { problems?: TroubleshootingProblem[] } | undefined;
+    const problems = Array.isArray(data) ? data : (data?.problems ?? []);
+    dispatch(ChatAIActions.setTroubleshootingProblems(problems));
   } catch (err) {
     if (!isCurrent() || session !== troubleshootingScanSession) {
       return;

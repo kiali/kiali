@@ -10,7 +10,7 @@ import (
 	"github.com/kiali/kiali/kubernetes"
 )
 
-func TestCollectIssues_UnreachableObservabilityAndConnectivity(t *testing.T) {
+func TestCollectProblems_UnreachableObservabilityAndConnectivity(t *testing.T) {
 	summary := get_mesh_status.MeshSummaryFormatted{
 		Components: get_mesh_status.MeshSummaryComponents{
 			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
@@ -38,27 +38,23 @@ func TestCollectIssues_UnreachableObservabilityAndConnectivity(t *testing.T) {
 		},
 	}
 
-	issues := collectIssues(nil, summary, "api-crc-testing:6443", "")
-	require.Len(t, issues, 1)
+	problems := collectProblems(nil, summary, "api-crc-testing:6443", "")
+	require.Len(t, problems, 2)
 
-	byCat := map[string]Issue{}
-	for _, issue := range issues {
-		byCat[issue.Category] = issue
-	}
-	require.Contains(t, byCat, CategoryObservabilityStack)
-	assert.NotContains(t, byCat, CategoryConnectivity, "Grafana/Jaeger failing edges should not be repeated under connectivity")
-	require.Len(t, byCat[CategoryObservabilityStack].SubProblems, 2)
-
-	for _, sp := range byCat[CategoryObservabilityStack].SubProblems {
-		require.NotEmpty(t, sp.SuggestedPrompt)
-		require.GreaterOrEqual(t, len(sp.SuggestedActions), 2)
-		assert.Equal(t, ActionTypeQuestion, sp.SuggestedActions[0].Type)
-		assert.Equal(t, ActionTypeAdvice, sp.SuggestedActions[1].Type)
-		assert.Contains(t, sp.SuggestedActions[1].Command, "kubectl get pods -A | grep -i")
+	for _, p := range problems {
+		assert.Equal(t, CategoryObservabilityStack, p.Category)
+		assert.Equal(t, RuleObservabilityUnreachable, p.RuleID)
+		require.NotNil(t, p.Resource)
+		assert.Equal(t, ResourceTypeObservability, p.Resource.Type)
+		require.NotEmpty(t, p.SuggestedPrompt)
+		require.GreaterOrEqual(t, len(p.SuggestedActions), 2)
+		assert.Equal(t, ActionTypeQuestion, p.SuggestedActions[0].Type)
+		assert.Equal(t, ActionTypeAdvice, p.SuggestedActions[1].Type)
+		assert.Contains(t, p.SuggestedActions[1].Command, "kubectl get pods -A | grep -i")
 	}
 }
 
-func TestCollectIssues_ConnectivityKeepsUniqueEdges(t *testing.T) {
+func TestCollectProblems_ConnectivityKeepsUniqueEdges(t *testing.T) {
 	summary := get_mesh_status.MeshSummaryFormatted{
 		Components: get_mesh_status.MeshSummaryComponents{
 			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
@@ -71,18 +67,19 @@ func TestCollectIssues_ConnectivityKeepsUniqueEdges(t *testing.T) {
 		},
 	}
 
-	issues := collectIssues(nil, summary, "", "")
-	byCat := map[string]Issue{}
-	for _, issue := range issues {
-		byCat[issue.Category] = issue
-	}
-	require.Contains(t, byCat, CategoryObservabilityStack)
-	require.Contains(t, byCat, CategoryConnectivity)
-	require.Len(t, byCat[CategoryConnectivity].SubProblems, 1)
-	assert.Contains(t, byCat[CategoryConnectivity].SubProblems[0].Target, "istiod")
+	problems := collectProblems(nil, summary, "", "")
+	require.Len(t, problems, 2)
+
+	assert.Equal(t, CategoryObservabilityStack, problems[0].Category)
+	assert.Equal(t, "obs-grafana", problems[0].ID)
+
+	assert.Equal(t, CategoryConnectivity, problems[1].Category)
+	assert.Equal(t, RuleConnectivityUnhealthy, problems[1].RuleID)
+	assert.Equal(t, "istio-system", problems[1].Namespace)
+	assert.Contains(t, problems[1].Target, "istiod")
 }
 
-func TestCollectIssues_UnhealthyNamespace(t *testing.T) {
+func TestCollectProblems_UnhealthyNamespace(t *testing.T) {
 	summary := get_mesh_status.MeshSummaryFormatted{
 		Components: get_mesh_status.MeshSummaryComponents{
 			ControlPlane: get_mesh_status.MeshSummaryControlPlane{Status: kubernetes.ComponentHealthy},
@@ -100,15 +97,19 @@ func TestCollectIssues_UnhealthyNamespace(t *testing.T) {
 		},
 	}
 
-	issues := collectIssues(nil, summary, "Kubernetes", "")
-	require.Len(t, issues, 1)
-	assert.Equal(t, CategoryDataPlane, issues[0].Category)
-	assert.Contains(t, issues[0].Problem, "bookinfo")
-	assert.Contains(t, issues[0].Problem, "UNHEALTHY")
-	require.Len(t, issues[0].SubProblems, 1)
+	problems := collectProblems(nil, summary, "Kubernetes", "")
+	require.Len(t, problems, 1)
+	assert.Equal(t, CategoryDataPlane, problems[0].Category)
+	assert.Equal(t, RuleDataPlaneNamespaceUnhealthy, problems[0].RuleID)
+	assert.Equal(t, "bookinfo", problems[0].Namespace)
+	assert.Equal(t, "Kubernetes", problems[0].Cluster)
+	assert.Contains(t, problems[0].Title, "bookinfo")
+	assert.Contains(t, problems[0].Title, "UNHEALTHY")
+	require.NotNil(t, problems[0].Resource)
+	assert.Equal(t, ResourceTypeNamespace, problems[0].Resource.Type)
 }
 
-func TestCollectIssues_HealthyMeshHasNoIssues(t *testing.T) {
+func TestCollectProblems_HealthyMeshHasNoProblems(t *testing.T) {
 	summary := get_mesh_status.MeshSummaryFormatted{
 		Components: get_mesh_status.MeshSummaryComponents{
 			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
@@ -130,7 +131,7 @@ func TestCollectIssues_HealthyMeshHasNoIssues(t *testing.T) {
 			{From: "kiali", To: "istiod", Status: kubernetes.ComponentHealthy},
 		},
 	}
-	assert.Empty(t, collectIssues(nil, summary, "", ""))
+	assert.Empty(t, collectProblems(nil, summary, "", ""))
 }
 
 func TestGenerateSuggestions(t *testing.T) {

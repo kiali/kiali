@@ -1,6 +1,7 @@
 import { ChatAIActions } from 'actions/ChatAIActions';
 import * as API from 'services/Api';
 import { invalidateTroubleshootingScans, loadTroubleshootingScan } from 'services/AiTroubleshooting';
+import type { TroubleshootingProblem } from 'types/Chatbot';
 
 describe('loadTroubleshootingScan', () => {
   afterEach(() => {
@@ -8,21 +9,27 @@ describe('loadTroubleshootingScan', () => {
     invalidateTroubleshootingScans();
   });
 
-  it('stores issues from the API response', async () => {
-    const issues = [
+  it('stores problems from the API response', async () => {
+    const problems: TroubleshootingProblem[] = [
       {
         category: 'data_plane',
-        id: 'dp-1',
-        problem: 'Reviews is unhealthy',
-        subProblems: []
+        id: 'dp-default-bookinfo-workload-reviews',
+        impact: 'Reviews workload is unhealthy',
+        namespace: 'bookinfo',
+        problem: 'health is DEGRADED',
+        resource: { kind: 'Deployment', name: 'reviews', namespace: 'bookinfo', type: 'workload' },
+        ruleId: 'dp-resource-unhealthy',
+        severity: 'warning',
+        target: 'Workload (Deployment): bookinfo/reviews',
+        title: 'Workload "reviews" is DEGRADED'
       }
     ];
-    rstest.spyOn(API, 'getAITroubleshooting').mockResolvedValue({ data: issues } as any);
+    rstest.spyOn(API, 'getAITroubleshooting').mockResolvedValue({ data: problems } as any);
     const dispatch = rstest.fn();
 
     await loadTroubleshootingScan(dispatch);
 
-    expect(dispatch).toHaveBeenCalledWith(ChatAIActions.setTroubleshootingIssues(issues));
+    expect(dispatch).toHaveBeenCalledWith(ChatAIActions.setTroubleshootingProblems(problems));
   });
 
   it('discards responses after the scan session is invalidated', async () => {
@@ -42,8 +49,11 @@ describe('loadTroubleshootingScan', () => {
         {
           category: 'data_plane',
           id: 'stale',
+          impact: 'Stale',
           problem: 'Previous user issue',
-          subProblems: []
+          ruleId: 'dp-resource-unhealthy',
+          target: 'reviews',
+          title: 'Previous user issue'
         }
       ]
     });

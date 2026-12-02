@@ -112,6 +112,7 @@ export enum URLParam {
   REPORTER = 'reporter',
   SERVICE_INSIGHTS_METRICS = 'siMetrics',
   SHOW_AVERAGE = 'avg',
+  SHOW_IGNORED = 'showIgnored',
   SHOW_SPANS = 'spans',
   SHOW_TRENDLINES = 'trendlines',
   SHOW_WAYPOINT = 'waypoint',

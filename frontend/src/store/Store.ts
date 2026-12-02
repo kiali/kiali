@@ -36,7 +36,8 @@ import type {
   ChatResourceHealth,
   PendingChatPrompt,
   ProviderAI,
-  TroubleshootingIssue
+  TroubleshootingHideRules,
+  TroubleshootingProblem
 } from 'types/Chatbot';
 
 // Store is the Redux Data store
@@ -216,12 +217,12 @@ export interface AIState {
 
 export interface TroubleshootingAIState {
   error: string;
-  // Subproblem ids the user chose to hide. Survives troubleshooting refetches
-  // within the same login, but is cleared on logout/login/session expiry.
-  hiddenSubProblemIds: string[];
-  issues: TroubleshootingIssue[];
+  // Rules the user chose to hide (by problem id, rule id, namespace, or resource type).
+  // Survives troubleshooting refetches within the same login, but is cleared on logout/login/session expiry.
+  hideRules: TroubleshootingHideRules;
   // True after the first scan attempt, including a failed one.
   loaded: boolean;
+  problems: TroubleshootingProblem[];
 }
 
 export interface AIRightView {
