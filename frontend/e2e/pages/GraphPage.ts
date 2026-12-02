@@ -740,9 +740,21 @@ export class GraphPage extends BasePage {
   }
 
   async expectNamespaceDropdownSorted(): Promise<void> {
-    const labels = await this.page.locator('[data-test="namespace-dropdown"] label').allTextContents();
-    const sorted = [...labels].sort((a, b) => a.localeCompare(b));
-    expect(labels).toEqual(sorted);
+    await this.page.getByTestId('namespace-dropdown').click();
+    const checkboxes = this.page.getByTestId('namespace-dropdown-list').locator('input[type="checkbox"][value]');
+    await expect(checkboxes.first()).toBeVisible();
+    const count = await checkboxes.count();
+    expect(count).toBeGreaterThan(1);
+    const namespaces: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const value = await checkboxes.nth(i).getAttribute('value');
+      if (value) {
+        namespaces.push(value);
+      }
+    }
+    const sorted = [...namespaces].sort((a, b) => a.localeCompare(b));
+    expect(namespaces).toEqual(sorted);
+    await this.page.getByTestId('namespace-dropdown').click();
   }
 
   async openContextMenuForService(serviceName: string, cluster?: string): Promise<void> {
