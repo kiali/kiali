@@ -208,6 +208,36 @@ describe('TroubleshootingListPage', () => {
     expect(await screen.findByText('Service "productpage" is UNHEALTHY')).toBeInTheDocument();
   });
 
+  it('collapses quick-pick chips in the Hide rules modal after 4 items with an overflow toggle', async () => {
+    const manyNsProblems: TroubleshootingProblem[] = ['ns-1', 'ns-2', 'ns-3', 'ns-4', 'ns-5', 'ns-6'].map(ns => ({
+      category: 'data_plane',
+      id: `dp-${ns}`,
+      impact: `${ns} unhealthy`,
+      namespace: ns,
+      problem: 'health is DEGRADED',
+      resource: { kind: 'Service', name: 'svc', namespace: ns, type: 'service' },
+      ruleId: 'dp-resource-unhealthy',
+      severity: 'warning',
+      target: `Service: ${ns}/svc`,
+      title: `Service "${ns}/svc" is DEGRADED`
+    }));
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: manyNsProblems });
+
+    renderListPage();
+
+    expect(await screen.findByText('Service "ns-1/svc" is DEGRADED')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('troubleshooting-manage-hidden'));
+
+    const modal = await screen.findByTestId('troubleshooting-hide-rules-modal');
+    expect(within(modal).getByTestId('troubleshooting-quick-hide-ns-ns-1')).toBeInTheDocument();
+    expect(within(modal).getByTestId('troubleshooting-quick-hide-ns-ns-4')).toBeInTheDocument();
+    expect(within(modal).queryByTestId('troubleshooting-quick-hide-ns-ns-5')).not.toBeInTheDocument();
+
+    fireEvent.click(within(modal).getByText('2 more'));
+    expect(within(modal).getByTestId('troubleshooting-quick-hide-ns-ns-5')).toBeInTheDocument();
+    expect(within(modal).getByTestId('troubleshooting-quick-hide-ns-ns-6')).toBeInTheDocument();
+  });
+
   it('shows hidden problems when showIgnored=true in URL and allows unhiding', async () => {
     (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
 
