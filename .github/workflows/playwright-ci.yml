@@ -28,7 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      build-branch: ${{ env.branch-master || env.branch-pr }}
+      # Pass the immutable triggering SHA, not refs/pull/<n>/merge: that ref
+      # moves when the base branch updates, so downstream jobs (or a re-run)
+      # could check out a different merge commit than the one that triggered
+      # the run. kiali-ci.yml does the same.
+      build-branch: ${{ github.sha }}
       ci-full: ${{ steps.labels.outputs.ci-full }}
       istio-version: ${{ steps.determine-istio-version.outputs.istio-version }}
       sail: ${{ steps.determine-istio-version.outputs.sail }}
@@ -59,16 +63,6 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: bash ./hack/istio/determine-test-istio-version.sh --ga-only
     - run: echo "target-branch -> ${{ github.base_ref || github.ref_name }}"
-    - run: |
-        echo "branch-version=${{ github.ref_name }}" >> $GITHUB_ENV
-        echo "build-branch -> ${{ github.ref_name }}"
-      id: branch-master
-      if: ${{ !github.base_ref }}
-    - run: |
-        echo "branch-pr=refs/pull/${{ github.ref_name }}" >> $GITHUB_ENV
-        echo "build-branch -> ${{ github.base_ref }}"
-      id: branch-pr
-      if: ${{ github.base_ref }}
     - run: echo "istio-version -> ${{ steps.determine-istio-version.outputs.istio-version }}"
     - run: echo "sail -> ${{ steps.determine-istio-version.outputs.sail }}"
 

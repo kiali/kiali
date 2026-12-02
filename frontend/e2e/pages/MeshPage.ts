@@ -86,8 +86,7 @@ export class MeshPage extends BasePage {
    */
   async expectInfraNodesHiddenByDefault(infraTypes: string[]): Promise<void> {
     const responsePromise = this.page.waitForResponse(
-      response =>
-        response.url().includes('/api/mesh/graph') && response.request().method() === 'GET' && response.ok()
+      response => response.url().includes('/api/mesh/graph') && response.request().method() === 'GET' && response.ok()
     );
     await this.page.reload();
     const response = await responsePromise;
@@ -577,11 +576,6 @@ export class MeshPage extends BasePage {
 
   async expectClusterSidePanel(): Promise<void> {
     await expect(this.page.locator('#target-panel-cluster')).toBeVisible();
-  }
-
-  async expectNamespaceSidePanel(name: string): Promise<void> {
-    await expect(this.page.locator('#target-panel-namespace')).toBeVisible();
-    await expect(this.page.locator('#target-panel-namespace')).toContainText(name);
   }
 
   async expectMeshBodyNotContains(text: string): Promise<void> {

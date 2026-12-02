@@ -462,7 +462,11 @@ detectRaceConditions() {
   local context_arg=${kubecontext:+--context ${kubecontext}}
   local kiali_logs
   kiali_logs="$(kubectl ${context_arg} logs -l app.kubernetes.io/name=kiali --tail=-1 --all-containers -n istio-system 2>/dev/null)"
-  if [ -z "${kiali_logs}" ]; then
+  local kubectl_status=$?
+  if [ "${kubectl_status}" -ne 0 ]; then
+    echo "ERROR: Unable to read Kiali logs (kubectl exited with ${kubectl_status}); cannot check for data races."
+    exit 1
+  elif [ -z "${kiali_logs}" ]; then
     # Kubelet rotates container logs (10MB by default); a busy Kiali under a full
     # Playwright run can rotate right at test end, leaving an empty log. An empty
     # log proves nothing either way, so warn and skip rather than fail.
@@ -1531,25 +1535,13 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_AMBIENT}" ]; then
 
   cd "${SCRIPT_DIR}"/../frontend
   # Ambient must finish before waypoint enrollment mutates bookinfo.
-  # Unique blob names + stash: a second Playwright run may wipe blob-report/.
-  blob_dir="${SCRIPT_DIR}/../frontend/playwright/blob-report"
-  blob_stash="${SCRIPT_DIR}/../frontend/playwright/blob-stash"
-  mkdir -p "${blob_stash}"
+  # Unique blob names: each suite writes its zip to its own blob-report
+  # subdirectory, so a second run cannot wipe the previous suite's report.
   set +e
   PLAYWRIGHT_BLOB_NAME=ambient yarn run playwright:run:ambient
   AMBIENT_EXIT=$?
-  if ls "${blob_dir}"/*.zip >/dev/null 2>&1; then
-    cp "${blob_dir}"/*.zip "${blob_stash}/"
-  fi
   PLAYWRIGHT_BLOB_NAME=waypoint yarn run playwright:run:waypoint
   WAYPOINT_EXIT=$?
-  if ls "${blob_dir}"/*.zip >/dev/null 2>&1; then
-    cp "${blob_dir}"/*.zip "${blob_stash}/"
-  fi
-  mkdir -p "${blob_dir}"
-  if ls "${blob_stash}"/*.zip >/dev/null 2>&1; then
-    cp "${blob_stash}"/*.zip "${blob_dir}/"
-  fi
   set -e
   yarn run playwright:combine:reports
   detectRaceConditions
@@ -1581,25 +1573,13 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_AMBIENT_MULTI_PRIMARY}" ]; then
 
   cd "${SCRIPT_DIR}"/../frontend
   # Ambient multi-primary then waypoint-multicluster (bookinfo-waypoints L7).
-  # Unique blob names + stash: a second Playwright run may wipe blob-report/.
-  blob_dir="${SCRIPT_DIR}/../frontend/playwright/blob-report"
-  blob_stash="${SCRIPT_DIR}/../frontend/playwright/blob-stash"
-  mkdir -p "${blob_stash}"
+  # Unique blob names: each suite writes its zip to its own blob-report
+  # subdirectory, so a second run cannot wipe the previous suite's report.
   set +e
   PLAYWRIGHT_BLOB_NAME=ambient-multi-primary yarn run playwright:run:ambient-multi-primary
   AMP_EXIT=$?
-  if ls "${blob_dir}"/*.zip >/dev/null 2>&1; then
-    cp "${blob_dir}"/*.zip "${blob_stash}/"
-  fi
   PLAYWRIGHT_BLOB_NAME=waypoint-multicluster yarn run playwright:run:waypoint-multicluster
   WAYPOINT_MC_EXIT=$?
-  if ls "${blob_dir}"/*.zip >/dev/null 2>&1; then
-    cp "${blob_dir}"/*.zip "${blob_stash}/"
-  fi
-  mkdir -p "${blob_dir}"
-  if ls "${blob_stash}"/*.zip >/dev/null 2>&1; then
-    cp "${blob_stash}"/*.zip "${blob_dir}/"
-  fi
   set -e
   yarn run playwright:combine:reports
   detectRaceConditions
