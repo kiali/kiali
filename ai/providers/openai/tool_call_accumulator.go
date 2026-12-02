@@ -24,6 +24,9 @@ func (p *OpenAIProvider) preserveToolCallExtras() bool {
 // keyed by tool-call ID. It exists because some providers return parallel
 // tool calls at the same stream Index, which the SDK accumulator merges
 // incorrectly (concatenating names and arguments of different calls).
+// Limitation: a continuation delta without an ID is attributed to the call
+// last seen at the same Index, so interleaved ID-less fragments of two calls
+// sharing one Index can still be misattributed.
 type toolCallAccumulator struct {
 	callsByID map[string]*accumulatedToolCall
 	indexToID map[int64]string
@@ -69,23 +72,26 @@ func (a *toolCallAccumulator) calls() []*accumulatedToolCall {
 func (a *toolCallAccumulator) mergeDelta(rc *accumulatedToolCall, tc openai.ChatCompletionChunkChoiceDeltaToolCall, preserveExtras bool) {
 	// Gemini resends the full function name (and the arguments accumulated so
 	// far) on every delta, so appending would duplicate them; replace instead.
-	// Other providers stream fragments that must be appended.
-	if preserveExtras && hasExtraContent(tc.RawJSON()) && tc.Function.Name != "" {
-		rc.name = tc.Function.Name
+	// Other providers stream fragments that must be appended. The presence of
+	// extra_content marks a Gemini full-state delta even when the resent name
+	// is empty, so it — not the name — decides the merge mode.
+	raw := ""
+	if preserveExtras {
+		raw = tc.RawJSON()
+	}
+	if preserveExtras && hasExtraContent(raw) {
+		if tc.Function.Name != "" {
+			rc.name = tc.Function.Name
+		}
 		if strings.TrimSpace(tc.Function.Arguments) != "" {
 			rc.arguments = tc.Function.Arguments
 		}
+		// Gemini's OpenAI-compatible endpoint requires thought_signature on the
+		// next turn; it travels in extra_content on the deltas.
+		rc.rawJSON = raw
 	} else {
 		rc.name += tc.Function.Name
 		rc.arguments += tc.Function.Arguments
-	}
-
-	// Gemini's OpenAI-compatible endpoint requires thought_signature on the
-	// next turn; it travels in extra_content on the deltas.
-	if preserveExtras {
-		if raw := tc.RawJSON(); hasExtraContent(raw) {
-			rc.rawJSON = raw
-		}
 	}
 }
 

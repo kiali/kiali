@@ -113,6 +113,29 @@ func TestAccumulateToolCalls_DoesNotDuplicateSameID(t *testing.T) {
 	assert.Contains(t, calls[0].rawJSON, "thought_signature")
 }
 
+func TestAccumulateToolCalls_GeminiReplacesOnExtraContentWithEmptyName(t *testing.T) {
+	// A Gemini continuation delta carrying extra_content but no resent name must
+	// still replace the arguments (not append), otherwise the cumulative
+	// arguments get duplicated into invalid JSON.
+	deltas := []string{
+		`{"id":"call-1","index":0,"type":"function","extra_content":{"google":{"thought_signature":"sig"}},"function":{"name":"inspect","arguments":"{\"a\":1}"}}`,
+		`{"id":"call-1","index":0,"type":"function","extra_content":{"google":{"thought_signature":"sig"}},"function":{"name":"","arguments":"{\"a\":1}"}}`,
+	}
+
+	acc := newToolCallAccumulator()
+	for _, raw := range deltas {
+		var tc openai.ChatCompletionChunkChoiceDeltaToolCall
+		require.NoError(t, tc.UnmarshalJSON([]byte(raw)))
+		acc.add(tc, true)
+	}
+
+	calls := acc.calls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, "inspect", calls[0].name)
+	assert.Equal(t, `{"a":1}`, calls[0].arguments)
+	assert.Contains(t, calls[0].rawJSON, "thought_signature")
+}
+
 func TestAccumulateToolCalls_AppendSemanticsWithoutPreserveExtras(t *testing.T) {
 	// A non-Gemini provider that repeats the function name on each delta while
 	// streaming argument fragments: accumulation must append, not replace, even

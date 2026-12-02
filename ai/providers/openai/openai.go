@@ -124,24 +124,18 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 		// Build sorted tool-call slice and append the assistant message to params.
 		rawCallsOrdered := accumulator.calls()
 		var rawCalls []openai.ChatCompletionMessageToolCallUnion
-		geminiToolParams := make([]openai.ChatCompletionMessageToolCallUnionParam, 0, len(rawCallsOrdered))
 		for _, rc := range rawCallsOrdered {
 			if strings.TrimSpace(rc.name) == "" {
+				// Keep the failure visible instead of silently dropping the call,
+				// which would leave the tool-call ID without a matching response.
+				providers.Log(p, providers.LogLevelWarn, "ToolCalls", "Dropping tool call %q with empty function name (accumulated arguments: %d bytes)", rc.id, len(rc.arguments))
 				continue
 			}
-			if p.preserveToolCallExtras() {
-				toolCallParam, toolCallUnion, err := mergeToolCallResponsePart(rc)
-				if err != nil {
-					return text, nil, fmt.Errorf("merge Gemini tool call %q: %w", rc.id, err)
-				}
-				rawCalls = append(rawCalls, toolCallUnion)
-				geminiToolParams = append(geminiToolParams, toolCallParam)
-				continue
+			_, toolCallUnion, err := mergeToolCallResponsePart(rc)
+			if err != nil {
+				return text, nil, fmt.Errorf("merge tool call %q: %w", rc.id, err)
 			}
-			rawCalls = append(rawCalls, openai.ChatCompletionMessageToolCallUnion{
-				ID: rc.id, Type: "function",
-				Function: openai.ChatCompletionMessageFunctionToolCallFunction{Name: rc.name, Arguments: rc.arguments},
-			})
+			rawCalls = append(rawCalls, toolCallUnion)
 		}
 		if len(rawCalls) > 0 {
 			rawNames := make([]string, len(rawCalls))
@@ -153,23 +147,8 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 			assistant := openai.ChatCompletionAssistantMessageParam{
 				ToolCalls: make([]openai.ChatCompletionMessageToolCallUnionParam, 0, len(rawCalls)),
 			}
-			if p.preserveToolCallExtras() {
-				assistant.ToolCalls = geminiToolParams
-			} else {
-				for _, tc := range rawCalls {
-					args := tc.Function.Arguments
-					if args == "" {
-						args = "{}"
-					}
-					assistant.ToolCalls = append(assistant.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{
-						OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
-							ID: tc.ID,
-							Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
-								Name: tc.Function.Name, Arguments: args,
-							},
-						},
-					})
-				}
+			for _, tc := range rawCalls {
+				assistant.ToolCalls = append(assistant.ToolCalls, tc.ToParam())
 			}
 			params.Messages = append(params.Messages, openai.ChatCompletionMessageParamUnion{OfAssistant: &assistant})
 		}
