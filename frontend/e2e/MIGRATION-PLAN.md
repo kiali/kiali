@@ -214,7 +214,9 @@ remains as the historical record.
   or DOM hooks should graph components expose? (raised by hhovsepy, acknowledged by jshaughn)
 
 ## Action items
-
+- [ ] Port or permanently defer **Login to two different openshift clusters** with tracked issue
+- [ ] Relocate `hack/istio/cypress/` demo hook scripts used by `e2e/utils/demoApps.ts`
+- [ ] Upload JUnit from Playwright smoke workflow (`integration-tests-frontend-playwright.yml`)
 - [ ] Replace remaining React fiber reads in `graphTopology.ts` with `data-test` / DOM attributes
   (PR #10220 TODO)
 - [ ] Extract the duplicated React-fiber boilerplate (`getReactFiber` / `getComponentName` /
