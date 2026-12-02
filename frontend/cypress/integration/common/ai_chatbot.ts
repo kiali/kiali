@@ -886,7 +886,12 @@ Then('the AI chatbot should show a danger error alert', () => {
 
 When('the user opens the interaction mode dropdown', () => {
   // Interaction mode is a switch under the message bar (no dropdown).
-  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_MODE).should('be.visible');
+  // PatternFly 6 renders the underlying <input> with opacity: 0; assert the enclosing switch is visible.
+  cy.get(CHATBOT_VISIBLE)
+    .find(CHATBOT_TROUBLESHOOT_MODE)
+    .should('exist')
+    .closest('.pf-v6-c-switch')
+    .should('be.visible');
 });
 
 When('the user selects {string} interaction mode', (mode: string) => {
@@ -916,7 +921,11 @@ Then('the message input placeholder should say {string}', (placeholder: string) 
 });
 
 Then('the interaction mode dropdown should show {string} option', (_mode: string) => {
-  cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_MODE).should('be.visible');
+  cy.get(CHATBOT_VISIBLE)
+    .find(CHATBOT_TROUBLESHOOT_MODE)
+    .should('exist')
+    .closest('.pf-v6-c-switch')
+    .should('be.visible');
   cy.get(CHATBOT_VISIBLE).should('contain.text', 'Troubleshoot mode');
 });
 
@@ -957,6 +966,12 @@ When('user clicks Fix it with AI on the first troubleshooting subproblem', () =>
 
   cy.get('[data-test="ai-troubleshooting-fix-with-ai"]').first().should('be.visible').and('not.be.disabled').click();
   // Troubleshoot intros show a confirm card before the investigation starts.
-  cy.get(CHATBOT_VISIBLE, { timeout: 10000 }).find(CHATBOT_TROUBLESHOOT_CONFIRM).should('be.visible');
+  cy.get(CHATBOT_VISIBLE, { timeout: 10000 })
+    .find(CHATBOT_TROUBLESHOOT_CONFIRM)
+    .should('be.visible')
+    .and(
+      'contain.text',
+      'We are going to analyze the issue and make a proposal to fix [sp-001] High HTTP 5xx error rate: Service: bookinfo/productpage. Nothing will be changed without your approval.'
+    );
   cy.get(CHATBOT_VISIBLE).find(CHATBOT_TROUBLESHOOT_CONFIRM).contains('button', 'Start').click();
 });

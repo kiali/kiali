@@ -373,7 +373,7 @@ Feature: Kiali AI Chatbot
     When user clicks Fix it with AI on the first troubleshooting subproblem
     Then the AI chatbot window should be open
     And the interaction mode should be "troubleshoot"
-    And the AI chatbot should contain the text "We are going to try to fix [sp-001] High HTTP 5xx error rate: Service: bookinfo/productpage."
+    And the AI chatbot should contain the text "Starting the investigation..."
     And the AI chatbot should display the answer "Of course."
 
   Scenario: The notification drawer closes when the AI chatbot opens
