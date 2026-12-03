@@ -3,6 +3,7 @@ package get_troubleshooting_snapshot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -33,14 +34,15 @@ import (
 
 const (
 	defaultSnapshotSeconds     = 900
-	defaultMaxEnvoyConfigDumps = 1
 	defaultMaxLogPods          = 3
 	defaultTailLines           = 100
 	defaultTraceLimit          = 20
 	maxLogFetchBytes           = int64(256 * 1024)
-	maxMaxEnvoyConfigDumps     = 10
 	maxMaxLogPods              = 20
 	maxSnapshotDurationSeconds = 24 * 60 * 60
+
+	maxSummarizedLogEntries = 20
+	recentLogTailEntries    = 5
 
 	targetKindObservabilityService = "observabilityService"
 	observabilityOnlySourceReason  = "observability integrations with no in-cluster resource are diagnosed from observabilityStack only"
@@ -59,6 +61,13 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 
 	workloads, target, resolveWarnings, resolveErrMsg, resolveCode := resolveTarget(kialiInterface, parsed)
 	if resolveCode != http.StatusOK {
+		if obsTarget == nil && isObservabilityResolveFallback(resolveCode) {
+			// The target may name a configured observability integration even
+			// when the configured URL host does not match name.namespace (e.g.
+			// Perses configured with an external URL and no in-cluster
+			// deployment of its own).
+			obsTarget = matchObservabilityTargetByName(kialiInterface.Conf, parsed.WorkloadName, parsed.ServiceName)
+		}
 		if obsTarget == nil || !isObservabilityResolveFallback(resolveCode) {
 			return TroubleshootingSnapshotResponse{}, resolveErrMsg, resolveCode
 		}
@@ -88,16 +97,23 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 		Warnings: resolveWarnings,
 	}
 
+	// The Prometheus client swallows connection failures and returns empty data,
+	// so reachability is checked up front to keep "no traffic in the window"
+	// distinguishable from "Prometheus is down" in the sources statuses.
+	var promErr string
+	if kialiInterface.Conf.ExternalServices.Prometheus.Enabled {
+		promErr = prometheusUnreachable(kialiInterface, parsed.ClusterName)
+	}
+
 	serviceDetails := &serviceDetailsResult{}
 	collectObservabilityStack(kialiInterface, parsed, obsTarget, &response)
 	collectHealth(kialiInterface, parsed, &response, serviceDetails)
 	collectIstioValidations(kialiInterface, parsed, &response, serviceDetails)
-	collectMetrics(kialiInterface, parsed, &response)
-	collectGraph(kialiInterface, parsed, &response)
+	collectMetrics(kialiInterface, parsed, promErr, &response)
+	collectGraph(kialiInterface, parsed, promErr, &response)
 	collectTraces(kialiInterface, parsed, workloads, &response)
 	collectLogs(kialiInterface, parsed, workloads, &response)
-	collectPodPerformance(kialiInterface, parsed, workloads, &response)
-	collectEnvoyConfigDumps(kialiInterface, parsed, workloads, &response)
+	collectPodPerformance(kialiInterface, parsed, promErr, workloads, &response)
 
 	return response, "", http.StatusOK
 }
@@ -138,16 +154,10 @@ func parseArgs(args map[string]interface{}, kialiInterface *mcputil.KialiInterfa
 	parsed.IncludeHealth = mcputil.AsBoolOrDefault(args, true, "includeHealth", "include_health")
 	parsed.IncludeValidations = mcputil.AsBoolOrDefault(args, true, "includeValidations", "include_validations")
 	parsed.IncludeGraph = mcputil.AsBoolOrDefault(args, true, "includeGraph", "include_graph")
-	parsed.IncludeEnvoyConfigDump = mcputil.AsBoolOrDefault(args, true, "includeEnvoyConfigDump", "include_envoy_config_dump")
 	parsed.MaxLogPods, errMsg, code = parsePositiveIntArg(args, defaultMaxLogPods, maxMaxLogPods, "maxLogPods", "max_log_pods")
 	if code != http.StatusOK {
 		return parsed, errMsg, code
 	}
-	parsed.MaxEnvoyConfigDumps, errMsg, code = parsePositiveIntArg(args, defaultMaxEnvoyConfigDumps, maxMaxEnvoyConfigDumps, "maxEnvoyConfigDumps", "max_envoy_config_dumps")
-	if code != http.StatusOK {
-		return parsed, errMsg, code
-	}
-
 	if parsed.Namespace == "" {
 		return parsed, "namespace is required", http.StatusBadRequest
 	}
@@ -160,9 +170,8 @@ func parseArgs(args map[string]interface{}, kialiInterface *mcputil.KialiInterfa
 	if (parsed.Since == "") != (parsed.To == "") {
 		return parsed, "provide both since and to, or omit them to use durationSeconds ending now", http.StatusBadRequest
 	}
-	if parsed.Since != "" && parsed.To != "" && argsContainAny(args, "durationSeconds", "duration_seconds") {
-		return parsed, "provide either since/to or durationSeconds, not both", http.StatusBadRequest
-	}
+	// An explicit since/to window wins over durationSeconds: models often send
+	// both, and rejecting the call forces a wasted round-trip for no benefit.
 	if parsed.Direction != "inbound" && parsed.Direction != "outbound" {
 		return parsed, "direction must be inbound or outbound", http.StatusBadRequest
 	}
@@ -377,7 +386,32 @@ func skipMeshSourceForObservabilityOnly(args TroubleshootingSnapshotArgs, source
 	return true
 }
 
-func collectMetrics(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, response *TroubleshootingSnapshotResponse) {
+// prometheusUnreachable returns a non-empty message when the Prometheus health
+// check fails, mirroring the addon status check in business/istio_status.go.
+func prometheusUnreachable(ki *mcputil.KialiInterface, cluster string) string {
+	prom := ki.Conf.ExternalServices.Prometheus
+	checkURL := prom.HealthCheckUrl
+	if checkURL == "" {
+		// https://github.com/kiali/kiali/issues/6966 - use the well-known Prom healthy endpoint
+		checkURL = prom.URL + "/-/healthy"
+	}
+	auth := prom.Auth
+	if auth.UseKialiToken && ki.ClientFactory != nil {
+		if client, ok := ki.ClientFactory.GetSAClients()[cluster]; ok {
+			auth.Token = config.Credential(client.GetToken())
+		}
+	}
+	_, statusCode, _, err := httputil.HttpGet(checkURL, &auth, 10*time.Second, nil, nil, ki.Conf)
+	if err != nil {
+		return fmt.Sprintf("Prometheus health check failed at %s: %v", checkURL, err)
+	}
+	if statusCode > 399 {
+		return fmt.Sprintf("Prometheus health check at %s returned status %d", checkURL, statusCode)
+	}
+	return ""
+}
+
+func collectMetrics(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, promErr string, response *TroubleshootingSnapshotResponse) {
 	status := SourceStatus{Enabled: kialiInterface.Conf.ExternalServices.Prometheus.Enabled, Included: false}
 	response.Metrics = nil
 	if skipMeshSourceForObservabilityOnly(args, "metrics", response) {
@@ -390,6 +424,12 @@ func collectMetrics(kialiInterface *mcputil.KialiInterface, args Troubleshooting
 	}
 	if !status.Enabled {
 		status.Reason = "Prometheus is disabled"
+		response.Sources["metrics"] = status
+		return
+	}
+	if promErr != "" {
+		setError(response, "metrics", errors.New(promErr))
+		status.Reason = "Prometheus is unreachable"
 		response.Sources["metrics"] = status
 		return
 	}
@@ -433,7 +473,7 @@ func collectMetrics(kialiInterface *mcputil.KialiInterface, args Troubleshooting
 	response.Sources["metrics"] = status
 }
 
-func collectGraph(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, response *TroubleshootingSnapshotResponse) {
+func collectGraph(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, promErr string, response *TroubleshootingSnapshotResponse) {
 	status := SourceStatus{Enabled: kialiInterface.Conf.ExternalServices.Prometheus.Enabled, Included: false}
 	response.Graph = nil
 	if skipMeshSourceForObservabilityOnly(args, "graph", response) {
@@ -446,6 +486,12 @@ func collectGraph(kialiInterface *mcputil.KialiInterface, args TroubleshootingSn
 	}
 	if !status.Enabled {
 		status.Reason = "Prometheus is disabled"
+		response.Sources["graph"] = status
+		return
+	}
+	if promErr != "" {
+		setError(response, "graph", errors.New(promErr))
+		status.Reason = "Prometheus is unreachable"
 		response.Sources["graph"] = status
 		return
 	}
@@ -538,7 +584,7 @@ func collectTraces(kialiInterface *mcputil.KialiInterface, args TroubleshootingS
 	response.Sources["traces"] = status
 }
 
-func collectPodPerformance(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, workloads []*models.Workload, response *TroubleshootingSnapshotResponse) {
+func collectPodPerformance(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, promErr string, workloads []*models.Workload, response *TroubleshootingSnapshotResponse) {
 	status := SourceStatus{Enabled: kialiInterface.Conf.ExternalServices.Prometheus.Enabled, Included: false}
 	if skipMeshSourceForObservabilityOnly(args, "podPerformance", response) {
 		return
@@ -555,6 +601,12 @@ func collectPodPerformance(kialiInterface *mcputil.KialiInterface, args Troubles
 	}
 	if !status.Enabled {
 		status.Reason = "Prometheus is disabled"
+		response.Sources["podPerformance"] = status
+		return
+	}
+	if promErr != "" {
+		setError(response, "podPerformance", errors.New(promErr))
+		status.Reason = "Prometheus is unreachable"
 		response.Sources["podPerformance"] = status
 		return
 	}
@@ -664,7 +716,7 @@ func collectLogs(kialiInterface *mcputil.KialiInterface, args TroubleshootingSna
 			if err != nil {
 				item.Error = err.Error()
 			} else {
-				item.Data = logs
+				item.Data = summarizeLogs(logs)
 				status.Included = true
 			}
 			response.Logs = append(response.Logs, item)
@@ -736,6 +788,41 @@ func fetchPodLogs(ctx context.Context, kialiInterface *mcputil.KialiInterface, a
 	return result, warnings, nil
 }
 
+// summarizeLogs keeps the error and warning log lines (capped), plus counts of
+// the scanned lines. When no errors or warnings are found, a short recent tail
+// is kept so the model still has some context from the pod.
+func summarizeLogs(result LogsResult) LogsResult {
+	entries := make([]LogEntry, 0, len(result.Entries))
+	errorCount, warningCount := 0, 0
+	for _, entry := range result.Entries {
+		switch {
+		case strings.HasPrefix(entry.Severity, "ERROR"):
+			errorCount++
+			entries = append(entries, entry)
+		case strings.HasPrefix(entry.Severity, "WARN"):
+			warningCount++
+			entries = append(entries, entry)
+		}
+	}
+	if len(entries) == 0 {
+		start := len(result.Entries) - recentLogTailEntries
+		if start < 0 {
+			start = 0
+		}
+		entries = append(entries, result.Entries[start:]...)
+	}
+	if len(entries) > maxSummarizedLogEntries {
+		entries = entries[len(entries)-maxSummarizedLogEntries:]
+	}
+	return LogsResult{
+		Entries:        entries,
+		ErrorCount:     errorCount,
+		LinesTruncated: result.LinesTruncated,
+		TotalLines:     len(result.Entries),
+		WarningCount:   warningCount,
+	}
+}
+
 func containerCandidatesForPod(pod *models.Pod) []string {
 	candidates := make([]string, 0, len(pod.Containers))
 	for _, container := range pod.Containers {
@@ -751,73 +838,6 @@ func containerCandidatesForPod(pod *models.Pod) []string {
 		}
 	}
 	return candidates
-}
-
-func collectEnvoyConfigDumps(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, workloads []*models.Workload, response *TroubleshootingSnapshotResponse) {
-	status := SourceStatus{Enabled: true, Included: false}
-	if skipMeshSourceForObservabilityOnly(args, "envoyConfigDumps", response) {
-		return
-	}
-	if !args.IncludeEnvoyConfigDump {
-		status.Reason = "disabled by request"
-		response.Sources["envoyConfigDumps"] = status
-		return
-	}
-	if args.IsExternalService {
-		status.Reason = "external services are backed by a ServiceEntry and have no sidecar proxies to dump config from"
-		response.Sources["envoyConfigDumps"] = status
-		return
-	}
-
-	proxyStatus := business.NewProxyStatusService(
-		kialiInterface.Conf,
-		kialiInterface.KialiCache,
-		kialiInterface.Discovery,
-		kialiInterface.ClientFactory.GetSAClients(),
-		&kialiInterface.BusinessLayer.Namespace,
-	)
-	dumpCount := 0
-	for _, workload := range workloads {
-		if workload == nil || len(workload.Pods) == 0 || dumpCount >= args.MaxEnvoyConfigDumps {
-			continue
-		}
-		pod := firstRunningPod(workload)
-		if pod == nil {
-			continue
-		}
-		// Count every attempt, not just successes, so failing requests
-		// don't defeat the cap and make the loop hit every workload.
-		dumpCount++
-		item := EnvoyConfigDumpSource{
-			Cluster:   args.ClusterName,
-			Kind:      "pod",
-			Name:      pod.Name,
-			Namespace: args.Namespace,
-		}
-		dump, err := proxyStatus.GetConfigDump(args.ClusterName, args.Namespace, pod.Name)
-		if err != nil {
-			item.Error = err.Error()
-		} else {
-			item.Data = dump
-			status.Included = true
-		}
-		response.EnvoyConfigDumps = append(response.EnvoyConfigDumps, item)
-	}
-	if len(response.EnvoyConfigDumps) > 0 {
-		response.Warnings = append(response.Warnings, "Envoy config dumps are fetched from the live proxy admin endpoint and reflect the current state, not a historical state at `to`.")
-	} else if !status.Included {
-		status.Reason = "no Envoy config dump was collected"
-	}
-	response.Sources["envoyConfigDumps"] = status
-}
-
-func firstRunningPod(workload *models.Workload) *models.Pod {
-	for _, pod := range workload.Pods {
-		if pod != nil && pod.Name != "" && strings.EqualFold(pod.Status, "Running") {
-			return pod
-		}
-	}
-	return nil
 }
 
 func countPods(workloads []*models.Workload) int {
@@ -1022,6 +1042,57 @@ func matchObservabilityTarget(conf *config.Config, workloadName, serviceName, na
 		}
 	}
 	return nil
+}
+
+// observabilityComponentNames maps component short names that a target may
+// use to refer to a configured integration.
+var observabilityComponentNames = map[string]string{
+	"grafana":    "grafana",
+	"jaeger":     "tracing",
+	"perses":     "perses",
+	"prometheus": "prometheus",
+	"tempo":      "tracing",
+}
+
+// matchObservabilityTargetByName matches a target that names a configured
+// observability component directly (e.g. the "perses" service), even when the
+// configured URL host does not match the target's name.namespace. It is only
+// consulted when no in-cluster resource exists for the target, so an unrelated
+// mesh service that happens to share a component name is not hijacked.
+func matchObservabilityTargetByName(conf *config.Config, workloadName, serviceName string) *observabilityTarget {
+	if conf == nil {
+		return nil
+	}
+	name := strings.ToLower(strings.TrimSpace(serviceName))
+	if name == "" {
+		name = strings.ToLower(strings.TrimSpace(workloadName))
+	}
+	if name == "" {
+		return nil
+	}
+
+	var component string
+	enabled := false
+	switch observabilityComponentNames[name] {
+	case "prometheus":
+		enabled = conf.ExternalServices.Prometheus.Enabled
+		component = "Prometheus"
+	case "grafana":
+		enabled = conf.ExternalServices.Grafana.Enabled
+		component = "Grafana"
+	case "perses":
+		enabled = conf.ExternalServices.Perses.Enabled
+		component = "Perses"
+	case "tracing":
+		enabled = conf.ExternalServices.Tracing.Enabled
+		component = tracingDisplayName(conf.ExternalServices.Tracing.Provider)
+	default:
+		return nil
+	}
+	if !enabled {
+		return nil
+	}
+	return &observabilityTarget{component: component, configKey: observabilityComponentNames[name]}
 }
 
 func hostnameMatchesObservabilityTarget(host, name, fqdn string) bool {

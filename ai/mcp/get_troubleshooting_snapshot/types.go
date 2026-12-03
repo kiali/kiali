@@ -6,35 +6,32 @@ import (
 	"github.com/kiali/kiali/ai/mcp/get_mesh_traffic_graph"
 	"github.com/kiali/kiali/ai/mcp/get_metrics"
 	"github.com/kiali/kiali/ai/mcp/get_pod_performance"
-	"github.com/kiali/kiali/models"
 )
 
 type TroubleshootingSnapshotArgs struct {
-	ClusterName            string    `json:"clusterName,omitempty"`
-	Direction              string    `json:"direction,omitempty"`
-	DurationSeconds        int       `json:"-"`
-	GraphType              string    `json:"graphType,omitempty"`
-	IsExternalService      bool      `json:"-"`
-	IsObservabilityOnly    bool      `json:"-"`
-	ReporterExplicit       bool      `json:"-"`
-	IncludeEnvoyConfigDump bool      `json:"includeEnvoyConfigDump"`
-	IncludeGraph           bool      `json:"includeGraph"`
-	IncludeHealth          bool      `json:"includeHealth"`
-	IncludeLogs            bool      `json:"includeLogs"`
-	IncludeMetrics         bool      `json:"includeMetrics"`
-	IncludePodPerformance  bool      `json:"includePodPerformance"`
-	IncludeTraces          bool      `json:"includeTraces"`
-	IncludeValidations     bool      `json:"includeValidations"`
-	MaxEnvoyConfigDumps    int       `json:"maxEnvoyConfigDumps"`
-	MaxLogPods             int       `json:"maxLogPods"`
-	Namespace              string    `json:"namespace"`
-	Reporter               string    `json:"reporter,omitempty"`
-	ServiceName            string    `json:"serviceName,omitempty"`
-	Since                  string    `json:"since"`
-	SinceTime              time.Time `json:"-"`
-	To                     string    `json:"to"`
-	ToTime                 time.Time `json:"-"`
-	WorkloadName           string    `json:"workloadName,omitempty"`
+	ClusterName           string    `json:"clusterName,omitempty"`
+	Direction             string    `json:"direction,omitempty"`
+	DurationSeconds       int       `json:"-"`
+	GraphType             string    `json:"graphType,omitempty"`
+	IsExternalService     bool      `json:"-"`
+	IsObservabilityOnly   bool      `json:"-"`
+	ReporterExplicit      bool      `json:"-"`
+	IncludeGraph          bool      `json:"includeGraph"`
+	IncludeHealth         bool      `json:"includeHealth"`
+	IncludeLogs           bool      `json:"includeLogs"`
+	IncludeMetrics        bool      `json:"includeMetrics"`
+	IncludePodPerformance bool      `json:"includePodPerformance"`
+	IncludeTraces         bool      `json:"includeTraces"`
+	IncludeValidations    bool      `json:"includeValidations"`
+	MaxLogPods            int       `json:"maxLogPods"`
+	Namespace             string    `json:"namespace"`
+	Reporter              string    `json:"reporter,omitempty"`
+	ServiceName           string    `json:"serviceName,omitempty"`
+	Since                 string    `json:"since"`
+	SinceTime             time.Time `json:"-"`
+	To                    string    `json:"to"`
+	ToTime                time.Time `json:"-"`
+	WorkloadName          string    `json:"workloadName,omitempty"`
 }
 
 type SourceStatus struct {
@@ -60,15 +57,6 @@ type PodLogSource struct {
 	Kind      string     `json:"kind"`
 	Name      string     `json:"name"`
 	Namespace string     `json:"namespace"`
-}
-
-type EnvoyConfigDumpSource struct {
-	Cluster   string                `json:"cluster"`
-	Data      models.EnvoyProxyDump `json:"data,omitempty"`
-	Error     string                `json:"error,omitempty"`
-	Kind      string                `json:"kind"`
-	Name      string                `json:"name"`
-	Namespace string                `json:"namespace"`
 }
 
 type TargetSummary struct {
@@ -97,9 +85,15 @@ type LogEntry struct {
 	Timestamp string `json:"timestamp,omitempty"`
 }
 
+// LogsResult is a summarized view of the pod logs: entries are the error and
+// warning lines only (or a short recent tail when none were found), plus line
+// counts so the model knows how much was scanned.
 type LogsResult struct {
 	Entries        []LogEntry `json:"entries,omitempty"`
+	ErrorCount     int        `json:"errorCount,omitempty"`
 	LinesTruncated bool       `json:"linesTruncated,omitempty"`
+	TotalLines     int        `json:"totalLines"`
+	WarningCount   int        `json:"warningCount,omitempty"`
 }
 
 type TraceSummary struct {
@@ -152,7 +146,6 @@ type ObservabilityStackSource struct {
 }
 
 type TroubleshootingSnapshotResponse struct {
-	EnvoyConfigDumps   []EnvoyConfigDumpSource                      `json:"envoyConfigDumps,omitempty"`
 	Errors             map[string]string                            `json:"errors,omitempty"`
 	Graph              *get_mesh_traffic_graph.CompactGraphResponse `json:"graph,omitempty"`
 	Health             *TargetHealthSummary                         `json:"health,omitempty"`
