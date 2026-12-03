@@ -19,10 +19,12 @@ type TroubleshootingSnapshotArgs struct {
 	ReporterExplicit       bool      `json:"-"`
 	IncludeEnvoyConfigDump bool      `json:"includeEnvoyConfigDump"`
 	IncludeGraph           bool      `json:"includeGraph"`
+	IncludeHealth          bool      `json:"includeHealth"`
 	IncludeLogs            bool      `json:"includeLogs"`
 	IncludeMetrics         bool      `json:"includeMetrics"`
 	IncludePodPerformance  bool      `json:"includePodPerformance"`
 	IncludeTraces          bool      `json:"includeTraces"`
+	IncludeValidations     bool      `json:"includeValidations"`
 	MaxEnvoyConfigDumps    int       `json:"maxEnvoyConfigDumps"`
 	MaxLogPods             int       `json:"maxLogPods"`
 	Namespace              string    `json:"namespace"`
@@ -114,6 +116,31 @@ type TracesResult struct {
 	Traces     []TraceSummary `json:"traces"`
 }
 
+type IstioValidationCheckSummary struct {
+	Message  string `json:"message"`
+	Severity string `json:"severity"`
+}
+
+type IstioObjectValidationSummary struct {
+	Checks []IstioValidationCheckSummary `json:"checks,omitempty"`
+	Kind   string                        `json:"kind"`
+	Name   string                        `json:"name"`
+	Valid  bool                          `json:"valid"`
+}
+
+type TargetValidationsSummary struct {
+	Objects []IstioObjectValidationSummary `json:"objects"`
+	Summary string                         `json:"summary,omitempty"`
+}
+
+type TargetHealthSummary struct {
+	HealthStatus           string `json:"health_status"`
+	InboundSuccessRate2xx  string `json:"inbound_success_rate_2xx,omitempty"`
+	OutboundSuccessRate2xx string `json:"outbound_success_rate_2xx,omitempty"`
+	ReplicasAvailable      *int32 `json:"replicas_available,omitempty"`
+	ReplicasDesired        *int32 `json:"replicas_desired,omitempty"`
+}
+
 type ObservabilityStackSource struct {
 	Component      string `json:"component"`
 	ConfigKey      string `json:"configKey"`
@@ -128,6 +155,8 @@ type TroubleshootingSnapshotResponse struct {
 	EnvoyConfigDumps   []EnvoyConfigDumpSource                      `json:"envoyConfigDumps,omitempty"`
 	Errors             map[string]string                            `json:"errors,omitempty"`
 	Graph              *get_mesh_traffic_graph.CompactGraphResponse `json:"graph,omitempty"`
+	Health             *TargetHealthSummary                         `json:"health,omitempty"`
+	IstioValidations   *TargetValidationsSummary                    `json:"istioValidations,omitempty"`
 	Logs               []PodLogSource                               `json:"logs,omitempty"`
 	Metrics            *get_metrics.LLMMetricsSummary               `json:"metrics,omitempty"`
 	ObservabilityStack *ObservabilityStackSource                    `json:"observabilityStack,omitempty"`

@@ -176,15 +176,21 @@ func TestBuildTraceSummary(t *testing.T) {
 	assert.True(t, summary.Traces[0].HasErrors)
 }
 
-func TestContainerForPod(t *testing.T) {
+func TestContainerCandidatesForPod(t *testing.T) {
 	pod := &models.Pod{
 		Containers:      []*models.ContainerInfo{{Name: "istio-proxy"}},
 		IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy"}},
 	}
-	assert.Equal(t, "istio-proxy", containerForPod(pod))
+	assert.Equal(t, []string{"istio-proxy"}, containerCandidatesForPod(pod))
 
 	pod.Containers = []*models.ContainerInfo{{Name: "productpage"}, {Name: "istio-proxy"}}
-	assert.Equal(t, "productpage", containerForPod(pod))
+	assert.Equal(t, []string{"productpage"}, containerCandidatesForPod(pod))
+
+	pod.Containers = []*models.ContainerInfo{{Name: "app"}, {Name: "auth-proxy"}, {Name: "istio-proxy"}}
+	assert.Equal(t, []string{"app", "auth-proxy"}, containerCandidatesForPod(pod))
+
+	pod.Containers = nil
+	assert.Equal(t, []string{"istio-proxy"}, containerCandidatesForPod(pod))
 }
 
 func TestFetchSnapshotTraces_RoutesByTarget(t *testing.T) {

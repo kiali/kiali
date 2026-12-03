@@ -57,7 +57,7 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 
 	obsTarget := matchObservabilityTarget(kialiInterface.Conf, parsed.WorkloadName, parsed.ServiceName, parsed.Namespace)
 
-	workloads, target, resolveErrMsg, resolveCode := resolveTarget(kialiInterface, parsed)
+	workloads, target, resolveWarnings, resolveErrMsg, resolveCode := resolveTarget(kialiInterface, parsed)
 	if resolveCode != http.StatusOK {
 		if obsTarget == nil || !isObservabilityResolveFallback(resolveCode) {
 			return TroubleshootingSnapshotResponse{}, resolveErrMsg, resolveCode
@@ -82,12 +82,16 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 	}
 
 	response := TroubleshootingSnapshotResponse{
-		Query:   parsed,
-		Target:  snapshotTargetSummary(parsed, target),
-		Sources: map[string]SourceStatus{},
+		Query:    parsed,
+		Sources:  map[string]SourceStatus{},
+		Target:   snapshotTargetSummary(parsed, target),
+		Warnings: resolveWarnings,
 	}
 
+	serviceDetails := &serviceDetailsResult{}
 	collectObservabilityStack(kialiInterface, parsed, obsTarget, &response)
+	collectHealth(kialiInterface, parsed, &response, serviceDetails)
+	collectIstioValidations(kialiInterface, parsed, &response, serviceDetails)
 	collectMetrics(kialiInterface, parsed, &response)
 	collectGraph(kialiInterface, parsed, &response)
 	collectTraces(kialiInterface, parsed, workloads, &response)
@@ -131,6 +135,8 @@ func parseArgs(args map[string]interface{}, kialiInterface *mcputil.KialiInterfa
 	parsed.IncludeMetrics = mcputil.AsBoolOrDefault(args, true, "includeMetrics", "include_metrics")
 	parsed.IncludeTraces = mcputil.AsBoolOrDefault(args, true, "includeTraces", "include_traces")
 	parsed.IncludePodPerformance = mcputil.AsBoolOrDefault(args, true, "includePodPerformance", "include_pod_performance")
+	parsed.IncludeHealth = mcputil.AsBoolOrDefault(args, true, "includeHealth", "include_health")
+	parsed.IncludeValidations = mcputil.AsBoolOrDefault(args, true, "includeValidations", "include_validations")
 	parsed.IncludeGraph = mcputil.AsBoolOrDefault(args, true, "includeGraph", "include_graph")
 	parsed.IncludeEnvoyConfigDump = mcputil.AsBoolOrDefault(args, true, "includeEnvoyConfigDump", "include_envoy_config_dump")
 	parsed.MaxLogPods, errMsg, code = parsePositiveIntArg(args, defaultMaxLogPods, maxMaxLogPods, "maxLogPods", "max_log_pods")
@@ -234,13 +240,13 @@ func validateNamespaceAccess(kialiInterface *mcputil.KialiInterface, args Troubl
 	return fmt.Sprintf("failed to validate namespace %q in cluster %q: %v", args.Namespace, args.ClusterName, err), http.StatusInternalServerError
 }
 
-func resolveTarget(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs) ([]*models.Workload, TargetSummary, string, int) {
+func resolveTarget(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs) ([]*models.Workload, TargetSummary, []string, string, int) {
 	ctx := kialiInterface.Request.Context()
 	if args.ServiceName != "" {
 		svc, err := kialiInterface.BusinessLayer.Svc.GetService(ctx, args.ClusterName, args.Namespace, args.ServiceName)
 		if err != nil {
 			errMsg, code := resourceError("service", args.Namespace, args.ServiceName, err)
-			return nil, TargetSummary{}, errMsg, code
+			return nil, TargetSummary{}, nil, errMsg, code
 		}
 
 		kind := "service"
@@ -255,26 +261,34 @@ func resolveTarget(kialiInterface *mcputil.KialiInterface, args TroubleshootingS
 
 		rateInterval := args.ToTime.Sub(args.SinceTime).String()
 		workloads := make([]*models.Workload, 0)
+		var warnings []string
 		labelSelector := labels.Set(svc.Selectors).String()
 		if labelSelector != "" {
 			namespaceWorkloads, listErr := kialiInterface.BusinessLayer.Workload.GetNamespaceWorkloads(ctx, args.ClusterName, args.Namespace, labelSelector)
-			if listErr == nil {
-				workloads = make([]*models.Workload, 0, len(namespaceWorkloads))
-				for _, workload := range namespaceWorkloads {
-					if workload == nil || workload.Name == "" {
-						continue
-					}
-					fullWorkload, workloadErr := kialiInterface.BusinessLayer.Workload.GetWorkload(ctx, business.WorkloadCriteria{
-						Cluster:      args.ClusterName,
-						Namespace:    args.Namespace,
-						WorkloadName: workload.Name,
-						QueryTime:    args.ToTime,
-						RateInterval: rateInterval,
-					})
-					if workloadErr == nil {
-						workloads = append(workloads, fullWorkload)
-					}
+			if listErr != nil {
+				// An empty workload list must mean "no backing workloads", not a
+				// failed listing; otherwise the snapshot would mislead the model.
+				return nil, TargetSummary{}, nil, fmt.Sprintf("failed to list workloads backing service %q in namespace %q: %v", args.ServiceName, args.Namespace, listErr), http.StatusInternalServerError
+			}
+			workloads = make([]*models.Workload, 0, len(namespaceWorkloads))
+			for _, workload := range namespaceWorkloads {
+				if workload == nil || workload.Name == "" {
+					continue
 				}
+				fullWorkload, workloadErr := kialiInterface.BusinessLayer.Workload.GetWorkload(ctx, business.WorkloadCriteria{
+					Cluster:      args.ClusterName,
+					Namespace:    args.Namespace,
+					WorkloadName: workload.Name,
+					QueryTime:    args.ToTime,
+					RateInterval: rateInterval,
+				})
+				if workloadErr != nil {
+					// Partial resolution stays usable; surface it so the model does not
+					// treat the missing workload as nonexistent.
+					warnings = append(warnings, fmt.Sprintf("failed to resolve workload %q backing service %q: %v", workload.Name, args.ServiceName, workloadErr))
+					continue
+				}
+				workloads = append(workloads, fullWorkload)
 			}
 		}
 
@@ -283,7 +297,7 @@ func resolveTarget(kialiInterface *mcputil.KialiInterface, args TroubleshootingS
 			names = append(names, workload.Name)
 		}
 		target.Workloads = names
-		return workloads, target, "", http.StatusOK
+		return workloads, target, warnings, "", http.StatusOK
 	}
 
 	workload, err := kialiInterface.BusinessLayer.Workload.GetWorkload(ctx, business.WorkloadCriteria{
@@ -295,9 +309,9 @@ func resolveTarget(kialiInterface *mcputil.KialiInterface, args TroubleshootingS
 	})
 	if err != nil {
 		errMsg, code := resourceError("workload", args.Namespace, args.WorkloadName, err)
-		return nil, TargetSummary{}, errMsg, code
+		return nil, TargetSummary{}, nil, errMsg, code
 	}
-	return []*models.Workload{workload}, TargetSummary{Kind: "workload", Name: workload.Name, Workloads: []string{workload.Name}}, "", http.StatusOK
+	return []*models.Workload{workload}, TargetSummary{Kind: "workload", Name: workload.Name, Workloads: []string{workload.Name}}, nil, "", http.StatusOK
 }
 
 func findServiceEntryForHost(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, host string) *ServiceEntryInfo {
@@ -645,7 +659,8 @@ func collectLogs(kialiInterface *mcputil.KialiInterface, args TroubleshootingSna
 				Name:      pod.Name,
 				Namespace: args.Namespace,
 			}
-			logs, err := fetchPodLogs(kialiInterface.Request.Context(), kialiInterface, args, workload.Name, pod)
+			logs, logWarnings, err := fetchPodLogs(kialiInterface.Request.Context(), kialiInterface, args, workload.Name, pod)
+			response.Warnings = append(response.Warnings, logWarnings...)
 			if err != nil {
 				item.Error = err.Error()
 			} else {
@@ -667,7 +682,17 @@ func collectLogs(kialiInterface *mcputil.KialiInterface, args TroubleshootingSna
 	response.Sources["logs"] = status
 }
 
-func fetchPodLogs(ctx context.Context, kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, workloadName string, pod *models.Pod) (LogsResult, error) {
+func fetchPodLogs(ctx context.Context, kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, workloadName string, pod *models.Pod) (LogsResult, []string, error) {
+	candidates := containerCandidatesForPod(pod)
+	if len(candidates) == 0 {
+		return LogsResult{}, nil, fmt.Errorf("pod %s has no containers to fetch logs from", pod.Name)
+	}
+
+	var warnings []string
+	if len(candidates) > 1 {
+		warnings = append(warnings, fmt.Sprintf("pod %s has multiple non-proxy containers (%s); trying them in order until logs are found", pod.Name, strings.Join(candidates, ", ")))
+	}
+
 	// MaxLines (enforced by Kiali while streaming) is used instead of the k8s
 	// TailLines: TailLines takes the last N lines of the whole log, which for a
 	// historical since/to window returns only recent lines that then get filtered
@@ -676,42 +701,56 @@ func fetchPodLogs(ctx context.Context, kialiInterface *mcputil.KialiInterface, a
 	maxLines := defaultTailLines
 	limitBytes := maxLogFetchBytes
 	window := args.ToTime.Sub(args.SinceTime)
-	opts := &business.LogOptions{
-		LogType:  models.LogTypeApp,
-		Duration: &window,
-		MaxLines: &maxLines,
-		PodLogOptions: core_v1.PodLogOptions{
-			Timestamps: true,
-			Container:  containerForPod(pod),
-			LimitBytes: &limitBytes,
-			SinceTime:  &meta_v1.Time{Time: args.SinceTime},
-		},
-	}
-
-	recorder := httptest.NewRecorder()
-	if err := kialiInterface.BusinessLayer.Workload.StreamPodLogs(ctx, args.ClusterName, args.Namespace, workloadName, "", pod.Name, opts, recorder); err != nil {
-		return LogsResult{}, err
-	}
 
 	var result LogsResult
-	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
-		return LogsResult{}, err
+	for i, container := range candidates {
+		opts := &business.LogOptions{
+			LogType:  models.LogTypeApp,
+			Duration: &window,
+			MaxLines: &maxLines,
+			PodLogOptions: core_v1.PodLogOptions{
+				Timestamps: true,
+				Container:  container,
+				LimitBytes: &limitBytes,
+				SinceTime:  &meta_v1.Time{Time: args.SinceTime},
+			},
+		}
+
+		recorder := httptest.NewRecorder()
+		if err := kialiInterface.BusinessLayer.Workload.StreamPodLogs(ctx, args.ClusterName, args.Namespace, workloadName, "", pod.Name, opts, recorder); err != nil {
+			return LogsResult{}, warnings, err
+		}
+
+		if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
+			return LogsResult{}, warnings, err
+		}
+		if len(result.Entries) > 0 || i == len(candidates)-1 {
+			if len(candidates) > 1 {
+				skipped := append([]string{}, candidates...)
+				skipped = append(skipped[:i], skipped[i+1:]...)
+				warnings = append(warnings, fmt.Sprintf("logs for pod %s were collected from container %q; other containers were skipped: %v", pod.Name, container, skipped))
+			}
+			break
+		}
 	}
-	return result, nil
+	return result, warnings, nil
 }
 
-func containerForPod(pod *models.Pod) string {
+func containerCandidatesForPod(pod *models.Pod) []string {
+	candidates := make([]string, 0, len(pod.Containers))
 	for _, container := range pod.Containers {
 		if container != nil && container.Name != "" && container.Name != "istio-proxy" {
-			return container.Name
+			candidates = append(candidates, container.Name)
 		}
 	}
-	for _, container := range pod.IstioContainers {
-		if container != nil && container.Name != "" {
-			return container.Name
+	if len(candidates) == 0 {
+		for _, container := range pod.IstioContainers {
+			if container != nil && container.Name != "" {
+				candidates = append(candidates, container.Name)
+			}
 		}
 	}
-	return ""
+	return candidates
 }
 
 func collectEnvoyConfigDumps(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, workloads []*models.Workload, response *TroubleshootingSnapshotResponse) {

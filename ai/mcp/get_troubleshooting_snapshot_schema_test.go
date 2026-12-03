@@ -21,7 +21,7 @@ func TestTroubleshootingSnapshotSchema(t *testing.T) {
 
 	properties, ok := schema["properties"].(map[string]interface{})
 	require.True(t, ok)
-	for _, field := range []string{"clusterName", "durationSeconds", "namespace", "serviceName", "since", "to", "workloadName"} {
+	for _, field := range []string{"clusterName", "durationSeconds", "includeHealth", "includeValidations", "namespace", "serviceName", "since", "to", "workloadName"} {
 		assert.Contains(t, properties, field)
 	}
 
