@@ -99,6 +99,8 @@
     "playwright:run:external-kiali": "PLAYWRIGHT_BLOB_NAME=external-kiali playwright test --project=external-kiali",
     "playwright:run:offline": "PLAYWRIGHT_BLOB_NAME=offline playwright test --project=offline",
     "playwright:run:ai-chatbot": "PLAYWRIGHT_BLOB_NAME=ai-chatbot playwright test --project=ai-chatbot",
+    "playwright:run:troubleshooting-dashboard": "PLAYWRIGHT_BLOB_NAME=troubleshooting-dashboard playwright test --project=troubleshooting-dashboard",
+    "playwright:run:ai-usage": "PLAYWRIGHT_BLOB_NAME=ai-usage playwright test --project=ai-usage",
     "playwright:run:tracing": "PLAYWRIGHT_BLOB_NAME=tracing playwright test --project=tracing",
     "playwright:run:multi-mesh": "PLAYWRIGHT_BLOB_NAME=multi-mesh playwright test --project=multi-mesh",
     "playwright:run:all": "yarn playwright:run:junit",

@@ -54,6 +54,12 @@ export const offlineOnly = { tag: '@offline' as const };
 /** @ai-chatbot — AI chatbot suite */
 export const aiChatbotOnly = { tag: '@ai-chatbot' as const };
 
+/** @troubleshooting-dashboard — Troubleshooting Dashboard suite */
+export const troubleshootingDashboardOnly = { tag: '@troubleshooting-dashboard' as const };
+
+/** @ai-usage — AI Usage suite */
+export const aiUsageOnly = { tag: '@ai-usage' as const };
+
 /** @tracing — tracing project (excludes @waypoint-tracing) */
 export const tracingOnly = { tag: '@tracing' as const };
 

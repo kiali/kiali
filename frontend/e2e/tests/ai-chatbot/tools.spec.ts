@@ -35,38 +35,34 @@ test.describe('AI chatbot tools', () => {
   });
 
   test(
-    'The AI chatbot tool modal shows pending state when tool is still running',
+    'The AI chatbot tool response shows pending state when tool is still running',
     aiChatbotOnly,
     async ({ aiChatbotPage }) => {
       await aiChatbotPage.open();
       await aiChatbotPage.sendMessage('What is the mesh status?', toolRunningPayload);
       await aiChatbotPage.expectRunningToolLabel('get_mesh_status');
-      await aiChatbotPage.clickToolLabel('get_mesh_status');
-      await aiChatbotPage.expectToolModalOpen();
-      await aiChatbotPage.expectToolModalStatus('pending');
+      await aiChatbotPage.expectToolResponseStatus('get_mesh_status', 'pending');
     }
   );
 
   test(
-    'The AI chatbot tool modal shows result content after tool completion',
+    'The AI chatbot tool response shows result content after tool completion',
     aiChatbotOnly,
     async ({ aiChatbotPage }) => {
       await aiChatbotPage.open();
       await aiChatbotPage.sendMessage('What is the mesh status?', toolSuccessPayload);
       await aiChatbotPage.expectCompletedToolLabel('get_mesh_status');
-      await aiChatbotPage.clickToolLabel('get_mesh_status');
-      await aiChatbotPage.expectToolModalOpen();
-      await aiChatbotPage.expectToolModalStatus('success');
-      await aiChatbotPage.expectToolModalOutput();
+      await aiChatbotPage.expandToolResponse('get_mesh_status');
+      await aiChatbotPage.expectToolResponseStatus('get_mesh_status', 'success');
+      await aiChatbotPage.expectToolResponseOutput('get_mesh_status');
     }
   );
 
-  test('The AI chatbot tool modal displays tool arguments', aiChatbotOnly, async ({ aiChatbotPage }) => {
+  test('The AI chatbot tool response displays tool arguments', aiChatbotOnly, async ({ aiChatbotPage }) => {
     await aiChatbotPage.open();
     await aiChatbotPage.sendMessage('List services in bookinfo', toolWithArgsPayload);
     await aiChatbotPage.expectCompletedToolLabel('list_or_get_resources');
-    await aiChatbotPage.clickToolLabel('list_or_get_resources');
-    await aiChatbotPage.expectToolModalOpen();
-    await aiChatbotPage.expectToolModalArgsContain('namespaces=bookinfo');
+    await aiChatbotPage.expandToolResponse('list_or_get_resources');
+    await aiChatbotPage.expectToolResponseArgsContain('list_or_get_resources', 'namespaces');
   });
 });
