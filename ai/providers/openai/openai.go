@@ -162,10 +162,7 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 	}
 
 	// prepareNextTurn appends successful tool results to params for the next iteration.
-	prepareNextTurn := func(_ context.Context, _ []types.StreamToolCallData, toolResults []types.StreamToolResultData, hasNonExcluded bool, _ func(string)) (bool, string) {
-		if !hasNonExcluded {
-			return false, ""
-		}
+	prepareNextTurn := func(_ context.Context, _ []types.StreamToolCallData, toolResults []types.StreamToolResultData, _ bool, _ func(string)) (bool, string) {
 		// Even excluded tools must produce a tool response for OpenAI; otherwise the
 		// next model call fails with "missing tool responses".
 		for _, tr := range toolResults {
@@ -174,6 +171,11 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 				params.Messages = append(params.Messages, openai.ToolMessage(tr.Content, tr.ID))
 			}
 		}
+		// Always continue: Gemini via the OpenAI-compatible endpoint emits its
+		// closing text (and sometimes further tool calls) only after receiving the
+		// response of an excluded helper like get_action_ui. Stopping here would
+		// lose the final answer. The loop ends naturally when the model stops
+		// issuing tool calls, capped by MaxToolIterations.
 		return true, ""
 	}
 
