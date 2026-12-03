@@ -1,3 +1,4 @@
+import { serverConfig, setServerConfig } from 'config/ServerConfig';
 import type { TroubleshootingProblem } from 'types/Chatbot';
 import { parseTroubleshootingTarget } from '../partitionTroubleshooting';
 import type { TroubleshootingResourceLink } from '../troubleshootingResourceLink';
@@ -230,6 +231,98 @@ describe('getTroubleshootingResourceLink', () => {
       )
     ).toBeUndefined();
   });
+});
+
+describe('multicluster troubleshooting resource links', () => {
+  const originalConfig = serverConfig;
+  const eastCluster = {
+    accessible: true,
+    apiEndpoint: '',
+    isKialiHome: true,
+    kialiInstances: [],
+    name: 'east',
+    secretName: ''
+  };
+
+  beforeEach(() => {
+    setServerConfig({
+      ...originalConfig,
+      clusters: { east: eastCluster, west: { ...eastCluster, isKialiHome: false, name: 'west' } }
+    });
+  });
+
+  afterEach(() => {
+    setServerConfig(originalConfig);
+  });
+
+  const remoteResources: Array<{
+    consolePath: string;
+    overrides: Partial<TroubleshootingProblem>;
+    standalonePath: string;
+  }> = [
+    {
+      consolePath: '/k8s/ns/bookinfo/networking.istio.io~v1~Gateway/gateway/ossmconsole',
+      overrides: {
+        istioObject: {
+          group: 'networking.istio.io',
+          kind: 'Gateway',
+          name: 'gateway',
+          namespace: 'bookinfo',
+          version: 'v1'
+        }
+      },
+      standalonePath: '/namespaces/bookinfo/istio/networking.istio.io/v1/Gateway/gateway'
+    },
+    {
+      consolePath: '/k8s/ns/bookinfo/deployments/reviews-v2/ossmconsole',
+      overrides: {
+        resource: { kind: 'Deployment', name: 'reviews-v2', namespace: 'bookinfo', type: 'workload' }
+      },
+      standalonePath: '/namespaces/bookinfo/workloads/reviews-v2'
+    },
+    {
+      consolePath: '/k8s/ns/bookinfo/pods/reviews-v2-pod/ossmconsole',
+      overrides: {
+        resource: { kind: 'Pod', name: 'reviews-v2-pod', namespace: 'bookinfo', type: 'pod' }
+      },
+      standalonePath: '/namespaces/bookinfo/workloads/reviews-v2-pod'
+    },
+    {
+      consolePath: '/k8s/ns/bookinfo/services/reviews/ossmconsole',
+      overrides: {
+        resource: { kind: 'Service', name: 'reviews', namespace: 'bookinfo', type: 'service' }
+      },
+      standalonePath: '/namespaces/bookinfo/services/reviews'
+    },
+    {
+      consolePath: '/ossmconsole/applications/bookinfo/reviews',
+      overrides: {
+        resource: { kind: 'Application', name: 'reviews', namespace: 'bookinfo', type: 'app' }
+      },
+      standalonePath: '/namespaces/bookinfo/applications/reviews'
+    },
+    {
+      consolePath: '/k8s/cluster/projects/bookinfo/ossmconsole',
+      overrides: {
+        resource: { kind: 'Namespace', name: 'bookinfo', namespace: 'bookinfo', type: 'namespace' }
+      },
+      standalonePath: '/namespaces/bookinfo'
+    }
+  ];
+
+  it.each(remoteResources)(
+    'keeps the finding cluster for $standalonePath',
+    ({ consolePath, overrides, standalonePath }) => {
+      const problem = makeProblem({ ...overrides, cluster: 'west' });
+      const standaloneUrl = new URL(linkFor(problem)?.to ?? '/', 'http://localhost');
+      const consoleUrl = new URL(linkFor(problem, true)?.to ?? '/', 'http://localhost');
+
+      expect(standaloneUrl.pathname).toBe(standalonePath);
+      expect(standaloneUrl.searchParams.get('clusterName')).toBe('west');
+      expect(consoleUrl.pathname).toBe(consolePath);
+      expect(consoleUrl.searchParams.get('clusterName')).toBe('west');
+    }
+  );
 });
 
 describe('toOssmcConsoleUrl', () => {

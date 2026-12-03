@@ -3,9 +3,11 @@ import { GetIstioObjectUrl } from 'components/Link/IstioObjectLink';
 import { getServiceURL } from 'components/Link/ServiceLink';
 import { getWorkloadLink } from 'components/Link/WorkloadLink';
 import { config, Paths } from 'config';
+import { isMultiCluster } from 'config/ServerConfig';
 import type { TroubleshootingProblem } from 'types/Chatbot';
 import { GraphLayout } from 'types/Graph';
 import { t } from 'utils/I18nUtils';
+import { getNamespaceDetailUrl } from 'utils/NamespaceUtils';
 import { isOSSMC, OSSM_CONSOLE } from 'utils/NavigationUtils';
 import type { ParsedTroubleshootingTarget } from './partitionTroubleshooting';
 
@@ -57,11 +59,18 @@ const withTimeParams = (path: string, options?: TroubleshootingLinkOptions): str
   return appendQuery(path, { [URLParam.DURATION]: duration, [URLParam.REFRESH_INTERVAL]: refresh });
 };
 
-const applicationLink = (name: string, namespace: string, options?: TroubleshootingLinkOptions): string =>
-  withTimeParams(`/namespaces/${namespace}/${Paths.APPLICATIONS}/${name}`, options);
-
-const namespaceLink = (namespace: string, options?: TroubleshootingLinkOptions): string =>
-  withTimeParams(`/namespaces/${namespace}`, options);
+const applicationLink = (
+  name: string,
+  namespace: string,
+  cluster: string | undefined,
+  options?: TroubleshootingLinkOptions
+): string =>
+  withTimeParams(
+    appendQuery(`/namespaces/${namespace}/${Paths.APPLICATIONS}/${name}`, {
+      [URLParam.CLUSTERNAME]: isMultiCluster ? cluster : undefined
+    }),
+    options
+  );
 
 const observabilityMeshLink = (options?: TroubleshootingLinkOptions): string =>
   withTimeParams(`/${Paths.MESH}?${URLParam.MESH_KIALI}=true&${URLParam.MESH_LAYOUT}=${GraphLayout.Dagre}`, options);
@@ -145,7 +154,7 @@ export const toOssmcConsoleUrl = (kialiUrl: string): string => {
   }
 
   if (!rest) {
-    return `/k8s/cluster/projects/${namespace}/${OSSM_CONSOLE}`;
+    return withParams(`/k8s/cluster/projects/${namespace}/${OSSM_CONSOLE}`);
   }
 
   return kialiUrl;
@@ -163,12 +172,17 @@ export const getTroubleshootingResourceLink = (
   parsed: ParsedTroubleshootingTarget,
   options?: TroubleshootingLinkOptions
 ): TroubleshootingResourceLink | undefined => {
+  const { cluster } = problem;
+
   if (problem.istioObject) {
     const { group, kind, name, namespace, version } = problem.istioObject;
     return {
       dataTest: 'ai-troubleshooting-view-resource',
       label: t('View IstioObject'),
-      to: localizeUrl(GetIstioObjectUrl(name, namespace, { Group: group, Kind: kind, Version: version }), options)
+      to: localizeUrl(
+        GetIstioObjectUrl(name, namespace, { Group: group, Kind: kind, Version: version }, cluster),
+        options
+      )
     };
   }
 
@@ -192,7 +206,7 @@ export const getTroubleshootingResourceLink = (
         return undefined;
       }
       const type = k8sKind ?? (badgeKey === 'Pod' ? 'Pod' : undefined);
-      const href = getWorkloadLink(name, namespace, undefined, type ? `type=${encodeURIComponent(type)}` : undefined);
+      const href = getWorkloadLink(name, namespace, cluster, type ? `type=${encodeURIComponent(type)}` : undefined);
       return {
         dataTest: 'ai-troubleshooting-view-resource',
         label: badgeKey === 'Pod' ? t('View Pod') : t('View Workload'),
@@ -206,7 +220,7 @@ export const getTroubleshootingResourceLink = (
       return {
         dataTest: 'ai-troubleshooting-view-resource',
         label: t('View Service'),
-        to: localizeUrl(withTimeParams(getServiceURL(name, namespace), options), options)
+        to: localizeUrl(withTimeParams(getServiceURL(name, namespace, cluster), options), options)
       };
     case 'App':
       if (!namespace) {
@@ -215,13 +229,13 @@ export const getTroubleshootingResourceLink = (
       return {
         dataTest: 'ai-troubleshooting-view-resource',
         label: t('View Application'),
-        to: localizeUrl(applicationLink(name, namespace, options), options)
+        to: localizeUrl(applicationLink(name, namespace, cluster, options), options)
       };
     case 'Namespace':
       return {
         dataTest: 'ai-troubleshooting-view-resource',
         label: t('View Namespace'),
-        to: localizeUrl(namespaceLink(name, options), options)
+        to: localizeUrl(withTimeParams(getNamespaceDetailUrl({ cluster, name }), options), options)
       };
     default:
       return undefined;

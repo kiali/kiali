@@ -121,6 +121,7 @@ Retrieves the high-level health and environment details of the Istio service mes
 **Returns**: Compact mesh status with:
 - `components.control_plane`: Istiod nodes with cluster, name, namespace, status, version
 - `components.data_plane`: Monitored namespaces with injection, ambient, and health status
+- `components.data_plane.ztunnel` includes mesh-wide DaemonSet and pod health. The `by_cluster` field reports the same details for each Ambient cluster with ztunnel data.
 - `components.observability_stack`: Health of Grafana, Prometheus, tracing (Jaeger/Tempo)
 - `connectivity_graph`: Array of `{from, to, status}` connections between mesh components
 - `critical_alerts`: Array of `{component, message, impact}` for unhealthy components
