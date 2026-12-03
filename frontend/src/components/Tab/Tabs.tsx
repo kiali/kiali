@@ -5,6 +5,7 @@ import { classes } from 'typestyle';
 import { location, router } from '../../app/History';
 import { PFColors } from 'components/Pf/PfColors';
 import { isKioskMode } from '../../utils/SearchParamUtils';
+import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 import { contrastContentNest } from 'styles/ThemeSurfaces';
 import { CustomTimeTabsProvider } from './CustomTimeTabs';
@@ -34,19 +35,45 @@ const tabStyle = kialiStyle({
   $nest: contrastContentNest()
 });
 
-const flexTabWrapperStyle = kialiStyle({
-  display: 'flex',
+// Grid layout: the tab row and the actions toolbar share the first row as separate
+// columns, so the toolbar sits beside the tabs in normal flow instead of floating
+// over them. The old absolute overlay covered the rightmost tabs, making them
+// unclickable whenever the toolbar was rendered.
+const tabGridWrapperStyle = kialiStyle({
+  display: 'grid',
   flex: 1,
-  flexDirection: 'column',
+  gridTemplateColumns: 'minmax(0, 1fr) auto',
+  gridTemplateRows: 'auto minmax(0, 1fr)',
   minHeight: 0,
-  position: 'relative'
+  position: 'relative',
+  $nest: {
+    '& > .pf-v6-c-tabs': {
+      gridColumn: '1 / 2',
+      gridRow: 1
+    },
+    '& > .pf-v6-c-tab-content': {
+      gridColumn: '1 / -1',
+      gridRow: 2
+    },
+    '&::after': {
+      // Continues the tab row divider under the toolbar to the edge of the
+      // screen; PF draws its own border only under the tab list.
+      alignSelf: 'end',
+      borderBlockEnd: `1px solid ${PFColors.BorderDefault}`,
+      content: '""',
+      gridColumn: '2 / -1',
+      gridRow: 1,
+      pointerEvents: 'none'
+    }
+  }
 });
 
 const actionsToolbarStyle = kialiStyle({
-  position: 'absolute',
-  right: 0,
-  top: 0,
-  zIndex: 1
+  alignSelf: 'center',
+  gridColumn: '2 / -1',
+  gridRow: 1,
+  justifySelf: 'end',
+  paddingLeft: PFSpacer.sm
 });
 
 type TabElement = React.ReactElement<TabProps, React.JSXElementConstructor<TabProps>>;
@@ -56,11 +83,34 @@ type TabMap = { [key: number]: string };
 export class ParameterizedTabs extends React.Component<TabsProps> {
   private indexMap: TabMap;
   private tabLinks: TabMap;
+  private pfTabs: Tabs | null = null;
+  private resizeObserver?: ResizeObserver;
 
   constructor(props: TabsProps) {
     super(props);
     this.indexMap = this.buildIndexMap();
     this.tabLinks = this.buildTabLinks();
+  }
+
+  componentDidMount(): void {
+    // PF Tabs re-runs its overflow check on window resizes and tab-count
+    // changes, but not when the tab strip is resized by something else — e.g.
+    // the actions toolbar appearing once its data loads shrinks the tab grid
+    // column. Watch the tab list and ask PF to re-measure so the scroll
+    // arrows also show up in that case.
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const tabList = this.pfTabs?.tabList?.current;
+    if (!tabList) {
+      return;
+    }
+    this.resizeObserver = new ResizeObserver(() => this.pfTabs?.handleScrollButtons());
+    this.resizeObserver.observe(tabList);
+  }
+
+  componentWillUnmount(): void {
+    this.resizeObserver?.disconnect();
   }
 
   componentDidUpdate(): void {
@@ -126,12 +176,13 @@ export class ParameterizedTabs extends React.Component<TabsProps> {
 
   render(): React.ReactNode {
     const content = (
-      <div className={classes(flexTabWrapperStyle, this.props.className, tabStyle)}>
+      <div className={classes(tabGridWrapperStyle, this.props.className, tabStyle)}>
         {this.props.actionsToolbar && !isKioskMode() && (
           <div className={actionsToolbarStyle}>{this.props.actionsToolbar}</div>
         )}
 
         <Tabs
+          ref={this.setPfTabs}
           id={this.props.id}
           activeKey={this.activeIndex()}
           onSelect={(_, ek) => {
@@ -163,4 +214,10 @@ export class ParameterizedTabs extends React.Component<TabsProps> {
       content
     );
   }
+
+  // TabsProps mixes in React.HTMLProps, whose DOM-typed `ref` conflicts with the
+  // class-instance ref; accept `unknown` (valid for both) and narrow it here.
+  private setPfTabs = (instance: unknown): void => {
+    this.pfTabs = instance as Tabs | null;
+  };
 }
