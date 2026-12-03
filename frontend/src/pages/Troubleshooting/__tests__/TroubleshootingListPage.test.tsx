@@ -726,4 +726,25 @@ describe('TroubleshootingListPage', () => {
     expect(await screen.findByText('Service "productpage" is UNHEALTHY')).toBeInTheDocument();
     expect(screen.queryByTestId('troubleshooting-active-hide-rules')).not.toBeInTheDocument();
   });
+
+  it('omits Cluster column, Cluster filter, Cluster hide selector option, and Hide cluster action in single-cluster mode', async () => {
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: sampleProblems });
+    setServerConfig({ ...originalServerConfig, clusters: { east: eastCluster } });
+
+    renderListPage();
+
+    expect(await screen.findByText('Service "productpage" is UNHEALTHY')).toBeInTheDocument();
+    const table = within(document.querySelector('table')!);
+    expect(table.queryByRole('columnheader', { name: 'Cluster' })).not.toBeInTheDocument();
+
+    await userEvent.click(document.getElementById('filter_select_type-toggle')!);
+    expect(screen.queryByRole('option', { name: 'Cluster' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('troubleshooting-hide-kind-toggle'));
+    expect(screen.queryByRole('option', { name: 'Cluster' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByLabelText('Kebab toggle')[0]);
+    expect(await screen.findByText('Hide this problem')).toBeInTheDocument();
+    expect(screen.queryByText(/Hide cluster/)).not.toBeInTheDocument();
+  });
 });

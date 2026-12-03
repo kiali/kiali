@@ -9,7 +9,7 @@ import {
 import type { MenuToggleElement } from '@patternfly/react-core';
 import { ChatAIActions } from 'actions/ChatAIActions';
 import { PFColors } from 'components/Pf/PfColors';
-import { homeCluster, serverConfig } from 'config/ServerConfig';
+import { homeCluster, isMultiCluster, serverConfig } from 'config/ServerConfig';
 import { useKialiDispatch, useKialiSelector } from 'hooks/redux';
 import * as React from 'react';
 import { kialiStyle } from 'styles/StyleUtils';
@@ -62,6 +62,7 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
   const activeNamespaces = useKialiSelector(state => state.namespaces.activeNamespaces);
 
   const [hideKind, setHideKind] = React.useState<HideKind>('namespace');
+  const activeKind: HideKind = !isMultiCluster && hideKind === 'cluster' ? 'namespace' : hideKind;
   const [isKindOpen, setIsKindOpen] = React.useState(false);
   const [isValueOpen, setIsValueOpen] = React.useState(false);
   const [textInput, setTextInput] = React.useState('');
@@ -119,9 +120,9 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
       .sort((a, b) => a.localeCompare(b));
   }, [activeNamespaces, hideRules.namespaces, namespaceItems, problems]);
 
-  const isTypeahead = hideKind === 'namespace' || hideKind === 'cluster';
-  const availableTextOptions = hideKind === 'cluster' ? availableClusters : availableNamespaces;
-  const hiddenTextList = hideKind === 'cluster' ? hiddenClusters : hideRules.namespaces;
+  const isTypeahead = activeKind === 'namespace' || activeKind === 'cluster';
+  const availableTextOptions = activeKind === 'cluster' ? availableClusters : availableNamespaces;
+  const hiddenTextList = activeKind === 'cluster' ? hiddenClusters : hideRules.namespaces;
 
   const filteredTextOptions = React.useMemo(() => {
     const query = textInput.trim().toLowerCase();
@@ -138,7 +139,7 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
     }
     const canonical = availableTextOptions.find(opt => opt.toLowerCase() === trimmed.toLowerCase()) ?? trimmed;
     if (!hiddenTextList.includes(canonical)) {
-      if (hideKind === 'cluster') {
+      if (activeKind === 'cluster') {
         dispatch(ChatAIActions.hideTroubleshootingCluster(canonical));
       } else {
         dispatch(ChatAIActions.hideTroubleshootingNamespace(canonical));
@@ -180,7 +181,7 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
   };
 
   const kindLabel =
-    hideKind === 'cluster' ? t('Cluster') : hideKind === 'namespace' ? t('Namespace') : t('Resource / Component');
+    activeKind === 'cluster' ? t('Cluster') : activeKind === 'namespace' ? t('Namespace') : t('Resource / Component');
 
   const kindToggle = (toggleRef: React.Ref<MenuToggleElement>): React.ReactNode => (
     <MenuToggle
@@ -198,9 +199,9 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
   const typeaheadToggle = (toggleRef: React.Ref<MenuToggleElement>): React.ReactNode => (
     <MenuToggle
       data-test={
-        hideKind === 'cluster' ? 'troubleshooting-hide-cluster-toggle' : 'troubleshooting-hide-namespace-toggle'
+        activeKind === 'cluster' ? 'troubleshooting-hide-cluster-toggle' : 'troubleshooting-hide-namespace-toggle'
       }
-      id={hideKind === 'cluster' ? 'troubleshooting-hide-cluster-toggle' : 'troubleshooting-hide-namespace-toggle'}
+      id={activeKind === 'cluster' ? 'troubleshooting-hide-cluster-toggle' : 'troubleshooting-hide-namespace-toggle'}
       isExpanded={isValueOpen}
       onClick={() => {
         setIsValueOpen(prev => !prev);
@@ -212,12 +213,12 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
       <TextInputGroup isPlain>
         <TextInputGroupMain
           aria-controls="troubleshooting-hide-typeahead-listbox"
-          aria-label={hideKind === 'cluster' ? t('Cluster to hide') : t('Namespace to hide')}
+          aria-label={activeKind === 'cluster' ? t('Cluster to hide') : t('Namespace to hide')}
           autoComplete="off"
           data-test={
-            hideKind === 'cluster' ? 'troubleshooting-hide-cluster-input' : 'troubleshooting-hide-namespace-input'
+            activeKind === 'cluster' ? 'troubleshooting-hide-cluster-input' : 'troubleshooting-hide-namespace-input'
           }
-          id={hideKind === 'cluster' ? 'troubleshooting-hide-cluster-input' : 'troubleshooting-hide-namespace-input'}
+          id={activeKind === 'cluster' ? 'troubleshooting-hide-cluster-input' : 'troubleshooting-hide-namespace-input'}
           innerRef={textInputRef}
           isExpanded={isValueOpen}
           onChange={(_event, val) => {
@@ -230,7 +231,7 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
             textInputRef.current?.focus();
           }}
           onKeyDown={handleTypeaheadKeyDown}
-          placeholder={hideKind === 'cluster' ? t('Hide cluster...') : t('Hide namespace...')}
+          placeholder={activeKind === 'cluster' ? t('Hide cluster...') : t('Hide namespace...')}
           role="combobox"
           value={textInput}
         />
@@ -264,7 +265,7 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
           onOpenChange={setIsKindOpen}
           onSelect={(_event, value) => {
             const nextKind = value as HideKind;
-            if (nextKind !== hideKind) {
+            if (nextKind !== activeKind) {
               setHideKind(nextKind);
               setTextInput('');
               setFocusedIndex(null);
@@ -272,22 +273,24 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
             }
             setIsKindOpen(false);
           }}
-          selected={hideKind}
+          selected={activeKind}
           toggle={kindToggle}
         >
           <SelectList>
-            <SelectOption
-              data-test="troubleshooting-hide-kind-cluster"
-              id="hide-kind-cluster"
-              isSelected={hideKind === 'cluster'}
-              value="cluster"
-            >
-              {t('Cluster')}
-            </SelectOption>
+            {isMultiCluster && (
+              <SelectOption
+                data-test="troubleshooting-hide-kind-cluster"
+                id="hide-kind-cluster"
+                isSelected={activeKind === 'cluster'}
+                value="cluster"
+              >
+                {t('Cluster')}
+              </SelectOption>
+            )}
             <SelectOption
               data-test="troubleshooting-hide-kind-namespace"
               id="hide-kind-namespace"
-              isSelected={hideKind === 'namespace'}
+              isSelected={activeKind === 'namespace'}
               value="namespace"
             >
               {t('Namespace')}
@@ -295,7 +298,7 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
             <SelectOption
               data-test="troubleshooting-hide-kind-resourceType"
               id="hide-kind-resourceType"
-              isSelected={hideKind === 'resourceType'}
+              isSelected={activeKind === 'resourceType'}
               value="resourceType"
             >
               {t('Resource / Component')}
@@ -305,10 +308,10 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
 
         {isTypeahead ? (
           <Select
-            aria-label={hideKind === 'cluster' ? t('Cluster to hide') : t('Namespace to hide')}
+            aria-label={activeKind === 'cluster' ? t('Cluster to hide') : t('Namespace to hide')}
             className={selectListStyle}
             id={
-              hideKind === 'cluster' ? 'troubleshooting-hide-cluster-select' : 'troubleshooting-hide-namespace-select'
+              activeKind === 'cluster' ? 'troubleshooting-hide-cluster-select' : 'troubleshooting-hide-namespace-select'
             }
             isOpen={isValueOpen}
             onOpenChange={setIsValueOpen}
@@ -322,18 +325,18 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
           >
             <SelectList
               data-test={
-                hideKind === 'cluster' ? 'troubleshooting-hide-cluster-list' : 'troubleshooting-hide-namespace-list'
+                activeKind === 'cluster' ? 'troubleshooting-hide-cluster-list' : 'troubleshooting-hide-namespace-list'
               }
               id="troubleshooting-hide-typeahead-listbox"
             >
               {filteredTextOptions.map((option, index) => (
                 <SelectOption
                   data-test={
-                    hideKind === 'cluster'
+                    activeKind === 'cluster'
                       ? `troubleshooting-hide-cluster-option-${option}`
                       : `troubleshooting-hide-ns-option-${option}`
                   }
-                  id={`hide-${hideKind}-${option}`}
+                  id={`hide-${activeKind}-${option}`}
                   isFocused={focusedIndex === index}
                   key={option}
                   value={option}
@@ -348,7 +351,7 @@ export const TroubleshootingHideSelector: React.FC<Props> = ({ hideRules, proble
               )}
               {filteredTextOptions.length === 0 && !trimmedInput && (
                 <SelectOption id="hide-empty" isDisabled key="hide-empty" value="no_results">
-                  {hideKind === 'cluster' ? t('No clusters found') : t('No namespaces found')}
+                  {activeKind === 'cluster' ? t('No clusters found') : t('No namespaces found')}
                 </SelectOption>
               )}
             </SelectList>

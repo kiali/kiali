@@ -214,7 +214,7 @@ export const TroubleshootingListPage: React.FC = () => {
           onClick: () => dispatch(ChatAIActions.hideTroubleshootingRule(problem.ruleId))
         });
       }
-      if (cluster) {
+      if (isMultiCluster && cluster) {
         items.push({
           title: t('Hide cluster "{{cluster}}"', { cluster }),
           onClick: () => dispatch(ChatAIActions.hideTroubleshootingCluster(cluster))

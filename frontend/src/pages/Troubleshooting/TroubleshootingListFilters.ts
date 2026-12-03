@@ -1,5 +1,5 @@
 import { TextInputTypes } from '@patternfly/react-core';
-import { homeCluster } from 'config/ServerConfig';
+import { homeCluster, isMultiCluster } from 'config/ServerConfig';
 import { identity } from 'lodash-es';
 import type { RunnableFilter } from 'types/Filters';
 import { AllFilterTypes, FILTER_ACTION_APPEND, filterText } from 'types/Filters';
@@ -8,7 +8,8 @@ import type { TroubleshootingListItem } from './TroubleshootingListConfig';
 import { troubleshootingCategoryLabels, troubleshootingSeverityLabels } from './TroubleshootingListConfig';
 
 export const troubleshootingListFilters = (
-  translateFn: (key: string) => string
+  translateFn: (key: string) => string,
+  multiCluster: boolean = isMultiCluster
 ): RunnableFilter<TroubleshootingListItem>[] => {
   const categories = troubleshootingCategoryLabels(identity);
   const severities = troubleshootingSeverityLabels(identity);
@@ -43,17 +44,21 @@ export const troubleshootingListFilters = (
       run: (item, active) => active.filters.some(({ value }) => value === item.problem.category),
       useOptionIds: true
     },
-    {
-      action: FILTER_ACTION_APPEND,
-      category: filterText('Cluster'),
-      filterType: TextInputTypes.text,
-      filterValues: [],
-      placeholder: translateFn('Filter by Cluster'),
-      run: (item, active) =>
-        active.filters.some(({ value }) =>
-          (item.problem.cluster || homeCluster?.name || '').toLowerCase().includes(value.trim().toLowerCase())
-        )
-    },
+    ...(multiCluster
+      ? [
+          {
+            action: FILTER_ACTION_APPEND,
+            category: filterText('Cluster'),
+            filterType: TextInputTypes.text,
+            filterValues: [],
+            placeholder: translateFn('Filter by Cluster'),
+            run: (item: TroubleshootingListItem, active: { filters: Array<{ value: string }> }) =>
+              active.filters.some(({ value }) =>
+                (item.problem.cluster || homeCluster?.name || '').toLowerCase().includes(value.trim().toLowerCase())
+              )
+          }
+        ]
+      : []),
     {
       action: FILTER_ACTION_APPEND,
       category: filterText('Namespace'),

@@ -1,5 +1,6 @@
 import type * as React from 'react';
 import { InteractAI } from 'components/Ai/InteractAI';
+import { homeCluster, isMultiCluster } from 'config/ServerConfig';
 import { useAIInteraction } from 'hooks/aiInteraction';
 import type { TroubleshootingProblem } from 'types/Chatbot';
 import { t } from 'utils/I18nUtils';
@@ -14,13 +15,16 @@ export const TroubleshootingFixAction: React.FC<Props> = ({ dataTest, problem })
   const action = problem.suggestedActions?.find(a => a.type === 'Analyze' || a.type === 'Question');
   const suggestion = action?.prompt || problem.suggestedPrompt || '';
   const summary = problem.title || problem.problem;
-  const context = `Context: User is troubleshooting ${problem.target}. Issue: ${problem.problem}. Impact: ${problem.impact}.`;
+  const cluster = problem.cluster || homeCluster?.name;
+  const clusterSuffix = isMultiCluster && cluster ? ` in cluster '${cluster}'` : '';
+  const target = `${problem.target}${clusterSuffix}`;
+  const context = `Context: User is troubleshooting ${target}. Issue: ${problem.problem}. Impact: ${problem.impact}.`;
   const prompt = action || suggestion ? `${context}\n\n${suggestion}` : '';
 
   return (
     <InteractAI
       dataTest={dataTest}
-      description={problem.target}
+      description={target}
       disabled={!canSendPrompt(prompt)}
       mode="troubleshoot"
       problem={`[${problem.id}] ${summary}`}
