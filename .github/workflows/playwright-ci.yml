@@ -250,6 +250,28 @@ jobs:
       sail: ${{ needs.initialize.outputs.sail }}
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
 
+  integration_tests_frontend_playwright_troubleshooting_dashboard:
+    name: Run Playwright Troubleshooting Dashboard tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-troubleshooting-dashboard.yml
+    needs: [initialize, build_backend, wave2_gate]
+    with:
+      target_branch: ${{ needs.initialize.outputs.target-branch }}
+      build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
+
+  integration_tests_frontend_playwright_ai_usage:
+    name: Run Playwright AI Usage tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-ai-usage.yml
+    needs: [initialize, build_backend, wave2_gate]
+    with:
+      target_branch: ${{ needs.initialize.outputs.target-branch }}
+      build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
+
   integration_tests_frontend_playwright_tempo:
     name: Run Playwright tempo / tracing tests
     uses: ./.github/workflows/integration-tests-frontend-playwright-tempo.yml
