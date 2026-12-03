@@ -98,7 +98,7 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 				tokenID++
 			}
 			for _, tc := range delta.ToolCalls {
-				accumulator.add(tc, p.preserveToolCallExtras())
+				accumulator.add(tc)
 			}
 		}
 		if err := stream.Err(); err != nil {

@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	openai "github.com/openai/openai-go/v3"
-
-	"github.com/kiali/kiali/config"
 )
 
 type accumulatedToolCall struct {
@@ -14,10 +12,6 @@ type accumulatedToolCall struct {
 	id        string
 	name      string
 	rawJSON   string
-}
-
-func (p *OpenAIProvider) preserveToolCallExtras() bool {
-	return p.providerConfig == config.ProviderConfigGemini
 }
 
 // toolCallAccumulator merges streaming tool-call deltas into complete calls,
@@ -42,7 +36,7 @@ func newToolCallAccumulator() *toolCallAccumulator {
 
 // add merges one streaming delta into the accumulator. Deltas without an ID
 // are attributed to the call last seen at the same stream Index.
-func (a *toolCallAccumulator) add(tc openai.ChatCompletionChunkChoiceDeltaToolCall, preserveExtras bool) {
+func (a *toolCallAccumulator) add(tc openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	if tc.ID != "" {
 		rc, exists := a.callsByID[tc.ID]
 		if !exists {
@@ -51,7 +45,7 @@ func (a *toolCallAccumulator) add(tc openai.ChatCompletionChunkChoiceDeltaToolCa
 			a.callsByID[tc.ID] = rc
 		}
 		a.indexToID[tc.Index] = tc.ID
-		a.mergeDelta(rc, tc, preserveExtras)
+		a.mergeDelta(rc, tc)
 		return
 	}
 	callID, ok := a.indexToID[tc.Index]
@@ -62,24 +56,22 @@ func (a *toolCallAccumulator) add(tc openai.ChatCompletionChunkChoiceDeltaToolCa
 	if !exists {
 		return
 	}
-	a.mergeDelta(rc, tc, preserveExtras)
+	a.mergeDelta(rc, tc)
 }
 
 func (a *toolCallAccumulator) calls() []*accumulatedToolCall {
 	return a.ordered
 }
 
-func (a *toolCallAccumulator) mergeDelta(rc *accumulatedToolCall, tc openai.ChatCompletionChunkChoiceDeltaToolCall, preserveExtras bool) {
+func (a *toolCallAccumulator) mergeDelta(rc *accumulatedToolCall, tc openai.ChatCompletionChunkChoiceDeltaToolCall) {
 	// Gemini resends the full function name (and the arguments accumulated so
 	// far) on every delta, so appending would duplicate them; replace instead.
 	// Other providers stream fragments that must be appended. The presence of
-	// extra_content marks a Gemini full-state delta even when the resent name
-	// is empty, so it — not the name — decides the merge mode.
-	raw := ""
-	if preserveExtras {
-		raw = tc.RawJSON()
-	}
-	if preserveExtras && hasExtraContent(raw) {
+	// extra_content — a Gemini-specific extension carrying the thought
+	// signature — marks a full-state delta even when the resent name is empty,
+	// so it, not the provider config, decides the merge mode.
+	raw := tc.RawJSON()
+	if hasExtraContent(raw) {
 		if tc.Function.Name != "" {
 			rc.name = tc.Function.Name
 		}

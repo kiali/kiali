@@ -8,8 +8,6 @@ import (
 	openai "github.com/openai/openai-go/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/kiali/kiali/config"
 )
 
 func TestMergeToolCallResponsePart_PreservesExtraContent(t *testing.T) {
@@ -62,7 +60,7 @@ func TestAccumulator_OnlyStoresRawJSONWithExtraContent(t *testing.T) {
 
 	noExtra := openai.ChatCompletionChunkChoiceDeltaToolCall{}
 	require.NoError(t, noExtra.UnmarshalJSON([]byte(`{"id":"call-1","index":0,"type":"function","function":{"name":"list_clusters","arguments":"{}"}}`)))
-	acc.add(noExtra, true)
+	acc.add(noExtra)
 
 	withExtra := openai.ChatCompletionChunkChoiceDeltaToolCall{}
 	require.NoError(t, withExtra.UnmarshalJSON([]byte(`{
@@ -72,23 +70,20 @@ func TestAccumulator_OnlyStoresRawJSONWithExtraContent(t *testing.T) {
 		"index":0,
 		"type":"function"
 	}`)))
-	acc.add(withExtra, true)
+	acc.add(withExtra)
 
 	calls := acc.calls()
 	require.Len(t, calls, 1)
 	assert.Contains(t, calls[0].rawJSON, "thought_signature")
 	assert.True(t, strings.Contains(calls[0].rawJSON, "sig-keep"))
 
-	// Without preserveExtras the raw JSON is never captured.
-	accNoExtra := newToolCallAccumulator()
-	accNoExtra.add(withExtra, false)
-	require.Len(t, accNoExtra.calls(), 1)
-	assert.Empty(t, accNoExtra.calls()[0].rawJSON)
-}
-
-func TestOpenAIProvider_PreserveToolCallExtras_OnlyForGeminiConfig(t *testing.T) {
-	assert.True(t, (&OpenAIProvider{providerConfig: config.ProviderConfigGemini}).preserveToolCallExtras())
-	assert.False(t, (&OpenAIProvider{providerConfig: config.DefaultProviderConfigType}).preserveToolCallExtras())
+	// Fragment-style deltas without an extra_content key never capture raw JSON.
+	accFragments := newToolCallAccumulator()
+	fragment := openai.ChatCompletionChunkChoiceDeltaToolCall{}
+	require.NoError(t, fragment.UnmarshalJSON([]byte(`{"id":"call-2","index":0,"type":"function","function":{"name":"inspect","arguments":"{\"a\":"}}`)))
+	accFragments.add(fragment)
+	require.Len(t, accFragments.calls(), 1)
+	assert.Empty(t, accFragments.calls()[0].rawJSON)
 }
 
 func TestAccumulateToolCalls_DoesNotDuplicateSameID(t *testing.T) {
@@ -103,7 +98,7 @@ func TestAccumulateToolCalls_DoesNotDuplicateSameID(t *testing.T) {
 	for _, raw := range deltas {
 		var tc openai.ChatCompletionChunkChoiceDeltaToolCall
 		require.NoError(t, tc.UnmarshalJSON([]byte(raw)))
-		acc.add(tc, true)
+		acc.add(tc)
 	}
 
 	calls := acc.calls()
@@ -126,7 +121,7 @@ func TestAccumulateToolCalls_GeminiReplacesOnExtraContentWithEmptyName(t *testin
 	for _, raw := range deltas {
 		var tc openai.ChatCompletionChunkChoiceDeltaToolCall
 		require.NoError(t, tc.UnmarshalJSON([]byte(raw)))
-		acc.add(tc, true)
+		acc.add(tc)
 	}
 
 	calls := acc.calls()
@@ -136,7 +131,7 @@ func TestAccumulateToolCalls_GeminiReplacesOnExtraContentWithEmptyName(t *testin
 	assert.Contains(t, calls[0].rawJSON, "thought_signature")
 }
 
-func TestAccumulateToolCalls_AppendSemanticsWithoutPreserveExtras(t *testing.T) {
+func TestAccumulateToolCalls_AppendSemanticsForFragmentDeltas(t *testing.T) {
 	// A non-Gemini provider that repeats the function name on each delta while
 	// streaming argument fragments: accumulation must append, not replace, even
 	// when a fragment's arguments mention the literal "extra_content".
@@ -149,7 +144,7 @@ func TestAccumulateToolCalls_AppendSemanticsWithoutPreserveExtras(t *testing.T) 
 	for _, raw := range deltas {
 		var tc openai.ChatCompletionChunkChoiceDeltaToolCall
 		require.NoError(t, tc.UnmarshalJSON([]byte(raw)))
-		acc.add(tc, false)
+		acc.add(tc)
 	}
 
 	calls := acc.calls()
@@ -171,7 +166,7 @@ func TestAccumulateToolCalls_GeminiDoesNotReplaceOnFalseSubstringMatch(t *testin
 	for _, raw := range deltas {
 		var tc openai.ChatCompletionChunkChoiceDeltaToolCall
 		require.NoError(t, tc.UnmarshalJSON([]byte(raw)))
-		acc.add(tc, true)
+		acc.add(tc)
 	}
 
 	calls := acc.calls()
