@@ -2,6 +2,7 @@ import type { Dispatch } from 'redux';
 
 import { ChatAIActions } from 'actions/ChatAIActions';
 import type { KialiAppAction } from 'actions/KialiAppAction';
+import { serverConfig } from 'config/ServerConfig';
 import type { ApiError } from 'types/Api';
 import type { TroubleshootingProblem } from 'types/Chatbot';
 import * as API from 'services/Api';
@@ -23,6 +24,10 @@ export const loadTroubleshootingScan = (
   dispatch: Dispatch<KialiAppAction>,
   isCurrent: () => boolean = () => true
 ): Promise<void> => {
+  if (serverConfig.troubleshootingEnabled === false) {
+    return Promise.resolve();
+  }
+
   const session = troubleshootingScanSession;
   if (inFlightScan && inFlightScan.session === session) {
     inFlightScan.checks.push(isCurrent);

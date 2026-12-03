@@ -187,4 +187,5 @@ export interface ServerConfig {
   };
   runConfig?: OfflineRunConfig;
   runMode: RunMode;
+  troubleshootingEnabled?: boolean;
 }

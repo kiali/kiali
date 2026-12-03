@@ -81,6 +81,10 @@ func ChatMCP(
 	return func(w http.ResponseWriter, r *http.Request) {
 		params := mux.Vars(r)
 		toolName := params["tool_name"]
+		if toolName == troubleshootingToolName && !conf.KialiInternal.Troubleshooting.Enabled {
+			RespondWithError(w, http.StatusNotFound, "Troubleshooting is disabled")
+			return
+		}
 		if err := mcp.LoadTools(); err != nil {
 			RespondWithError(w, http.StatusInternalServerError, "AI initialization error: "+err.Error())
 			return
@@ -143,7 +147,7 @@ const troubleshootingToolName = "troubleshooting"
 
 // Troubleshooting handles POST /api/ai/troubleshooting.
 // An empty action/prompt runs the troubleshooting MCP tool (mesh scan).
-// The scan is always available. Ask and Fix use the same rights as chat.
+// Ask and Fix use the same rights as chat.
 func Troubleshooting(
 	conf *config.Config,
 	kialiCache cache.KialiCache,
@@ -157,6 +161,11 @@ func Troubleshooting(
 	discovery *istio.Discovery,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !conf.KialiInternal.Troubleshooting.Enabled {
+			RespondWithError(w, http.StatusNotFound, "Troubleshooting is disabled")
+			return
+		}
+
 		var req troubleshooting.Request
 		if r.Body != nil && r.ContentLength != 0 {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

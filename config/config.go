@@ -561,6 +561,7 @@ type KialiInternalConfig struct {
 	HealthCache            HealthCacheConfig      `yaml:"health_cache,omitempty"`
 	KubernetesClient       KubernetesClientConfig `yaml:"kubernetes_client,omitempty"`
 	MetricLogDurationLimit time.Duration          `yaml:"metric_log_duration_limit,omitempty"`
+	Troubleshooting        TroubleshootingConfig  `yaml:"troubleshooting,omitempty"`
 	// TODO: This is only used by `run-kiali`. Remove once we have a way to tell Kiali
 	// we are running outside the cluster. Part of: https://github.com/kiali/kiali/issues/8263.
 	UrlServiceVersion string `yaml:"url_service_version" json:"urlServiceVersion"`
@@ -903,6 +904,19 @@ type GraphCacheConfig struct {
 // HealthCacheConfig configures background health pre-computation and caching
 type HealthCacheConfig struct {
 	Enabled bool `yaml:"enabled" json:"enabled"` // Default: true
+}
+
+type TroubleshootingConfig struct {
+	Enabled      bool                              `yaml:"enabled"`
+	GraphTraffic TroubleshootingGraphTrafficConfig `yaml:"graph_traffic"`
+}
+
+type TroubleshootingGraphTrafficConfig struct {
+	// CacheTimeout controls how long traffic findings are reused. A nonpositive value disables caching.
+	CacheTimeout time.Duration `yaml:"cache_timeout"`
+	Enabled      bool          `yaml:"enabled"`
+	// LatencyThresholdMs is the p95 warning threshold. A nonpositive value disables response-time queries.
+	LatencyThresholdMs int `yaml:"latency_threshold_ms"`
 }
 
 // FeatureFlagAuthz controls authorization-related feature flags.
@@ -1304,6 +1318,14 @@ func NewConfig() (c *Config) {
 				RequestTimeout:              10 * time.Second, // set to 0 to disable
 			},
 			MetricLogDurationLimit: 3 * time.Second, // set to 0 to log everything
+			Troubleshooting: TroubleshootingConfig{
+				Enabled: true,
+				GraphTraffic: TroubleshootingGraphTrafficConfig{
+					CacheTimeout:       10 * time.Minute,
+					Enabled:            true,
+					LatencyThresholdMs: 0,
+				},
+			},
 		},
 		KubernetesConfig: KubernetesConfig{
 			Burst:                       200,

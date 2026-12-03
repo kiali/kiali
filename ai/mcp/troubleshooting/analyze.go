@@ -24,6 +24,7 @@ import (
 	"github.com/kiali/kiali/graph"
 	graphApi "github.com/kiali/kiali/graph/api"
 	graphCommon "github.com/kiali/kiali/graph/config/common"
+	"github.com/kiali/kiali/graph/telemetry/istio/appender"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/log"
 	"github.com/kiali/kiali/models"
@@ -33,9 +34,6 @@ import (
 // troubleshootingLookupParallelism bounds concurrent Kiali reads during one troubleshooting scan.
 // Namespace resource lists, service details, and workload details share this limit.
 const troubleshootingLookupParallelism = 8
-
-// highLatencyThresholdMs flags traffic edges whose response time is at or above 1000ms.
-const highLatencyThresholdMs = 1000
 
 // namespaceFindings keeps the generic namespace problem only when no critical
 // cause was found. Warnings are always appended.
@@ -71,7 +69,6 @@ type trafficEdgeInput struct {
 	SourceNamespace string
 	Target          string
 	TargetNamespace string
-	Throughput      string
 }
 
 // analyzeMonitoredNamespaces lists unhealthy or misconfigured resources for each namespace in parallel.
@@ -1397,10 +1394,11 @@ func trafficGraphProblems(
 	multiCluster bool,
 	sem chan struct{},
 ) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
-	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil {
+	if ki == nil || ki.BusinessLayer == nil || ki.Conf == nil || ki.Request == nil {
 		return nil, nil, nil
 	}
-	if ki.Conf != nil && !ki.Conf.ExternalServices.Prometheus.Enabled {
+	trafficConfig := ki.Conf.KialiInternal.Troubleshooting.GraphTraffic
+	if !trafficConfig.Enabled || !ki.Conf.ExternalServices.Prometheus.Enabled {
 		return nil, nil, nil
 	}
 	var nsNames []string
@@ -1420,30 +1418,67 @@ func trafficGraphProblems(
 		return nil, nil, nil
 	}
 	sort.Strings(nsNames)
-	if sem != nil {
-		sem <- struct{}{}
-		defer func() { <-sem }()
-	}
 
 	ctx := ki.Request.Context()
+	if sem != nil {
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		case <-ctx.Done():
+			return nil, nil, nil
+		}
+	}
 	graphReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/ai/graph/namespaces", nil)
 	q := graphReq.URL.Query()
 	q.Set("namespaces", strings.Join(nsNames, ","))
 	q.Set("graphType", mcputil.DefaultGraphType)
 	q.Set("duration", mcputil.DefaultRateInterval)
+	appenders := []string{
+		appender.ServiceEntryAppenderName,
+		appender.DeadNodeAppenderName,
+		appender.WorkloadEntryAppenderName,
+		appender.SecurityPolicyAppenderName,
+		appender.AmbientAppenderName,
+		appender.HealthAppenderName,
+	}
+	if trafficConfig.LatencyThresholdMs > 0 {
+		appenders = append(appenders, appender.ResponseTimeAppenderName)
+	}
+	q.Set("appenders", strings.Join(appenders, ","))
 	graphReq.URL.RawQuery = q.Encode()
 
-	edges, graphErrs := fetchTrafficGraphEdges(ctx, ki, graphReq)
+	// Option construction checks current namespace access and can panic on an invalid scope.
+	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("troubleshooting: unable to prepare traffic graph: %v", r)
+		}
+	}()
+	options := graph.NewOptions(graphReq, ki.BusinessLayer, ki.Conf)
 	scopeLabel := namespace
 	if scopeLabel == "" {
 		scopeLabel = "mesh"
 	}
-	return problemsFromTrafficEdges(scopeLabel, cluster, multiCluster, edges, graphErrs)
+	analyze := func() (trafficFindings, bool) {
+		if ctx.Err() != nil {
+			return trafficFindings{}, false
+		}
+		edges, graphErrs, success := fetchTrafficGraphEdges(ctx, ki, options)
+		traffic, plaintext, promScrape := problemsFromTrafficEdges(scopeLabel, cluster, multiCluster, trafficConfig.LatencyThresholdMs, edges, graphErrs)
+		return trafficFindings{plaintext: plaintext, promScrape: promScrape, traffic: traffic}, success && ctx.Err() == nil
+	}
+
+	timeout := trafficConfig.CacheTimeout
+	if options.SessionID == "" || timeout <= 0 {
+		findings, _ := analyze()
+		return findings.traffic, findings.plaintext, findings.promScrape
+	}
+	key := trafficFindingsKey(options, cluster, namespace, multiCluster, trafficConfig.LatencyThresholdMs)
+	findings := cachedTrafficFindings.get(ctx, key, timeout, analyze)
+	return findings.traffic, findings.plaintext, findings.promScrape
 }
 
-func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, graphReq *http.Request) (edges []trafficEdgeInput, errors map[string]string) {
+func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, options graph.Options) (edges []trafficEdgeInput, errors map[string]string, success bool) {
 	errors = make(map[string]string)
-	inGraphQuery := false
 	defer func() {
 		if r := recover(); r != nil {
 			var msg string
@@ -1458,30 +1493,24 @@ func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, gra
 				msg = fmt.Sprintf("%v", v)
 			}
 			log.Errorf("troubleshooting: traffic graph recovered from panic: %s", msg)
-			if inGraphQuery {
-				errors["health"] = msg
-			} else {
-				errors["graph"] = msg
-			}
+			errors["health"] = msg
 		}
 	}()
 
-	graphOpts := graph.NewOptions(graphReq, ki.BusinessLayer, ki.Conf)
-	inGraphQuery = true
-	code, payload, _ := graphApi.GraphNamespaces(ctx, ki.BusinessLayer, ki.Prom, graphOpts)
+	code, payload, _ := graphApi.GraphNamespaces(ctx, ki.BusinessLayer, ki.Prom, options)
 	if code != http.StatusOK {
 		if msg, ok := payload.(string); ok && strings.TrimSpace(msg) != "" {
 			errors["health"] = msg
 		}
-		return nil, errors
+		return nil, errors, false
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return nil, errors
+		return nil, errors, false
 	}
 	var cfg graphCommon.Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, errors
+		return nil, errors, false
 	}
 
 	nodeIndex := make(map[string]*graphCommon.NodeData, len(cfg.Elements.Nodes))
@@ -1523,10 +1552,9 @@ func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, gra
 			SourceNamespace: srcNS,
 			Target:          targetName,
 			TargetNamespace: dstNS,
-			Throughput:      e.Throughput,
 		})
 	}
-	return edges, errors
+	return edges, errors, true
 }
 
 func graphNodeLabel(n *graphCommon.NodeData, fallback string) string {
@@ -1548,7 +1576,7 @@ func graphNodeLabel(n *graphCommon.NodeData, fallback string) string {
 	return name
 }
 
-func problemsFromTrafficGraph(scopeLabel string, graphResp get_mesh_traffic_graph.CompactGraphResponse) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
+func problemsFromTrafficGraph(scopeLabel string, latencyThresholdMs int, graphResp get_mesh_traffic_graph.CompactGraphResponse) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
 	edges := make([]trafficEdgeInput, 0, len(graphResp.Traffic))
 	for _, edge := range graphResp.Traffic {
 		edges = append(edges, trafficEdgeInput{
@@ -1558,13 +1586,12 @@ func problemsFromTrafficGraph(scopeLabel string, graphResp get_mesh_traffic_grap
 			ResponseTimeMs: edge.ResponseTimeMs,
 			Source:         edge.Source,
 			Target:         edge.Target,
-			Throughput:     edge.Throughput,
 		})
 	}
-	return problemsFromTrafficEdges(scopeLabel, "", false, edges, graphResp.Errors)
+	return problemsFromTrafficEdges(scopeLabel, "", false, latencyThresholdMs, edges, graphResp.Errors)
 }
 
-func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, edges []trafficEdgeInput, errs map[string]string) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
+func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, latencyThresholdMs int, edges []trafficEdgeInput, errs map[string]string) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
 	clusterID := idCluster(multiCluster, cluster)
 	if errMsg, ok := errs["health"]; ok && strings.TrimSpace(errMsg) != "" {
 		p := newProblemWithSeverity(
@@ -1586,6 +1613,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, edg
 		promScrapeProblems = append(promScrapeProblems, p)
 	}
 
+	latencyEnabled := latencyThresholdMs > 0
 	seenEdge := make(map[string]bool)
 	for _, edge := range edges {
 		if edge.Source == "" || edge.Target == "" {
@@ -1666,6 +1694,10 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, edg
 			if proto == "" {
 				proto = "Traffic"
 			}
+			impact := fmt.Sprintf("Traffic edge %s (%s) is reporting %s status", edgeTarget, proto, edge.Health)
+			if latencyEnabled && edge.ResponseTimeMs > 0 {
+				impact += fmt.Sprintf(" (response time: %d ms)", edge.ResponseTimeMs)
+			}
 			p := newProblemWithSeverity(
 				trafficEdgeID(clusterID, edgeScope, edge.Source, edge.Target),
 				CategoryTraffic,
@@ -1673,7 +1705,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, edg
 				fmt.Sprintf("%s traffic is %s", proto, edge.Health),
 				edgeTarget,
 				fmt.Sprintf("%s traffic is %s", proto, edge.Health),
-				fmt.Sprintf("Traffic edge %s (%s) is reporting %s status (response time: %d ms, throughput: %s).", edgeTarget, proto, edge.Health, edge.ResponseTimeMs, edge.Throughput),
+				impact+".",
 				severityForHealth(edge.Health),
 			)
 			p.Cluster = cluster
@@ -1684,7 +1716,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, edg
 				edgeTarget, proto, edge.Health,
 			)
 			trafficProblems = append(trafficProblems, p)
-		} else if edge.ResponseTimeMs >= highLatencyThresholdMs {
+		} else if latencyEnabled && edge.ResponseTimeMs >= latencyThresholdMs {
 			// 3. High latency spike on otherwise healthy edge
 			p := newProblemWithSeverity(
 				trafficLatencyID(clusterID, edgeScope, edge.Source, edge.Target),
