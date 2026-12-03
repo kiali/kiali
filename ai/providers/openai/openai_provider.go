@@ -16,10 +16,11 @@ import (
 
 // OpenAIProvider implements AIProvider using openai-go.
 type OpenAIProvider struct {
-	client       openai.Client
-	conf         *config.Config
-	model        string
-	providerName string
+	client         openai.Client
+	conf           *config.Config
+	model          string
+	providerConfig config.ProviderConfigType
+	providerName   string
 }
 
 type BaseURL string
@@ -37,10 +38,11 @@ func NewOpenAIProvider(conf *config.Config, provider *config.ProviderConfig, mod
 	}
 
 	p := &OpenAIProvider{
-		client:       openai.NewClient(opts...),
-		conf:         conf,
-		model:        model.Model,
-		providerName: provider.Name,
+		client:         openai.NewClient(opts...),
+		conf:           conf,
+		model:          model.Model,
+		providerConfig: provider.Config,
+		providerName:   provider.Name,
 	}
 	providers.LogFilteredDefaultTools(p.GetName(), conf, provider.Name)
 	return p, nil
