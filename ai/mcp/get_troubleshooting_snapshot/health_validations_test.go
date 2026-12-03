@@ -37,6 +37,61 @@ func TestParseArgs_IncludeHealthAndValidationsCanBeDisabled(t *testing.T) {
 	assert.False(t, args.IncludeValidations)
 }
 
+func TestFilterValidationsForTarget_WorkloadKeepsOnlyTarget(t *testing.T) {
+	validations := models.IstioValidations{
+		models.IstioValidationKey{Name: "productpage-v1", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}}: {
+			Name: "productpage-v1", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}, Valid: true,
+		},
+		models.IstioValidationKey{Name: "reviews", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}}: {
+			Name: "reviews", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}, Valid: true,
+		},
+		models.IstioValidationKey{Name: "bookinfo-gw", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "Gateway"}}: {
+			Name: "bookinfo-gw", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "Gateway"}, Valid: true,
+		},
+		models.IstioValidationKey{Name: "other-ns", Namespace: "istio-system", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}}: {
+			Name: "other-ns", Namespace: "istio-system", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}, Valid: true,
+		},
+	}
+
+	args := TroubleshootingSnapshotArgs{Namespace: "bookinfo", WorkloadName: "productpage-v1"}
+	filtered := filterValidationsForTarget(validations, args, nil)
+
+	require.Len(t, filtered, 1)
+	assert.Contains(t, filtered, models.IstioValidationKey{Name: "productpage-v1", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}})
+}
+
+func TestFilterValidationsForTarget_ServiceKeepsBackingWorkloads(t *testing.T) {
+	validations := models.IstioValidations{
+		models.IstioValidationKey{Name: "productpage", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "service"}}: {
+			Name: "productpage", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "service"}, Valid: true,
+		},
+		models.IstioValidationKey{Name: "productpage-v1", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}}: {
+			Name: "productpage-v1", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}, Valid: true,
+		},
+		models.IstioValidationKey{Name: "reviews", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}}: {
+			Name: "reviews", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}, Valid: true,
+		},
+		models.IstioValidationKey{Name: "bookinfo-vs", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "VirtualService"}}: {
+			Name: "bookinfo-vs", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "VirtualService"}, Valid: true,
+		},
+	}
+
+	details := &serviceDetailsResult{
+		details: &models.ServiceDetails{
+			Workloads: models.WorkloadOverviews{
+				&models.WorkloadListItem{Name: "productpage-v1"},
+			},
+		},
+		fetched: true,
+	}
+	args := TroubleshootingSnapshotArgs{Namespace: "bookinfo", ServiceName: "productpage"}
+	filtered := filterValidationsForTarget(validations, args, details)
+
+	require.Len(t, filtered, 2)
+	assert.Contains(t, filtered, models.IstioValidationKey{Name: "productpage", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "service"}})
+	assert.Contains(t, filtered, models.IstioValidationKey{Name: "productpage-v1", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "workload"}})
+}
+
 func TestCompactIstioValidations_OrdersAndSummarizes(t *testing.T) {
 	validations := models.IstioValidations{
 		models.IstioValidationKey{Name: "reviews", Namespace: "bookinfo", ObjectGVK: schema.GroupVersionKind{Kind: "VirtualService"}}: {

@@ -3,6 +3,7 @@ package get_troubleshooting_snapshot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -80,7 +81,7 @@ func TestParseArgs_DefaultCurrentWindow(t *testing.T) {
 	assert.True(t, args.ToTime.Sub(args.SinceTime) == time.Duration(defaultSnapshotSeconds)*time.Second)
 }
 
-func TestParseArgs_WindowModesAreExclusive(t *testing.T) {
+func TestParseArgs_ExplicitWindowWinsOverDurationSeconds(t *testing.T) {
 	base := map[string]interface{}{
 		"namespace":       "bookinfo",
 		"serviceName":     "details",
@@ -89,9 +90,11 @@ func TestParseArgs_WindowModesAreExclusive(t *testing.T) {
 		"durationSeconds": 900,
 	}
 
-	_, errMsg, code := parseArgs(base, testKialiInterface())
-	assert.Equal(t, http.StatusBadRequest, code)
-	assert.Contains(t, errMsg, "not both")
+	args, errMsg, code := parseArgs(base, testKialiInterface())
+	require.Empty(t, errMsg)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "2026-01-01T10:00:00Z", args.Since)
+	assert.Equal(t, "2026-01-01T11:00:00Z", args.To)
 
 	partial := map[string]interface{}{
 		"namespace":   "bookinfo",
@@ -176,6 +179,53 @@ func TestBuildTraceSummary(t *testing.T) {
 	assert.True(t, summary.Traces[0].HasErrors)
 }
 
+func TestSummarizeLogs_KeepsErrorsAndWarnings(t *testing.T) {
+	logs := LogsResult{Entries: []LogEntry{
+		{Message: "started", Severity: "INFO"},
+		{Message: "boom", Severity: "ERROR"},
+		{Message: "careful", Severity: "WARN"},
+		{Message: "done", Severity: "INFO"},
+	}}
+
+	summary := summarizeLogs(logs)
+
+	assert.Equal(t, 4, summary.TotalLines)
+	assert.Equal(t, 1, summary.ErrorCount)
+	assert.Equal(t, 1, summary.WarningCount)
+	require.Len(t, summary.Entries, 2)
+	assert.Equal(t, "boom", summary.Entries[0].Message)
+	assert.Equal(t, "careful", summary.Entries[1].Message)
+}
+
+func TestSummarizeLogs_RecentTailWhenClean(t *testing.T) {
+	logs := LogsResult{Entries: []LogEntry{
+		{Message: "one", Severity: "INFO"},
+		{Message: "two", Severity: "INFO"},
+		{Message: "three", Severity: "INFO"},
+	}}
+
+	summary := summarizeLogs(logs)
+
+	assert.Equal(t, 0, summary.ErrorCount)
+	assert.Equal(t, 0, summary.WarningCount)
+	require.Len(t, summary.Entries, 3)
+	assert.Equal(t, "three", summary.Entries[len(summary.Entries)-1].Message)
+}
+
+func TestSummarizeLogs_CapsEntries(t *testing.T) {
+	entries := make([]LogEntry, 0, maxSummarizedLogEntries+10)
+	for i := 0; i < maxSummarizedLogEntries+10; i++ {
+		entries = append(entries, LogEntry{Message: fmt.Sprintf("err-%d", i), Severity: "ERROR"})
+	}
+
+	summary := summarizeLogs(LogsResult{Entries: entries})
+
+	assert.Equal(t, maxSummarizedLogEntries+10, summary.TotalLines)
+	assert.Equal(t, maxSummarizedLogEntries+10, summary.ErrorCount)
+	require.Len(t, summary.Entries, maxSummarizedLogEntries)
+	assert.Equal(t, fmt.Sprintf("err-%d", maxSummarizedLogEntries+9), summary.Entries[len(summary.Entries)-1].Message)
+}
+
 func TestContainerCandidatesForPod(t *testing.T) {
 	pod := &models.Pod{
 		Containers:      []*models.ContainerInfo{{Name: "istio-proxy"}},
@@ -229,14 +279,6 @@ func TestParseArgs_RejectsInvalidLimits(t *testing.T) {
 	}, testKialiInterface())
 	assert.Equal(t, http.StatusBadRequest, code)
 	assert.Contains(t, errMsg, "maxLogPods")
-
-	_, errMsg, code = parseArgs(map[string]any{
-		"namespace":           "bookinfo",
-		"workloadName":        "details-v1",
-		"maxEnvoyConfigDumps": -1,
-	}, testKialiInterface())
-	assert.Equal(t, http.StatusBadRequest, code)
-	assert.Contains(t, errMsg, "maxEnvoyConfigDumps")
 
 	_, errMsg, code = parseArgs(mergeArgs(base, map[string]any{"durationSeconds": maxSnapshotDurationSeconds + 1}), testKialiInterface())
 	assert.Equal(t, http.StatusBadRequest, code)
@@ -294,18 +336,16 @@ func TestParseArgs_RecordsExplicitDirectionAndReporter(t *testing.T) {
 
 func TestCollectPodSources_SkippedForExternalService(t *testing.T) {
 	args := TroubleshootingSnapshotArgs{
-		IncludeLogs:            true,
-		IncludePodPerformance:  true,
-		IncludeEnvoyConfigDump: true,
-		IsExternalService:      true,
+		IncludeLogs:           true,
+		IncludePodPerformance: true,
+		IsExternalService:     true,
 	}
 	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
 
 	collectLogs(testKialiInterface(), args, nil, response)
-	collectPodPerformance(testKialiInterface(), args, nil, response)
-	collectEnvoyConfigDumps(testKialiInterface(), args, nil, response)
+	collectPodPerformance(testKialiInterface(), args, "", nil, response)
 
-	for _, source := range []string{"logs", "podPerformance", "envoyConfigDumps"} {
+	for _, source := range []string{"logs", "podPerformance"} {
 		status, ok := response.Sources[source]
 		require.True(t, ok, "expected status for %s", source)
 		assert.False(t, status.Included)
@@ -313,7 +353,6 @@ func TestCollectPodSources_SkippedForExternalService(t *testing.T) {
 	}
 	assert.Empty(t, response.Logs)
 	assert.Empty(t, response.PodPerformance)
-	assert.Empty(t, response.EnvoyConfigDumps)
 }
 
 func TestSnapshotPerformanceTimeRange(t *testing.T) {
@@ -506,6 +545,32 @@ func TestMatchObservabilityTarget_UnrelatedMeshTargets(t *testing.T) {
 	}
 }
 
+func TestMatchObservabilityTargetByName_ConfiguredComponent(t *testing.T) {
+	conf := testConfForObservabilityMatch()
+	// The configured URL does not match name.namespace: only the component
+	// name identifies the target (e.g. Perses with an external URL and no
+	// in-cluster deployment).
+	conf.ExternalServices.Perses.InternalURL = "https://dashboards.corp.com/perses"
+
+	match := matchObservabilityTargetByName(conf, "", "perses")
+	require.NotNil(t, match)
+	assert.Equal(t, "perses", match.configKey)
+	assert.Equal(t, "Perses", match.component)
+
+	match = matchObservabilityTargetByName(conf, "", "tempo")
+	require.NotNil(t, match)
+	assert.Equal(t, "tracing", match.configKey)
+
+	assert.Nil(t, matchObservabilityTargetByName(conf, "", "productpage"))
+}
+
+func TestMatchObservabilityTargetByName_DisabledNotMatched(t *testing.T) {
+	conf := testConfForObservabilityMatch()
+	conf.ExternalServices.Perses.Enabled = false
+
+	assert.Nil(t, matchObservabilityTargetByName(conf, "", "perses"))
+}
+
 func TestMatchObservabilityTarget_DisabledNotMatched(t *testing.T) {
 	conf := config.NewConfig()
 	conf.ExternalServices.Prometheus.Enabled = false
@@ -586,29 +651,50 @@ func TestSnapshotTargetSummary_CopiesServiceEntry(t *testing.T) {
 
 func TestCollectMeshSources_SkippedForObservabilityOnly(t *testing.T) {
 	args := TroubleshootingSnapshotArgs{
-		IncludeLogs:            true,
-		IncludeMetrics:         true,
-		IncludeGraph:           true,
-		IncludeTraces:          true,
-		IncludePodPerformance:  true,
-		IncludeEnvoyConfigDump: true,
-		IsObservabilityOnly:    true,
+		IncludeLogs:           true,
+		IncludeMetrics:        true,
+		IncludeGraph:          true,
+		IncludeTraces:         true,
+		IncludePodPerformance: true,
+		IsObservabilityOnly:   true,
 	}
 	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
 	ki := testKialiInterface()
 
-	collectMetrics(ki, args, response)
-	collectGraph(ki, args, response)
+	collectMetrics(ki, args, "", response)
+	collectGraph(ki, args, "", response)
 	collectTraces(ki, args, nil, response)
 	collectLogs(ki, args, nil, response)
-	collectPodPerformance(ki, args, nil, response)
-	collectEnvoyConfigDumps(ki, args, nil, response)
+	collectPodPerformance(ki, args, "", nil, response)
 
-	for _, source := range []string{"metrics", "graph", "traces", "logs", "podPerformance", "envoyConfigDumps"} {
+	for _, source := range []string{"metrics", "graph", "traces", "logs", "podPerformance"} {
 		status, ok := response.Sources[source]
 		require.True(t, ok, "expected status for %s", source)
 		assert.False(t, status.Included)
 		assert.Contains(t, status.Reason, "observabilityStack")
+	}
+}
+
+func TestCollectMeshSources_PrometheusUnreachable(t *testing.T) {
+	args := TroubleshootingSnapshotArgs{
+		IncludeMetrics:        true,
+		IncludeGraph:          true,
+		IncludePodPerformance: true,
+	}
+	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
+	ki := testKialiInterface()
+	promErr := "Prometheus health check failed at http://prometheus:9090/-/healthy: connection refused"
+
+	collectMetrics(ki, args, promErr, response)
+	collectGraph(ki, args, promErr, response)
+	collectPodPerformance(ki, args, promErr, nil, response)
+
+	for _, source := range []string{"metrics", "graph", "podPerformance"} {
+		status, ok := response.Sources[source]
+		require.True(t, ok, "expected status for %s", source)
+		assert.False(t, status.Included)
+		assert.Equal(t, "Prometheus is unreachable", status.Reason)
+		assert.Contains(t, response.Errors[source], "connection refused")
 	}
 }
 

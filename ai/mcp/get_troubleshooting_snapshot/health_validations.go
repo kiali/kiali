@@ -32,6 +32,45 @@ func (c *serviceDetailsResult) load(kialiInterface *mcputil.KialiInterface, args
 	return c.details, c.err
 }
 
+func (c *serviceDetailsResult) backsService(workload string) bool {
+	if c == nil || c.details == nil || c.err != nil {
+		return false
+	}
+	for _, item := range c.details.Workloads {
+		if item != nil && item.Name == workload {
+			return true
+		}
+	}
+	return false
+}
+
+// filterValidationsForTarget keeps only the validations of the target itself
+// (the service or the workload). GetValidationsForService/ForWorkload keep
+// every validation of other object kinds cluster-wide, which is far too much
+// data for an LLM response; for services, the validations of the backing
+// workloads are kept as well since they are part of the target's health.
+func filterValidationsForTarget(validations models.IstioValidations, args TroubleshootingSnapshotArgs, serviceDetails *serviceDetailsResult) models.IstioValidations {
+	filtered := models.IstioValidations{}
+	for key, validation := range validations {
+		if validation == nil || key.Namespace != args.Namespace {
+			continue
+		}
+		switch key.ObjectGVK.Kind {
+		case "service":
+			if args.ServiceName != "" && key.Name == args.ServiceName {
+				filtered[key] = validation
+			}
+		case "workload":
+			if args.WorkloadName != "" && key.Name == args.WorkloadName {
+				filtered[key] = validation
+			} else if args.ServiceName != "" && serviceDetails.backsService(key.Name) {
+				filtered[key] = validation
+			}
+		}
+	}
+	return filtered
+}
+
 func collectHealth(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, response *TroubleshootingSnapshotResponse, serviceDetails *serviceDetailsResult) {
 	status := SourceStatus{Enabled: kialiInterface.Conf.ExternalServices.Prometheus.Enabled, Included: false}
 	response.Health = nil
@@ -136,7 +175,7 @@ func collectIstioValidations(kialiInterface *mcputil.KialiInterface, args Troubl
 		}
 	}
 
-	summary := compactIstioValidations(validations)
+	summary := compactIstioValidations(filterValidationsForTarget(validations, args, serviceDetails))
 	response.IstioValidations = &summary
 	status.Included = true
 	response.Sources["validations"] = status
