@@ -653,6 +653,28 @@ func setupTroubleshootingHandler(t *testing.T, enable bool) (http.Handler, *conf
 	return WithFakeAuthInfo(conf, h), conf
 }
 
+func TestTroubleshooting_Disabled(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KialiInternal.Troubleshooting.Enabled = false
+	handler := Troubleshooting(conf, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	mcpHandler := ChatMCP(conf, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+
+	for _, body := range []string{"", `{"action":"Ask","prompt":"Why is traffic failing?"}`} {
+		req := httptest.NewRequest(http.MethodPost, "/api/ai/troubleshooting", strings.NewReader(body))
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		assert.Equal(t, http.StatusNotFound, resp.Code)
+		assert.Contains(t, resp.Body.String(), "Troubleshooting is disabled")
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/chat/mcp/troubleshooting", nil)
+	req = mux.SetURLVars(req, map[string]string{"tool_name": "troubleshooting"})
+	resp := httptest.NewRecorder()
+	mcpHandler.ServeHTTP(resp, req)
+	assert.Equal(t, http.StatusNotFound, resp.Code)
+	assert.Contains(t, resp.Body.String(), "Troubleshooting is disabled")
+}
+
 func TestTroubleshooting_ScanWorksWithoutAI(t *testing.T) {
 	require := require.New(t)
 	require.NoError(mcp.LoadTools())

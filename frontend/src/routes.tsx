@@ -19,6 +19,11 @@ import type { RouteObject } from 'react-router';
 import { WildcardRoute } from 'routes/WildcardRoute';
 import { NamespaceDetailsRoute } from 'routes/NamespaceDetailsRoute';
 import { TroubleshootingPage } from 'pages/Troubleshooting/TroubleshootingPage';
+import { serverConfig } from 'config/ServerConfig';
+
+const TroubleshootingRoute = (): React.JSX.Element =>
+  serverConfig.troubleshootingEnabled === false ? <WildcardRoute /> : <TroubleshootingPage />;
+
 /**
  * Return array of objects that describe vertical menu
  * @return {array}
@@ -89,7 +94,7 @@ const navMenuItems: MenuItem[] = [
 const pathRoutes: RouteObject[] = [
   {
     path: `/${Paths.TROUBLESHOOTING}`,
-    element: <TroubleshootingPage />
+    element: <TroubleshootingRoute />
   },
   {
     path: `/${Paths.OVERVIEW}`,
