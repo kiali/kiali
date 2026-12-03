@@ -362,7 +362,7 @@ Without these permissions, the AI assistant will return a message indicating tha
 
 ### 13. `get_troubleshooting_snapshot`
 
-Returns one time-scoped troubleshooting snapshot for a workload, service, External Service, or observability stack component (Prometheus, Grafana, Perses, Tempo/Jaeger). The tool calls Kiali's internal business, graph, tracing, log, and Envoy proxy services directly, aggregating the target's logs and Istio metrics, namespace traffic topology, distributed traces, and a current Envoy config dump. Metrics, topology, and traces are included only when their corresponding backends are enabled; traces are omitted when tracing is disabled. This is the preferred first tool for workload and service diagnostics.
+Returns one time-scoped troubleshooting snapshot for a workload, service, External Service, or observability stack component (Prometheus, Grafana, Perses, Tempo/Jaeger). The tool calls Kiali's internal business, graph, tracing, log, and Envoy proxy services directly, aggregating Kiali workload/service health, Istio config validations related to the target, logs, Istio metrics, namespace traffic topology, distributed traces, and a current Envoy config dump. Health and metrics require Prometheus; topology requires Prometheus; traces are omitted when tracing is disabled. Validations use Kiali's validation cache and do not require Prometheus. This is the preferred first tool for workload and service diagnostics.
 
 External Services (ServiceEntry-backed services, addressed by any of their hosts) have no pods of their own: logs, pod performance, and Envoy config dumps are skipped with an explanatory reason, and the snapshot includes the backing ServiceEntry definition (`target.serviceEntry`: hosts, location, resolution). Because external destinations have no sidecar reporting telemetry, metrics default to `reporter=source` for these targets unless overridden.
 
@@ -377,7 +377,7 @@ When the target resolves to a configured observability integration (its `name.na
 - `serviceName` (string, optional): Target service. Can be a Kubernetes service, an External Service (any host of a ServiceEntry in the namespace), or an observability stack component (e.g. the Prometheus service). Provide exactly one of `workloadName` or `serviceName`.
 - `clusterName` (string, optional): Cluster name.
 - `graphType` (string, optional): `"versionedApp"` (default), `"app"`, `"service"`, or `"workload"`.
-- `includeLogs`, `includeMetrics`, `includeGraph`, `includeTraces`, `includeEnvoyConfigDump` (boolean, optional): Source selectors. All default to `true`.
+- `includeHealth`, `includeValidations`, `includeLogs`, `includeMetrics`, `includeGraph`, `includeTraces`, `includeEnvoyConfigDump` (boolean, optional): Source selectors. All default to `true`.
 - `maxLogPods`, `maxEnvoyConfigDumps` (integer, optional): Bounds for high-cardinality targets. Defaults are `3` and `1`.
 
 **Returns**: A structured snapshot with `target`, per-source status, and the collected data. Envoy config dumps come from the live proxy admin endpoint and therefore represent the current proxy state, not a historical state at `to`; the response includes this limitation as a warning.
