@@ -2,16 +2,19 @@ import { expect } from '@playwright/test';
 import { test } from '../../fixtures/kialiFixtures';
 import { core1, smokeAndCore1 } from '../../utils/suite-tags';
 
+const isOssmc = (): boolean => process.env.PLAYWRIGHT_OSSMC === 'true';
+
 test.describe('Kiali appearance settings', () => {
+  // The preferences modal is opened from the Kiali masthead user dropdown,
+  // which is not rendered in the OSSMC console kiosk (the console provides the masthead).
+  test.skip(isOssmc(), 'Kiali appearance preferences are not reachable in the OSSMC console');
+
   test.beforeEach(async ({ overviewPage, appearancePage }) => {
     await overviewPage.open();
     await appearancePage.resetToDefaults();
   });
 
-  test('User can switch between light and dark color schemes', smokeAndCore1, async ({
-    page,
-    appearancePage
-  }) => {
+  test('User can switch between light and dark color schemes', smokeAndCore1, async ({ page, appearancePage }) => {
     const html = page.locator('html');
     await expect(html).not.toHaveClass(/pf-v6-theme-dark/);
 
