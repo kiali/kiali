@@ -40,11 +40,29 @@ func Execute(ki *mcputil.KialiInterface, args map[string]any) (any, int) {
 	return problems, http.StatusOK
 }
 
+func isMultiCluster(ki *mcputil.KialiInterface) bool {
+	if ki == nil || ki.Discovery == nil {
+		return false
+	}
+	clusters := ki.Discovery.Clusters()
+	if len(clusters) <= 1 {
+		return false
+	}
+	accessible := 0
+	for _, c := range clusters {
+		if c.Accessible {
+			accessible++
+		}
+	}
+	return accessible > 1
+}
+
 func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSummaryFormatted, cluster, namespace string) []Problem {
 	seenTargets := make(map[string]bool)
+	multiCluster := isMultiCluster(ki)
 	var problems []Problem
 
-	problems = append(problems, controlPlaneProblems(summary.Components.ControlPlane, cluster, seenTargets)...)
+	problems = append(problems, controlPlaneProblems(summary.Components.ControlPlane, cluster, multiCluster, seenTargets)...)
 
 	// Data-plane resource lists, Istio config/validations, Ambient policy checks, and traffic graph queries
 	// hit Kiali caches/APIs. Run them together and share one lookup semaphore so a large mesh does not
@@ -64,19 +82,19 @@ func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSum
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
-		dataPlane = dataPlaneProblems(ki, summary.Components.DataPlane, summary.Environment.IstioVersion, nsMeta, cluster, namespace, seenTargets, sem)
+		dataPlane = dataPlaneProblems(ki, summary.Components.DataPlane, summary.Environment.IstioVersion, nsMeta, cluster, namespace, multiCluster, seenTargets, sem)
 	}()
 	go func() {
 		defer wg.Done()
-		istio = istioProblems(ki, cluster, namespace)
+		istio = istioProblems(ki, cluster, namespace, multiCluster)
 	}()
 	go func() {
 		defer wg.Done()
-		ambient = ambientPolicyProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, sem)
+		ambient = ambientPolicyProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, multiCluster, sem)
 	}()
 	go func() {
 		defer wg.Done()
-		traffic, plaintext, promScrape = trafficGraphProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, sem)
+		traffic, plaintext, promScrape = trafficGraphProblems(ki, summary.Components.DataPlane.MonitoredNamespaces, cluster, namespace, multiCluster, sem)
 	}()
 	wg.Wait()
 
@@ -87,12 +105,12 @@ func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSum
 	problems = append(problems, plaintext...)
 	problems = append(problems, traffic...)
 	problems = append(problems, observabilityProblems(summary.Components.ObservabilityStack, summary.CriticalAlerts, promScrape, seenTargets)...)
-	problems = append(problems, connectivityProblems(summary.ConnectivityGraph, summary.CriticalAlerts, cluster, namespace, seenTargets)...)
+	problems = append(problems, connectivityProblems(summary.ConnectivityGraph, summary.CriticalAlerts, cluster, namespace, multiCluster, seenTargets)...)
 
 	return problems
 }
 
-func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster string, seenTargets map[string]bool) []Problem {
+func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster string, multiCluster bool, seenTargets map[string]bool) []Problem {
 	var problems []Problem
 	for _, node := range cp.Nodes {
 		if cluster != "" && node.Cluster != "" && node.Cluster != cluster {
@@ -111,7 +129,7 @@ func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster st
 			nodeCluster = cluster
 		}
 		p := newProblemWithSeverity(
-			controlPlaneNodeID(node.Cluster, node.Namespace, node.Name),
+			controlPlaneNodeID(nodeCluster, node.Namespace, node.Name),
 			CategoryControlPlane,
 			RuleControlPlaneUnhealthy,
 			fmt.Sprintf("Control plane component is %s", node.Status),
@@ -130,14 +148,14 @@ func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster st
 		}
 		p.SuggestedPrompt = fmt.Sprintf(
 			"Analyze why control plane component %s (cluster %q) is reporting status %q. Use get_mesh_status and get_logs (in namespace %q for workload %q with severity=\"ERROR,WARN\") to identify the root cause.",
-			target, node.Cluster, node.Status, node.Namespace, node.Name,
+			target, nodeCluster, node.Status, node.Namespace, node.Name,
 		)
 		problems = append(problems, p)
 	}
 	if len(problems) == 0 && !isHealthyStatus(cp.Status) {
 		markSeen(seenTargets, "istiod", "control plane")
 		p := newProblemWithSeverity(
-			idControlPlaneStatus,
+			controlPlaneStatusID(idCluster(multiCluster, cluster)),
 			CategoryControlPlane,
 			RuleControlPlaneStatus,
 			fmt.Sprintf("Control plane is %s", cp.Status),
@@ -163,6 +181,7 @@ func dataPlaneProblems(
 	controlPlaneVersion string,
 	nsMeta map[string]namespaceMetadata,
 	cluster, namespace string,
+	multiCluster bool,
 	seenTargets map[string]bool,
 	sem chan struct{},
 ) []Problem {
@@ -234,18 +253,19 @@ func dataPlaneProblems(
 		}
 		problems = append(problems, namespaceFindings(nsProb, found[i], nil)...)
 	}
-	problems = append(problems, buildZtunnelProblems(dp.Ztunnel, cluster, seenTargets)...)
+	problems = append(problems, buildZtunnelProblems(dp.Ztunnel, cluster, multiCluster, seenTargets)...)
 	return problems
 }
 
-func buildZtunnelProblems(ztunnel *get_mesh_status.MeshSummaryZtunnel, cluster string, seenTargets map[string]bool) []Problem {
+func buildZtunnelProblems(ztunnel *get_mesh_status.MeshSummaryZtunnel, cluster string, multiCluster bool, seenTargets map[string]bool) []Problem {
 	if ztunnel == nil {
 		return nil
 	}
+	ztunnelCluster := idCluster(multiCluster, cluster)
 	var problems []Problem
 	if !isHealthyStatus(ztunnel.DaemonSet.Status) {
 		p := newProblemWithSeverity(
-			idDataPlaneZtunnelDS,
+			dataPlaneZtunnelDSID(ztunnelCluster),
 			CategoryDataPlane,
 			RuleDataPlaneZtunnelDS,
 			fmt.Sprintf("ztunnel DaemonSet is %s", ztunnel.DaemonSet.Status),
@@ -272,7 +292,7 @@ func buildZtunnelProblems(ztunnel *get_mesh_status.MeshSummaryZtunnel, cluster s
 			target = fmt.Sprintf("Pod: ztunnel/%s (node %s)", pod.Name, pod.Node)
 		}
 		p := newProblemWithSeverity(
-			dataPlaneZtunnelPodID(pod.Name),
+			dataPlaneZtunnelPodID(ztunnelCluster, pod.Name),
 			CategoryDataPlane,
 			RuleDataPlaneZtunnelPod,
 			"ztunnel pod is not ready",
@@ -344,7 +364,7 @@ func observabilityProblems(obs get_mesh_status.MeshSummaryObservabilityStack, al
 	return problems
 }
 
-func connectivityProblems(edges []get_mesh_status.MeshSummaryEdge, alerts []get_mesh_status.MeshSummaryCriticalAlert, cluster, namespace string, seenTargets map[string]bool) []Problem {
+func connectivityProblems(edges []get_mesh_status.MeshSummaryEdge, alerts []get_mesh_status.MeshSummaryCriticalAlert, cluster, namespace string, multiCluster bool, seenTargets map[string]bool) []Problem {
 	var problems []Problem
 	for _, edge := range edges {
 		if isHealthyStatus(edge.Status) {
@@ -382,7 +402,7 @@ func connectivityProblems(edges []get_mesh_status.MeshSummaryEdge, alerts []get_
 			edgeCluster = cluster
 		}
 		p := newProblemWithSeverity(
-			connectivityEdgeID(edge.From, edge.To),
+			connectivityEdgeID(idCluster(multiCluster, edgeCluster), edge.From, edge.To),
 			CategoryConnectivity,
 			RuleConnectivityUnhealthy,
 			fmt.Sprintf("Connectivity to %s is %s", edge.To, edge.Status),

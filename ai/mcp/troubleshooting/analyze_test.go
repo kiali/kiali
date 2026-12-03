@@ -128,7 +128,7 @@ func TestIstioProblemsFromTargets(t *testing.T) {
 		},
 	}
 
-	problems := istioProblemsFromTargets("Kubernetes", targets, validations)
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
 	require.Len(t, problems, 3)
 
 	// Invalid object is ordered first (critical)
@@ -196,7 +196,7 @@ func TestIstioProblems_ValidObjectStaysWarningEvenWithAnErrorCheck(t *testing.T)
 		},
 	}
 
-	problems := istioProblemsFromTargets("Kubernetes", targets, validations)
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
 	require.Len(t, problems, 1)
 	assert.Equal(t, SeverityWarning, problems[0].Severity)
 	assert.Equal(t, SeverityCritical, problems[0].Checks[0].Severity)
@@ -218,7 +218,7 @@ func TestIstioProblems_InvalidObjectIsCriticalEvenWhenChecksAreWarnings(t *testi
 		},
 	}
 
-	problems := istioProblemsFromTargets("Kubernetes", targets, validations)
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
 	require.Len(t, problems, 1)
 	p := problems[0]
 	assert.Equal(t, "istio-bookinfo-networking.istio.io-virtualservice-reviews", p.ID)
@@ -393,7 +393,7 @@ func TestProblemsFromAmbientAnalysis(t *testing.T) {
 		},
 	}
 
-	problems := problemsFromAmbientAnalysis("Kubernetes", analysis)
+	problems := problemsFromAmbientAnalysis("Kubernetes", false, analysis)
 	require.Len(t, problems, 2)
 
 	assert.Equal(t, "sec-ambient-bookinfo-authorizationpolicy-allow-get", problems[0].ID)
@@ -493,7 +493,7 @@ func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
 			TargetNamespace: "bookinfo",
 		},
 	}
-	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "Kubernetes", edges, nil)
+	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, edges, nil)
 	require.Len(t, traffic, 1)
 	assert.Equal(t, "bookinfo", traffic[0].Namespace)
 	assert.Equal(t, "Kubernetes", traffic[0].Cluster)
@@ -518,15 +518,20 @@ func TestBuildZtunnelProblems_IncludesUnreadyPods(t *testing.T) {
 		},
 	}
 
-	problems := buildZtunnelProblems(ztunnel, "Kubernetes", map[string]bool{})
+	problems := buildZtunnelProblems(ztunnel, "Kubernetes", false, map[string]bool{})
 	require.Len(t, problems, 2)
-	assert.Equal(t, idDataPlaneZtunnelDS, problems[0].ID)
+	assert.Equal(t, "dp-ztunnel-ds", problems[0].ID)
 	assert.Equal(t, RuleDataPlaneZtunnelDS, problems[0].RuleID)
 	assert.Equal(t, SeverityWarning, problems[0].Severity)
 	assert.Equal(t, "dp-ztunnel-pod-ztunnel-node2", problems[1].ID)
 	assert.Equal(t, RuleDataPlaneZtunnelPod, problems[1].RuleID)
 	assert.Equal(t, SeverityCritical, problems[1].Severity)
 	assert.Contains(t, problems[1].Target, "worker-2")
+
+	mcProblems := buildZtunnelProblems(ztunnel, "west", true, map[string]bool{})
+	require.Len(t, mcProblems, 2)
+	assert.Equal(t, "dp-west-ztunnel-ds", mcProblems[0].ID)
+	assert.Equal(t, "dp-west-ztunnel-pod-ztunnel-node2", mcProblems[1].ID)
 }
 
 func TestFilterRedundantAppProblems(t *testing.T) {
@@ -587,11 +592,16 @@ func TestIstioProblems_DistinctIDsForSameNamedIstioAndK8sGateway(t *testing.T) {
 		},
 	}
 
-	problems := istioProblemsFromTargets("Kubernetes", targets, validations)
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
 	require.Len(t, problems, 2)
 	assert.Equal(t, "istio-bookinfo-gateway.networking.k8s.io-gateway-bookinfo-gateway", problems[0].ID)
 	assert.Equal(t, "istio-bookinfo-networking.istio.io-gateway-bookinfo-gateway", problems[1].ID)
 	assert.NotEqual(t, problems[0].ID, problems[1].ID)
+
+	mcProblems := istioProblemsFromTargets("west", true, targets, models.IstioValidations{})
+	require.Len(t, mcProblems, 2)
+	assert.Equal(t, "istio-west-bookinfo-gateway.networking.k8s.io-gateway-bookinfo-gateway", mcProblems[0].ID)
+	assert.Equal(t, "istio-west-bookinfo-networking.istio.io-gateway-bookinfo-gateway", mcProblems[1].ID)
 }
 
 func TestTrafficGraphProblems_RecoversFromNewOptionsPanic(t *testing.T) {
@@ -620,10 +630,49 @@ func TestTrafficGraphProblems_RecoversFromNewOptionsPanic(t *testing.T) {
 			[]get_mesh_status.MeshSummaryMonitoredNamespace{{Cluster: "Kubernetes", Name: "missing-namespace"}},
 			"Kubernetes",
 			"",
+			false,
 			nil,
 		)
 	})
 	assert.Empty(t, traffic)
 	assert.Empty(t, plaintext)
 	assert.Empty(t, promScrape)
+}
+
+func TestMultiClusterIDs_IncludeClusterName(t *testing.T) {
+	edges := []trafficEdgeInput{
+		{
+			Health:          "Failure",
+			MTLS:            false,
+			Protocol:        "http",
+			Source:          "productpage (v1)",
+			SourceNamespace: "bookinfo",
+			Target:          "reviews (v2)",
+			TargetNamespace: "bookinfo",
+		},
+	}
+	traffic, plaintext, prom := problemsFromTrafficEdges("mesh", "west", true, edges, map[string]string{"health": "timeout"})
+	require.Len(t, traffic, 1)
+	assert.Equal(t, "traffic-edge-west-bookinfo-productpage-v1-reviews-v2", traffic[0].ID)
+	require.Len(t, plaintext, 1)
+	assert.Equal(t, "sec-plaintext-west-bookinfo-productpage-v1-reviews-v2", plaintext[0].ID)
+	require.Len(t, prom, 1)
+	assert.Equal(t, "obs-west-prometheus-health", prom[0].ID)
+
+	ambient := problemsFromAmbientAnalysis("west", true, analyze_ambient_policies.PolicyAnalysisResponse{
+		Namespaces: []analyze_ambient_policies.NamespaceAnalysis{{
+			NamespaceStatus: analyze_ambient_policies.NamespaceAmbientStatus{
+				Cluster:   "west",
+				IsAmbient: true,
+				Name:      "bookinfo",
+			},
+			Policies: []analyze_ambient_policies.AnalyzedPolicy{{
+				ConfigType:    "AuthorizationPolicy",
+				Name:          "allow-get",
+				NeedsWaypoint: true,
+			}},
+		}},
+	})
+	require.Len(t, ambient, 1)
+	assert.Equal(t, "sec-ambient-west-bookinfo-authorizationpolicy-allow-get", ambient[0].ID)
 }
