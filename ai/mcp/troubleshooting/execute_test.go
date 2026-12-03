@@ -7,7 +7,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kiali/kiali/ai/mcp/get_mesh_status"
+	"github.com/kiali/kiali/ai/mcputil"
+	"github.com/kiali/kiali/cache"
+	"github.com/kiali/kiali/config"
+	"github.com/kiali/kiali/istio"
 	"github.com/kiali/kiali/kubernetes"
+	"github.com/kiali/kiali/kubernetes/kubetest"
 )
 
 func TestCollectProblems_UnreachableObservabilityAndConnectivity(t *testing.T) {
@@ -151,4 +156,77 @@ func TestIsHealthyStatus(t *testing.T) {
 	assert.False(t, isHealthyStatus("Unreachable"))
 	assert.False(t, isHealthyStatus("UNHEALTHY"))
 	assert.False(t, isHealthyStatus("DEGRADED"))
+}
+
+func TestIsMultiCluster(t *testing.T) {
+	assert.False(t, isMultiCluster(nil))
+	assert.False(t, isMultiCluster(&mcputil.KialiInterface{}))
+
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "east"
+	config.Set(conf)
+
+	singleClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
+		"east": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+	})
+	singleCache := cache.NewTestingCacheWithClients(t, singleClients, *conf)
+	singleDiscovery := istio.NewDiscovery(singleClients, singleCache, conf)
+	assert.False(t, isMultiCluster(&mcputil.KialiInterface{Conf: conf, Discovery: singleDiscovery}))
+
+	multiClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
+		"east": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+		"west": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+	})
+	multiCache := cache.NewTestingCacheWithClients(t, multiClients, *conf)
+	multiDiscovery := istio.NewDiscovery(multiClients, multiCache, conf)
+	assert.True(t, isMultiCluster(&mcputil.KialiInterface{Conf: conf, Discovery: multiDiscovery}))
+}
+
+func TestMultiClusterProblems_IncludeClusterInIDs(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "east"
+	config.Set(conf)
+
+	multiClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
+		"east": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+		"west": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+	})
+	multiCache := cache.NewTestingCacheWithClients(t, multiClients, *conf)
+	multiDiscovery := istio.NewDiscovery(multiClients, multiCache, conf)
+	ki := &mcputil.KialiInterface{Conf: conf, Discovery: multiDiscovery}
+
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
+				Status: "DEGRADED",
+			},
+			DataPlane: get_mesh_status.MeshSummaryDataPlane{
+				Ztunnel: &get_mesh_status.MeshSummaryZtunnel{
+					DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{
+						DesiredPods: 2,
+						ReadyPods:   1,
+						Status:      "DEGRADED",
+					},
+					Pods: []get_mesh_status.MeshSummaryZtunnelPod{
+						{Name: "ztunnel-node2", Node: "worker-2", Phase: "CrashLoopBackOff", Ready: false},
+					},
+				},
+			},
+			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
+				Grafana:    kubernetes.ComponentHealthy,
+				Prometheus: kubernetes.ComponentHealthy,
+			},
+		},
+		ConnectivityGraph: []get_mesh_status.MeshSummaryEdge{
+			{From: "istio-system/kiali", Status: kubernetes.ComponentUnreachable, To: "bookinfo/reviews"},
+		},
+	}
+
+	problems := collectProblems(ki, summary, "west", "")
+	require.Len(t, problems, 4)
+
+	assert.Equal(t, "cp-west-status", problems[0].ID)
+	assert.Equal(t, "dp-west-ztunnel-ds", problems[1].ID)
+	assert.Equal(t, "dp-west-ztunnel-pod-ztunnel-node2", problems[2].ID)
+	assert.Equal(t, "conn-west-istio-system-kiali-bookinfo-reviews", problems[3].ID)
 }

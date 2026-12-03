@@ -203,7 +203,7 @@ func namespaceMTLSProblems(
 
 // istioProblems lists Istio objects that fail validation, were not validated, or are valid but still have checks.
 // It queries IstioConfigList and Validations once per scan instead of fetching per-object details.
-func istioProblems(ki *mcputil.KialiInterface, cluster, namespace string) []Problem {
+func istioProblems(ki *mcputil.KialiInterface, cluster, namespace string, multiCluster bool) []Problem {
 	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil {
 		return nil
 	}
@@ -273,7 +273,7 @@ func istioProblems(ki *mcputil.KialiInterface, cluster, namespace string) []Prob
 	}
 
 	targets := collectIstioTargets(istioConfig)
-	problems := istioProblemsFromTargets(cluster, targets, validations)
+	problems := istioProblemsFromTargets(cluster, multiCluster, targets, validations)
 	return problems
 }
 
@@ -401,9 +401,10 @@ func collectIstioTargets(cfg *models.IstioConfigList) []istioObjectTarget {
 	return targets
 }
 
-func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, validations models.IstioValidations) []Problem {
+func istioProblemsFromTargets(cluster string, multiCluster bool, targets []istioObjectTarget, validations models.IstioValidations) []Problem {
 	var critical []Problem
 	var warnings []Problem
+	clusterID := idCluster(multiCluster, cluster)
 
 	for _, target := range targets {
 		key := models.IstioValidationKey{
@@ -430,7 +431,7 @@ func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, valid
 		}
 
 		if !ok || validation == nil {
-			p := istioNotValidatedProblem(cluster, target.Namespace, target.Kind, target.Name, istioObjectID(target.Namespace, target.Group, target.Kind, target.Name))
+			p := istioNotValidatedProblem(cluster, target.Namespace, target.Kind, target.Name, istioObjectID(clusterID, target.Namespace, target.Group, target.Kind, target.Name))
 			p.IstioObject = objRef
 			p.Resource = resRef
 			attachIstioAnalyzeAction(&p)
@@ -443,7 +444,7 @@ func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, valid
 			if len(checks) == 0 {
 				continue
 			}
-			p := validIstioObjectProblem(cluster, target.Namespace, target.Group, target.Kind, target.Name, checks)
+			p := validIstioObjectProblem(cluster, clusterID, target.Namespace, target.Group, target.Kind, target.Name, checks)
 			p.IstioObject = objRef
 			p.Resource = resRef
 			attachIstioAnalyzeAction(&p)
@@ -452,7 +453,7 @@ func istioProblemsFromTargets(cluster string, targets []istioObjectTarget, valid
 		}
 
 		// The validation marks the object invalid, so the problem is critical even when every check is a warning.
-		p := istioObjectProblem(cluster, target.Namespace, target.Group, target.Kind, target.Name, checks)
+		p := istioObjectProblem(cluster, clusterID, target.Namespace, target.Group, target.Kind, target.Name, checks)
 		p.IstioObject = objRef
 		p.Resource = resRef
 		attachIstioAnalyzeAction(&p)
@@ -1264,6 +1265,7 @@ func ambientPolicyProblems(
 	ki *mcputil.KialiInterface,
 	monitored []get_mesh_status.MeshSummaryMonitoredNamespace,
 	cluster, namespace string,
+	multiCluster bool,
 	sem chan struct{},
 ) []Problem {
 	if ki == nil {
@@ -1304,10 +1306,10 @@ func ambientPolicyProblems(
 	if !ok {
 		return nil
 	}
-	return problemsFromAmbientAnalysis(cluster, typed)
+	return problemsFromAmbientAnalysis(cluster, multiCluster, typed)
 }
 
-func problemsFromAmbientAnalysis(cluster string, analysis analyze_ambient_policies.PolicyAnalysisResponse) []Problem {
+func problemsFromAmbientAnalysis(cluster string, multiCluster bool, analysis analyze_ambient_policies.PolicyAnalysisResponse) []Problem {
 	var problems []Problem
 	for _, nsAnalysis := range analysis.Namespaces {
 		if !nsAnalysis.NamespaceStatus.IsAmbient {
@@ -1323,7 +1325,7 @@ func problemsFromAmbientAnalysis(cluster string, analysis analyze_ambient_polici
 				continue
 			}
 			target := fmt.Sprintf("%s: %s/%s", policy.ConfigType, ns, policy.Name)
-			id := securityAmbientPolicyID(ns, policy.ConfigType, policy.Name)
+			id := securityAmbientPolicyID(idCluster(multiCluster, nsCluster), ns, policy.ConfigType, policy.Name)
 			sev := SeverityWarning
 			ruleID := RuleSecurityAmbientWarning
 			title := fmt.Sprintf("Ambient policy warning on %s", policy.ConfigType)
@@ -1392,6 +1394,7 @@ func trafficGraphProblems(
 	ki *mcputil.KialiInterface,
 	monitored []get_mesh_status.MeshSummaryMonitoredNamespace,
 	cluster, namespace string,
+	multiCluster bool,
 	sem chan struct{},
 ) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
 	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil {
@@ -1435,7 +1438,7 @@ func trafficGraphProblems(
 	if scopeLabel == "" {
 		scopeLabel = "mesh"
 	}
-	return problemsFromTrafficEdges(scopeLabel, cluster, edges, graphErrs)
+	return problemsFromTrafficEdges(scopeLabel, cluster, multiCluster, edges, graphErrs)
 }
 
 func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, graphReq *http.Request) (edges []trafficEdgeInput, errors map[string]string) {
@@ -1558,13 +1561,14 @@ func problemsFromTrafficGraph(scopeLabel string, graphResp get_mesh_traffic_grap
 			Throughput:     edge.Throughput,
 		})
 	}
-	return problemsFromTrafficEdges(scopeLabel, "", edges, graphResp.Errors)
+	return problemsFromTrafficEdges(scopeLabel, "", false, edges, graphResp.Errors)
 }
 
-func problemsFromTrafficEdges(scopeLabel, cluster string, edges []trafficEdgeInput, errs map[string]string) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
+func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, edges []trafficEdgeInput, errs map[string]string) (trafficProblems, plaintextProblems, promScrapeProblems []Problem) {
+	clusterID := idCluster(multiCluster, cluster)
 	if errMsg, ok := errs["health"]; ok && strings.TrimSpace(errMsg) != "" {
 		p := newProblemWithSeverity(
-			observabilityComponentID("prometheus-health"),
+			prometheusHealthID(clusterID),
 			CategoryObservabilityStack,
 			RuleObservabilityPromHealth,
 			"Prometheus health query failed",
@@ -1615,7 +1619,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, edges []trafficEdgeInp
 		// 1. BlackHoleCluster / PassthroughCluster egress calls
 		if strings.EqualFold(edge.Target, "BlackHoleCluster") {
 			p := newProblemWithSeverity(
-				trafficEgressID(edgeScope, edge.Source, "BlackHoleCluster"),
+				trafficEgressID(clusterID, edgeScope, edge.Source, "BlackHoleCluster"),
 				CategoryTraffic,
 				RuleTrafficBlackHole,
 				"Outbound traffic blocked by BlackHoleCluster",
@@ -1636,7 +1640,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, edges []trafficEdgeInp
 		}
 		if strings.EqualFold(edge.Target, "PassthroughCluster") {
 			p := newProblemWithSeverity(
-				trafficEgressID(edgeScope, edge.Source, "PassthroughCluster"),
+				trafficEgressID(clusterID, edgeScope, edge.Source, "PassthroughCluster"),
 				CategoryTraffic,
 				RuleTrafficPassthrough,
 				"Unregistered outbound traffic (PassthroughCluster)",
@@ -1663,7 +1667,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, edges []trafficEdgeInp
 				proto = "Traffic"
 			}
 			p := newProblemWithSeverity(
-				trafficEdgeID(edgeScope, edge.Source, edge.Target),
+				trafficEdgeID(clusterID, edgeScope, edge.Source, edge.Target),
 				CategoryTraffic,
 				RuleTrafficEdgeUnhealthy,
 				fmt.Sprintf("%s traffic is %s", proto, edge.Health),
@@ -1683,7 +1687,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, edges []trafficEdgeInp
 		} else if edge.ResponseTimeMs >= highLatencyThresholdMs {
 			// 3. High latency spike on otherwise healthy edge
 			p := newProblemWithSeverity(
-				trafficLatencyID(edgeScope, edge.Source, edge.Target),
+				trafficLatencyID(clusterID, edgeScope, edge.Source, edge.Target),
 				CategoryTraffic,
 				RuleTrafficHighLatency,
 				"High response latency",
@@ -1705,7 +1709,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, edges []trafficEdgeInp
 		// 4. Plaintext traffic between internal mesh nodes
 		if !edge.MTLS && !strings.EqualFold(edge.Source, "unknown") && !strings.EqualFold(edge.Target, "unknown") {
 			p := newProblemWithSeverity(
-				securityPlaintextEdgeID(edgeScope, edge.Source, edge.Target),
+				securityPlaintextEdgeID(clusterID, edgeScope, edge.Source, edge.Target),
 				CategorySecurity,
 				RuleSecurityPlaintextEdge,
 				"Plaintext traffic detected",
@@ -1745,13 +1749,13 @@ func resourceLabel(resourceType, kind string) string {
 	}
 }
 
-func istioObjectProblem(cluster, namespace, group, kind, name string, checks []ValidationCheck) Problem {
+func istioObjectProblem(cluster, idClusterName, namespace, group, kind, name string, checks []ValidationCheck) Problem {
 	target := fmt.Sprintf("%s: %s/%s", kind, namespace, name)
 	return Problem{
 		Category:  CategoryIstioObjects,
 		Checks:    checks,
 		Cluster:   cluster,
-		ID:        istioObjectID(namespace, group, kind, name),
+		ID:        istioObjectID(idClusterName, namespace, group, kind, name),
 		Impact:    fmt.Sprintf("%s %q in namespace %q fails validation.", kind, name, namespace),
 		Namespace: namespace,
 		Problem:   fmt.Sprintf("%s %q fails validation", kind, name),
@@ -1769,8 +1773,8 @@ func istioObjectProblem(cluster, namespace, group, kind, name string, checks []V
 	}
 }
 
-func validIstioObjectProblem(cluster, namespace, group, kind, name string, checks []ValidationCheck) Problem {
-	p := istioObjectProblem(cluster, namespace, group, kind, name, checks)
+func validIstioObjectProblem(cluster, idClusterName, namespace, group, kind, name string, checks []ValidationCheck) Problem {
+	p := istioObjectProblem(cluster, idClusterName, namespace, group, kind, name, checks)
 	p.Impact = fmt.Sprintf("%s %q in namespace %q is valid but has warning validation checks.", kind, name, namespace)
 	p.Problem = fmt.Sprintf("%s %q has validation checks", kind, name)
 	p.RuleID = RuleIstioValidationWarning
