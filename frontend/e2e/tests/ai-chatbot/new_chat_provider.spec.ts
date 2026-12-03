@@ -131,6 +131,7 @@ test.describe('AI chatbot new chat and provider', () => {
       await aiChatbotPage.expectNewChatModalOpen();
       await aiChatbotPage.confirmNewChatModal();
       await aiChatbotPage.expectNewChatModalClosed();
+      await aiChatbotPage.closeAiSettings();
       await aiChatbotPage.expectWelcomeMessage();
       await aiChatbotPage.expectNotContainText('Of course.');
       await aiChatbotPage.expectHeaderShowsProvider(SECOND_PROVIDER_NAME);

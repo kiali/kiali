@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from '../../fixtures/kialiFixtures';
 import {
+  mockChatAiResponse,
   mockChatAiServerError,
   mockChatAiStreamError,
   waitForChatAiPost,
@@ -51,7 +52,6 @@ test.describe('AI chatbot errors and interaction modes', () => {
   test('The user can switch from ask mode to troubleshoot mode', aiChatbotOnly, async ({ aiChatbotPage }) => {
     await aiChatbotPage.open();
     await aiChatbotPage.expectInteractionMode('ask');
-    await aiChatbotPage.openInteractionModeDropdown();
     await aiChatbotPage.selectInteractionMode('troubleshoot');
     await aiChatbotPage.expectInteractionMode('troubleshoot');
     await aiChatbotPage.expectMessagePlaceholder('Describe the issue...');
@@ -59,10 +59,8 @@ test.describe('AI chatbot errors and interaction modes', () => {
 
   test('The user can switch from troubleshoot mode to ask mode', aiChatbotOnly, async ({ aiChatbotPage }) => {
     await aiChatbotPage.open();
-    await aiChatbotPage.openInteractionModeDropdown();
     await aiChatbotPage.selectInteractionMode('troubleshoot');
     await aiChatbotPage.expectInteractionMode('troubleshoot');
-    await aiChatbotPage.openInteractionModeDropdown();
     await aiChatbotPage.selectInteractionMode('ask');
     await aiChatbotPage.expectInteractionMode('ask');
     await aiChatbotPage.expectMessagePlaceholder('Ask a question...');
@@ -70,7 +68,6 @@ test.describe('AI chatbot errors and interaction modes', () => {
 
   test('The interaction mode is sent with chat requests', aiChatbotOnly, async ({ aiChatbotPage }) => {
     await aiChatbotPage.open();
-    await aiChatbotPage.openInteractionModeDropdown();
     await aiChatbotPage.selectInteractionMode('troubleshoot');
     const capture: ChatRequestCapture = {};
     await aiChatbotPage.sendMessage('What is wrong with my services?', mockPayload, { capture });
@@ -83,7 +80,6 @@ test.describe('AI chatbot errors and interaction modes', () => {
     aiChatbotOnly,
     async ({ aiChatbotPage }) => {
       await aiChatbotPage.open();
-      await aiChatbotPage.openInteractionModeDropdown();
       await aiChatbotPage.selectInteractionMode('troubleshoot');
       await aiChatbotPage.expectInteractionMode('troubleshoot');
       await aiChatbotPage.clickToggle();
@@ -95,16 +91,31 @@ test.describe('AI chatbot errors and interaction modes', () => {
     }
   );
 
+  test('The troubleshoot mode switch is available in the chatbot', aiChatbotOnly, async ({ aiChatbotPage }) => {
+    await aiChatbotPage.open();
+    await aiChatbotPage.expectTroubleshootModeSwitchVisible();
+  });
+
   test(
-    'The interaction mode dropdown shows both ask and troubleshoot options',
+    'Switching interaction mode during an active conversation resets the chat and shows a mode divider',
     aiChatbotOnly,
-    async ({ aiChatbotPage }) => {
+    async ({ page, aiChatbotPage }) => {
       await aiChatbotPage.open();
-      await aiChatbotPage.openInteractionModeDropdown();
-      await aiChatbotPage.expectInteractionModeOptionVisible('ask');
-      await aiChatbotPage.expectInteractionModeOptionVisible('troubleshoot');
-      await aiChatbotPage.expectInteractionModeDescription('Standard question and answer');
-      await aiChatbotPage.expectInteractionModeDescription('Focused troubleshooting assistance');
+      await aiChatbotPage.sendMessage('Hello, this is a test message');
+      await aiChatbotPage.expectAnswerContains('Of course.');
+      await aiChatbotPage.selectInteractionMode('troubleshoot');
+      await aiChatbotPage.expectInteractionMode('troubleshoot');
+      await aiChatbotPage.expectNotContainText('Of course.');
+      await aiChatbotPage.expectModeDivider('troubleshoot');
+
+      const capture: ChatRequestCapture = {};
+      await mockChatAiResponse(page, mockPayload, { capture });
+      const responsePromise = waitForChatAiPost(page);
+      await aiChatbotPage.messageInput().fill('fresh troubleshoot start');
+      await aiChatbotPage.sendButton().click();
+      await responsePromise;
+      expect(capture.body?.conversation_id ?? '').toBe('');
+      expect(capture.body?.interaction_mode).toBe('troubleshoot');
     }
   );
 });

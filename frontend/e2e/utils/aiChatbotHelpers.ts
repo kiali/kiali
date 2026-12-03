@@ -1,11 +1,15 @@
 import { expect, type Page, type Response } from '@playwright/test';
 import {
+  createMockClusterUsageResponse,
   createMockStreamResponse,
   createMockStreamResponseNoEnd,
   createMockStreamResponseWithError,
+  createMockUserUsageResponse,
   mockPayload,
+  mockTroubleshootingProblems,
   SECOND_PROVIDER_NAME,
-  type MockStreamPayload
+  type MockStreamPayload,
+  type MockTroubleshootingProblem
 } from './aiChatbotMocks';
 
 export type ChatRequestCapture = {
@@ -179,4 +183,123 @@ export async function expectIstioYamlApply(
   );
   expect(response.request().method()).toBe(method);
   expect(response.status()).toBe(200);
+}
+
+export type AiDashboardFeatureFlags = {
+  aiEnabled: boolean;
+  chatAllowed: boolean;
+  chatEnabled: boolean;
+  consumptionAllowed: boolean;
+  consumptionEnabled: boolean;
+};
+
+export async function mockTroubleshootingScan(
+  page: Page,
+  problems: MockTroubleshootingProblem[] = mockTroubleshootingProblems
+): Promise<void> {
+  await page.unroute('**/api/ai/troubleshooting');
+  await page.route('**/api/ai/troubleshooting', async route => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({ status: 200, json: problems });
+  });
+}
+
+export type AiUsageApiCapture = {
+  clusterRequests: Array<{ limit?: string; request?: string; window?: string }>;
+  userRequests: Array<{ request?: string }>;
+};
+
+export async function mockAiUsageApis(
+  page: Page,
+  options: { capture?: AiUsageApiCapture; populated?: boolean } = {}
+): Promise<void> {
+  const populated = options.populated ?? false;
+
+  await page.unroute('**/api/ai/usage**');
+  await page.route('**/api/ai/usage**', async route => {
+    const url = new URL(route.request().url());
+    const requestKind = url.searchParams.get('request') ?? 'all';
+
+    if (url.pathname.includes('/api/ai/usage/user')) {
+      options.capture?.userRequests.push({ request: requestKind });
+      await route.fulfill({
+        status: 200,
+        json: populated
+          ? createMockUserUsageResponse(requestKind)
+          : {
+              budget: { has_budget: false },
+              currentPeriod: {
+                summary: { byModel: [], byProvider: [] },
+                timeSeries: { window: 'weekly', step: '3600', series: [] },
+                tokenUnit: 'millions'
+              },
+              metrics: {
+                summary: { byModel: [], byProvider: [] },
+                timeSeries: { window: 'weekly', step: 'weekly', series: [] },
+                tokenUnit: 'millions'
+              },
+              session: []
+            }
+      });
+      return;
+    }
+
+    const windowParam = url.searchParams.get('window') ?? 'weekly';
+    const limitParam = url.searchParams.get('limit') ?? '5';
+    options.capture?.clusterRequests.push({
+      limit: limitParam,
+      request: requestKind,
+      window: windowParam
+    });
+    await route.fulfill({
+      status: 200,
+      json: populated
+        ? createMockClusterUsageResponse({
+            limit: parseInt(limitParam, 10) || 5,
+            requestKind,
+            window: windowParam
+          })
+        : {
+            summary: { byModel: [], byProvider: [] },
+            timeSeries: { series: [], step: windowParam, window: windowParam },
+            tokenUnit: 'millions',
+            topSummary: { topModels: [], topUsers: [] }
+          }
+    });
+  });
+}
+
+export async function mockAiDashboardApis(
+  page: Page,
+  flags: AiDashboardFeatureFlags,
+  options: { capture?: AiUsageApiCapture; populatedUsage?: boolean } = {}
+): Promise<void> {
+  await mockTroubleshootingScan(page, mockTroubleshootingProblems);
+  await mockAiUsageApis(page, { capture: options.capture, populated: options.populatedUsage });
+
+  await page.unroute('**/api/config');
+  await page.route('**/api/config', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const chat = body.ai?.chat ?? {};
+    body.ai = {
+      ...(body.ai ?? {}),
+      enabled: flags.aiEnabled,
+      chat: {
+        ...chat,
+        allowed: flags.chatAllowed,
+        enabled: flags.chatEnabled,
+        providers: flags.chatEnabled ? (chat.providers ?? []) : [],
+        defaultProvider: flags.chatEnabled ? (chat.defaultProvider ?? '') : ''
+      },
+      consumption: {
+        enabled: flags.consumptionEnabled,
+        allowed: flags.consumptionAllowed
+      }
+    };
+    await route.fulfill({ response, json: body });
+  });
 }
