@@ -10,7 +10,7 @@ test.describe('AI chatbot navigation actions', () => {
 
   test('The AI chatbot responds with a single navigation action', aiChatbotOnly, async ({ aiChatbotPage }) => {
     await aiChatbotPage.open();
-    await aiChatbotPage.expectAlwaysNavigateUnchecked();
+    await aiChatbotPage.setAlwaysNavigate(false);
     await aiChatbotPage.sendMessage('Please show my services in the namespace bookinfo', singleActionPayload);
     await aiChatbotPage.expectAnswerContains("I'm taking you to the services list for the bookinfo namespace now.");
     await aiChatbotPage.expectNavigationActionLinks(1);
@@ -18,7 +18,7 @@ test.describe('AI chatbot navigation actions', () => {
 
   test('The AI chatbot responds with multiple navigation actions', aiChatbotOnly, async ({ aiChatbotPage }) => {
     await aiChatbotPage.open();
-    await aiChatbotPage.expectAlwaysNavigateUnchecked();
+    await aiChatbotPage.setAlwaysNavigate(false);
     await aiChatbotPage.sendMessage('Please show my services in the namespace bookinfo', multipleActionsPayload);
     await aiChatbotPage.expectAnswerContains("I'm taking you to the services list for the bookinfo namespace now.");
     await aiChatbotPage.expectNavigationActionLinks(2);

@@ -173,7 +173,7 @@ test.describe('AI Usage feature flags and access control', () => {
 
       await openUserAiUsageModal(page);
       await expect(page.getByTestId('ai-usage-chat-disabled')).toContainText('Chat disabled (current session)');
-      await expect(page.getByText('Current session')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Current session', exact: true })).toBeVisible();
       await expect(page.getByText('Current week usage')).toHaveCount(0);
       await expect(page.getByTestId('ai-usage-chart-toolbar')).toHaveCount(0);
 
