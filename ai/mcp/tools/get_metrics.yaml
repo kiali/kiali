@@ -4,45 +4,61 @@
   input_schema:
     type: "object"
     properties:
-      resourceType:
+      avg:
         type: "string"
-        description: "Type of resource to get metrics"
-        enum: ["service", "workload", "app"]
-      namespace:
+        description: "If 'true', average values over the step interval for certain metrics. Optional"
+      byLabels:
         type: "string"
-        description: "Namespace to get metrics from."
+        description: "Comma-separated list of labels to group metrics by (e.g., 'source_workload,destination_service'). Optional"
       clusterName:
         type: "string"
         description: "Cluster name to get metrics from. Optional, defaults to the cluster name in the Kiali configuration (KubeConfig)."
-      resourceName:
-        type: "string"
-        description: "Name of the resource to get metrics for."
-      step:
-        type: "string"
-        description: "Step between data points in seconds (e.g., '15'). Optional, defaults to 15 seconds"
-      rateInterval:
-        type: "string"
-        description: "Rate interval for metrics (e.g., '1m', '5m'). Optional, defaults to '10m'"
-      since:
-        type: "string"
-        description: "Start of the time range: an RFC3339 timestamp (e.g., '2026-01-02T15:04:05Z') or a duration before 'to' (e.g., '30m', '2h', '1d'). Optional, defaults to 30 minutes before 'to'"
-      to:
-        type: "string"
-        description: "End of the time range as an RFC3339 timestamp (e.g., '2026-01-02T16:04:05Z'). Optional, defaults to now"
       direction:
         type: "string"
         description: "Traffic direction. Optional, defaults to 'outbound'"
         enum: ["inbound", "outbound"]
+      duration:
+        type: "string"
+        description: "Legacy time window before the end (seconds as integer or duration like '30m'). Prefer 'since'. Optional; used when 'since' is not set. Default 30m"
+      filters:
+        type: "string"
+        description: "Comma-separated list of metric filters applied to the query. Optional"
+      namespace:
+        type: "string"
+        description: "Namespace to get metrics from."
+      quantiles:
+        type: "string"
+        description: "Comma-separated list of quantiles for histogram metrics (e.g., '0.5,0.95,0.99'). Optional. Default is 0.5,0.95,0.99,0.999."
+      queryTime:
+        type: "string"
+        description: "Legacy end time as Unix seconds. Prefer 'to' (RFC3339). Optional; used when 'to' is not set"
+      rateFunc:
+        type: "string"
+        description: "Prometheus rate function: 'rate' or 'irate'. Optional"
+        enum: ["rate", "irate"]
+      rateInterval:
+        type: "string"
+        description: "Rate interval for metrics (e.g., '1m', '5m'). Optional, defaults to '10m'"
       reporter:
         type: "string"
         description: "Metrics reporter(s). Comma-separated list of: 'source', 'destination', 'waypoint', or the special value 'both' (no reporter filter). Optional, defaults to 'source'. Example: 'source,waypoint'"
       requestProtocol:
         type: "string"
         description: "Desired request protocol for the telemetry: For example, 'http' or 'grpc'. Optional"
-      quantiles:
+      resourceName:
         type: "string"
-        description: "Comma-separated list of quantiles for histogram metrics (e.g., '0.5,0.95,0.99'). Optional. Default is 0.5,0.95,0.99,0.999."
-      byLabels:
+        description: "Name of the resource to get metrics for."
+      resourceType:
         type: "string"
-        description: "Comma-separated list of labels to group metrics by (e.g., 'source_workload,destination_service'). Optional"
+        description: "Type of resource to get metrics"
+        enum: ["service", "workload", "app"]
+      since:
+        type: "string"
+        description: "Start of the time range: an RFC3339 timestamp (e.g., '2026-01-02T15:04:05Z') or a duration before 'to' (e.g., '30m', '2h', '1d'). Optional, defaults to 30 minutes before 'to'"
+      step:
+        type: "string"
+        description: "Step between data points in seconds (e.g., '15'). Optional, defaults to 15 seconds"
+      to:
+        type: "string"
+        description: "End of the time range as an RFC3339 timestamp (e.g., '2026-01-02T16:04:05Z'). Optional, defaults to now"
     required: ["resourceType", "namespace", "resourceName"]

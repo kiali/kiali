@@ -14,10 +14,10 @@ type AIProvider interface {
 	GetName() string
 	InitializeConversation(ptr *types.Conversation, req types.AIRequest)
 	ReduceConversation(ctx context.Context, ptr *types.Conversation, reduceThreshold int)
-	GetToolDefinitions() interface{}
+	GetToolDefinitions() any
 	LookupToolHandler(toolName string) (mcp.ToolDef, bool)
 	TransformToolCallToToolsProcessor(toolCall any) ([]types.StreamToolCallData, []string, error)
-	ConversationToProvider(conversation []types.ConversationMessage) interface{}
-	ProviderToConversation(providerMessage interface{}) types.ConversationMessage
+	ConversationToProvider(conversation []types.ConversationMessage) any
+	ProviderToConversation(providerMessage any) types.ConversationMessage
 	SendChat(onChunk func(chunk string), r *http.Request, req types.AIRequest, kialiInterface *mcputil.KialiInterface, aiStore types.AIStore) types.TokenUsage
 }

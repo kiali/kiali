@@ -531,13 +531,13 @@ func TestTransformWorkloadDetail_NoIstio(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestNestedString(t *testing.T) {
-	obj := map[string]interface{}{
-		"metadata": map[string]interface{}{
+	obj := map[string]any{
+		"metadata": map[string]any{
 			"name":      "guestbook",
 			"namespace": "argocd",
 		},
-		"status": map[string]interface{}{
-			"sync": map[string]interface{}{
+		"status": map[string]any{
+			"sync": map[string]any{
 				"status":   "Synced",
 				"revision": "abc123",
 			},
@@ -555,9 +555,9 @@ func TestNestedString(t *testing.T) {
 }
 
 func TestNestedMap(t *testing.T) {
-	obj := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"source": map[string]interface{}{
+	obj := map[string]any{
+		"spec": map[string]any{
+			"source": map[string]any{
 				"repoURL": "https://github.com/example/repo",
 			},
 		},
@@ -572,8 +572,8 @@ func TestNestedMap(t *testing.T) {
 }
 
 func TestNestedSlice(t *testing.T) {
-	obj := map[string]interface{}{
-		"items": []interface{}{"a", "b", "c"},
+	obj := map[string]any{
+		"items": []any{"a", "b", "c"},
 	}
 
 	result := nestedSlice(obj, "items")
@@ -583,9 +583,9 @@ func TestNestedSlice(t *testing.T) {
 }
 
 func TestNestedInt64(t *testing.T) {
-	obj := map[string]interface{}{
-		"status": map[string]interface{}{
-			"history": map[string]interface{}{
+	obj := map[string]any{
+		"status": map[string]any{
+			"history": map[string]any{
 				"id_int":   int64(42),
 				"id_float": float64(7),
 			},
@@ -599,59 +599,59 @@ func TestNestedInt64(t *testing.T) {
 }
 
 func TestTransformArgoCDAppDetail_FullStatus(t *testing.T) {
-	obj := map[string]interface{}{
-		"metadata": map[string]interface{}{
+	obj := map[string]any{
+		"metadata": map[string]any{
 			"name":      "guestbook",
 			"namespace": "argocd",
 		},
-		"spec": map[string]interface{}{
+		"spec": map[string]any{
 			"project": "default",
-			"source": map[string]interface{}{
+			"source": map[string]any{
 				"path":           "guestbook",
 				"repoURL":        "https://github.com/argoproj/argocd-example-apps.git",
 				"targetRevision": "HEAD",
 			},
-			"destination": map[string]interface{}{
+			"destination": map[string]any{
 				"namespace": "default",
 				"server":    "https://kubernetes.default.svc",
 			},
 		},
-		"status": map[string]interface{}{
-			"sync": map[string]interface{}{
+		"status": map[string]any{
+			"sync": map[string]any{
 				"revision": "abc123def",
 				"status":   "Synced",
 			},
-			"health": map[string]interface{}{
+			"health": map[string]any{
 				"status": "Healthy",
 			},
 			"sourceType": "Directory",
-			"history": []interface{}{
-				map[string]interface{}{
+			"history": []any{
+				map[string]any{
 					"deployedAt": "2026-03-01T10:00:00Z",
 					"id":         float64(0),
 					"revision":   "abc123def",
-					"source": map[string]interface{}{
+					"source": map[string]any{
 						"path":           "guestbook",
 						"repoURL":        "https://github.com/argoproj/argocd-example-apps.git",
 						"targetRevision": "HEAD",
 					},
 				},
 			},
-			"resources": []interface{}{
-				map[string]interface{}{
+			"resources": []any{
+				map[string]any{
 					"kind":      "Service",
 					"name":      "guestbook-ui",
 					"namespace": "default",
 					"status":    "Synced",
 				},
-				map[string]interface{}{
+				map[string]any{
 					"kind":      "Deployment",
 					"name":      "guestbook-ui",
 					"namespace": "default",
 					"status":    "Synced",
 				},
 			},
-			"operationState": map[string]interface{}{
+			"operationState": map[string]any{
 				"finishedAt": "2026-03-01T10:00:05Z",
 				"message":    "successfully synced (all tasks run)",
 				"phase":      "Succeeded",
@@ -697,21 +697,21 @@ func TestTransformArgoCDAppDetail_FullStatus(t *testing.T) {
 }
 
 func TestTransformArgoCDAppDetail_MinimalStatus(t *testing.T) {
-	obj := map[string]interface{}{
-		"metadata": map[string]interface{}{
+	obj := map[string]any{
+		"metadata": map[string]any{
 			"name":      "myapp",
 			"namespace": "argocd",
 		},
-		"spec": map[string]interface{}{
+		"spec": map[string]any{
 			"project": "default",
-			"source": map[string]interface{}{
+			"source": map[string]any{
 				"repoURL": "https://github.com/example/repo.git",
 			},
-			"destination": map[string]interface{}{
+			"destination": map[string]any{
 				"server": "https://kubernetes.default.svc",
 			},
 		},
-		"status": map[string]interface{}{},
+		"status": map[string]any{},
 	}
 
 	result := TransformArgoCDAppDetail(obj, "cluster1")
@@ -725,7 +725,7 @@ func TestTransformArgoCDAppDetail_MinimalStatus(t *testing.T) {
 }
 
 func TestTransformArgoCDAppDetail_NilFields(t *testing.T) {
-	obj := map[string]interface{}{}
+	obj := map[string]any{}
 
 	result := TransformArgoCDAppDetail(obj, "cluster1")
 
@@ -736,35 +736,35 @@ func TestTransformArgoCDAppDetail_NilFields(t *testing.T) {
 }
 
 func TestTransformArgoCDAppListFromItems(t *testing.T) {
-	items := []interface{}{
-		map[string]interface{}{
-			"metadata": map[string]interface{}{
+	items := []any{
+		map[string]any{
+			"metadata": map[string]any{
 				"name":      "guestbook",
 				"namespace": "argocd",
 			},
-			"spec": map[string]interface{}{
-				"source": map[string]interface{}{
+			"spec": map[string]any{
+				"source": map[string]any{
 					"repoURL": "https://github.com/argoproj/argocd-example-apps.git",
 				},
 			},
-			"status": map[string]interface{}{
-				"sync":   map[string]interface{}{"status": "Synced"},
-				"health": map[string]interface{}{"status": "Healthy"},
+			"status": map[string]any{
+				"sync":   map[string]any{"status": "Synced"},
+				"health": map[string]any{"status": "Healthy"},
 			},
 		},
-		map[string]interface{}{
-			"metadata": map[string]interface{}{
+		map[string]any{
+			"metadata": map[string]any{
 				"name":      "helm-guestbook",
 				"namespace": "argocd",
 			},
-			"spec": map[string]interface{}{
-				"source": map[string]interface{}{
+			"spec": map[string]any{
+				"source": map[string]any{
 					"repoURL": "https://github.com/argoproj/argocd-example-apps.git",
 				},
 			},
-			"status": map[string]interface{}{
-				"sync":   map[string]interface{}{"status": "OutOfSync"},
-				"health": map[string]interface{}{"status": "Degraded"},
+			"status": map[string]any{
+				"sync":   map[string]any{"status": "OutOfSync"},
+				"health": map[string]any{"status": "Degraded"},
 			},
 		},
 	}
@@ -790,6 +790,6 @@ func TestTransformArgoCDAppListFromItems_Empty(t *testing.T) {
 	assert.Equal(t, "test-cluster", result.Cluster)
 	assert.Empty(t, result.Applications)
 
-	result = TransformArgoCDAppListFromItems([]interface{}{}, "test-cluster")
+	result = TransformArgoCDAppListFromItems([]any{}, "test-cluster")
 	assert.Empty(t, result.Applications)
 }

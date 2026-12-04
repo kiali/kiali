@@ -574,7 +574,7 @@ func serviceWorkloadInfoFromListItem(wl *models.WorkloadListItem) ServiceWorkloa
 }
 
 // --- ArgoCD Application transforms ---
-func nestedString(obj map[string]interface{}, fields ...string) string {
+func nestedString(obj map[string]any, fields ...string) string {
 	current := obj
 	for i, field := range fields {
 		if i == len(fields)-1 {
@@ -586,7 +586,7 @@ func nestedString(obj map[string]interface{}, fields ...string) string {
 			return ""
 		}
 		if next, ok := current[field]; ok {
-			if m, ok := next.(map[string]interface{}); ok {
+			if m, ok := next.(map[string]any); ok {
 				current = m
 			} else {
 				return ""
@@ -598,25 +598,25 @@ func nestedString(obj map[string]interface{}, fields ...string) string {
 	return ""
 }
 
-func nestedMap(obj map[string]interface{}, field string) map[string]interface{} {
+func nestedMap(obj map[string]any, field string) map[string]any {
 	if val, ok := obj[field]; ok {
-		if m, ok := val.(map[string]interface{}); ok {
+		if m, ok := val.(map[string]any); ok {
 			return m
 		}
 	}
 	return nil
 }
 
-func nestedSlice(obj map[string]interface{}, field string) []interface{} {
+func nestedSlice(obj map[string]any, field string) []any {
 	if val, ok := obj[field]; ok {
-		if s, ok := val.([]interface{}); ok {
+		if s, ok := val.([]any); ok {
 			return s
 		}
 	}
 	return nil
 }
 
-func nestedInt64(obj map[string]interface{}, fields ...string) int64 {
+func nestedInt64(obj map[string]any, fields ...string) int64 {
 	current := obj
 	for i, field := range fields {
 		if i == len(fields)-1 {
@@ -631,7 +631,7 @@ func nestedInt64(obj map[string]interface{}, fields ...string) int64 {
 			return 0
 		}
 		if next, ok := current[field]; ok {
-			if m, ok := next.(map[string]interface{}); ok {
+			if m, ok := next.(map[string]any); ok {
 				current = m
 			} else {
 				return 0
@@ -643,7 +643,7 @@ func nestedInt64(obj map[string]interface{}, fields ...string) int64 {
 	return 0
 }
 
-func transformArgoCDSource(srcMap map[string]interface{}) ArgoCDAppSource {
+func transformArgoCDSource(srcMap map[string]any) ArgoCDAppSource {
 	if srcMap == nil {
 		return ArgoCDAppSource{}
 	}
@@ -654,7 +654,7 @@ func transformArgoCDSource(srcMap map[string]interface{}) ArgoCDAppSource {
 	}
 }
 
-func TransformArgoCDAppDetail(obj map[string]interface{}, cluster string) ArgoCDAppDetailResponse {
+func TransformArgoCDAppDetail(obj map[string]any, cluster string) ArgoCDAppDetailResponse {
 	metadata := nestedMap(obj, "metadata")
 	spec := nestedMap(obj, "spec")
 	status := nestedMap(obj, "status")
@@ -686,7 +686,7 @@ func TransformArgoCDAppDetail(obj map[string]interface{}, cluster string) ArgoCD
 
 	var revisionHistory []ArgoCDRevisionHistoryEntry
 	for _, item := range nestedSlice(status, "history") {
-		if entry, ok := item.(map[string]interface{}); ok {
+		if entry, ok := item.(map[string]any); ok {
 			revisionHistory = append(revisionHistory, ArgoCDRevisionHistoryEntry{
 				DeployedAt: nestedString(entry, "deployedAt"),
 				ID:         nestedInt64(entry, "id"),
@@ -701,7 +701,7 @@ func TransformArgoCDAppDetail(obj map[string]interface{}, cluster string) ArgoCD
 
 	var resources []ArgoCDManagedResource
 	for _, item := range nestedSlice(status, "resources") {
-		if res, ok := item.(map[string]interface{}); ok {
+		if res, ok := item.(map[string]any); ok {
 			resources = append(resources, ArgoCDManagedResource{
 				Kind:      nestedString(res, "kind"),
 				Name:      nestedString(res, "name"),
@@ -739,10 +739,10 @@ func TransformArgoCDAppDetail(obj map[string]interface{}, cluster string) ArgoCD
 	}
 }
 
-func TransformArgoCDAppListFromItems(items []interface{}, cluster string) ArgoCDAppListResponse {
+func TransformArgoCDAppListFromItems(items []any, cluster string) ArgoCDAppListResponse {
 	var apps []ArgoCDAppListItem
 	for _, item := range items {
-		obj, ok := item.(map[string]interface{})
+		obj, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}

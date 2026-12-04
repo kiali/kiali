@@ -20,14 +20,14 @@ import (
 
 func Execute(
 	kialiInterface *mcputil.KialiInterface,
-	args map[string]interface{},
-) (interface{}, int) {
+	args map[string]any,
+) (any, int) {
 	namespace := mcputil.GetStringArg(args, "namespace")
-	workloadName := mcputil.GetStringArg(args, "workloadName", "workload_name", "workload")
-	podName := mcputil.GetStringArg(args, "podName", "pod_name", "pod")
-	clusterName := mcputil.GetStringArg(args, "clusterName", "cluster_name", "cluster")
-	timeRange := mcputil.GetStringArg(args, "timeRange", "time_range", "duration", "range")
-	queryTime := mcputil.GetTimeArg(args, "queryTime", "query_time", "endTime", "end_time")
+	workloadName := mcputil.GetStringArg(args, "workloadName")
+	podName := mcputil.GetStringArg(args, "podName")
+	clusterName := mcputil.GetStringArg(args, "clusterName")
+	timeRange := mcputil.GetStringArg(args, "timeRange")
+	queryTime := mcputil.GetTimeArg(args, "queryTime")
 
 	if namespace == "" {
 		return "namespace is required", http.StatusBadRequest

@@ -16,84 +16,84 @@ func TestMetricsTimeWindow(t *testing.T) {
 	to := time.Date(2026, time.March, 9, 8, 0, 0, 0, time.UTC)
 
 	cases := map[string]struct {
-		args      map[string]interface{}
+		args      map[string]any
 		wantStart time.Time
 		wantEnd   time.Time
 		wantErr   string
 	}{
 		"defaults to the last 30 minutes": {
-			args:      map[string]interface{}{},
+			args:      map[string]any{},
 			wantStart: now.Add(-30 * time.Minute),
 			wantEnd:   now,
 		},
 		"since as a duration before now": {
-			args:      map[string]interface{}{"since": "2h"},
+			args:      map[string]any{"since": "2h"},
 			wantStart: now.Add(-2 * time.Hour),
 			wantEnd:   now,
 		},
 		"since in days": {
-			args:      map[string]interface{}{"since": "1d"},
+			args:      map[string]any{"since": "1d"},
 			wantStart: now.Add(-24 * time.Hour),
 			wantEnd:   now,
 		},
 		"since as a duration before to": {
-			args:      map[string]interface{}{"since": "15m", "to": "2026-03-09T08:00:00Z"},
+			args:      map[string]any{"since": "15m", "to": "2026-03-09T08:00:00Z"},
 			wantStart: to.Add(-15 * time.Minute),
 			wantEnd:   to,
 		},
 		"since and to as timestamps": {
-			args:      map[string]interface{}{"since": "2026-03-09T06:30:00Z", "to": "2026-03-09T08:00:00Z"},
+			args:      map[string]any{"since": "2026-03-09T06:30:00Z", "to": "2026-03-09T08:00:00Z"},
 			wantStart: time.Date(2026, time.March, 9, 6, 30, 0, 0, time.UTC),
 			wantEnd:   to,
 		},
 		"to alone keeps the default duration": {
-			args:      map[string]interface{}{"to": "2026-03-09T08:00:00Z"},
+			args:      map[string]any{"to": "2026-03-09T08:00:00Z"},
 			wantStart: to.Add(-30 * time.Minute),
 			wantEnd:   to,
 		},
 		"to with a time zone offset": {
-			args:      map[string]interface{}{"since": "1h", "to": "2026-03-09T10:00:00+02:00"},
+			args:      map[string]any{"since": "1h", "to": "2026-03-09T10:00:00+02:00"},
 			wantStart: to.Add(-time.Hour),
 			wantEnd:   to,
 		},
 		"since overrides duration": {
-			args:      map[string]interface{}{"since": "5m", "duration": "3600"},
+			args:      map[string]any{"since": "5m", "duration": "3600"},
 			wantStart: now.Add(-5 * time.Minute),
 			wantEnd:   now,
 		},
 		"to overrides queryTime": {
-			args:      map[string]interface{}{"to": "2026-03-09T08:00:00Z", "queryTime": "1"},
+			args:      map[string]any{"to": "2026-03-09T08:00:00Z", "queryTime": "1"},
 			wantStart: to.Add(-30 * time.Minute),
 			wantEnd:   to,
 		},
 		"legacy duration and queryTime still work": {
-			args:      map[string]interface{}{"duration": "600", "queryTime": "1773043200"},
+			args:      map[string]any{"duration": "600", "queryTime": "1773043200"},
 			wantStart: time.Unix(1773043200, 0).Add(-10 * time.Minute),
 			wantEnd:   time.Unix(1773043200, 0),
 		},
 		"since and to with fractional seconds": {
-			args:      map[string]interface{}{"since": "2026-03-09T06:30:00.5Z", "to": "2026-03-09T08:00:00.250Z"},
+			args:      map[string]any{"since": "2026-03-09T06:30:00.5Z", "to": "2026-03-09T08:00:00.250Z"},
 			wantStart: time.Date(2026, time.March, 9, 6, 30, 0, 500000000, time.UTC),
 			wantEnd:   time.Date(2026, time.March, 9, 8, 0, 0, 250000000, time.UTC),
 		},
 		"invalid to": {
-			args:    map[string]interface{}{"to": "yesterday"},
+			args:    map[string]any{"to": "yesterday"},
 			wantErr: "'to' must be an RFC3339 timestamp",
 		},
 		"invalid since": {
-			args:    map[string]interface{}{"since": "a while ago"},
+			args:    map[string]any{"since": "a while ago"},
 			wantErr: "'since' must be an RFC3339 timestamp or a duration",
 		},
 		"zero since": {
-			args:    map[string]interface{}{"since": "0s"},
+			args:    map[string]any{"since": "0s"},
 			wantErr: "'since' must be an RFC3339 timestamp or a duration",
 		},
 		"since after to": {
-			args:    map[string]interface{}{"since": "2026-03-09T09:00:00Z", "to": "2026-03-09T08:00:00Z"},
+			args:    map[string]any{"since": "2026-03-09T09:00:00Z", "to": "2026-03-09T08:00:00Z"},
 			wantErr: "'since' must be before 'to'",
 		},
 		"since equal to to": {
-			args:    map[string]interface{}{"since": "2026-03-09T08:00:00Z", "to": "2026-03-09T08:00:00Z"},
+			args:    map[string]any{"since": "2026-03-09T08:00:00Z", "to": "2026-03-09T08:00:00Z"},
 			wantErr: "'since' must be before 'to'",
 		},
 	}
@@ -118,7 +118,7 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 
 	t.Run("uses since and to", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
-		err := extractBaseMetricsQueryParams(map[string]interface{}{
+		err := extractBaseMetricsQueryParams(map[string]any{
 			"since": "2026-03-09T07:00:00Z",
 			"to":    "2026-03-09T08:00:00Z",
 		}, &q, ns)
@@ -130,7 +130,7 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 
 	t.Run("widens the default step for a long range", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
-		err := extractBaseMetricsQueryParams(map[string]interface{}{
+		err := extractBaseMetricsQueryParams(map[string]any{
 			"since": "7d",
 			"to":    "2026-03-09T08:00:00Z",
 		}, &q, ns)
@@ -141,7 +141,7 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 
 	t.Run("widens a step the caller set when the range is too long for it", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
-		err := extractBaseMetricsQueryParams(map[string]interface{}{
+		err := extractBaseMetricsQueryParams(map[string]any{
 			"since": "7d",
 			"to":    "2026-03-09T08:00:00Z",
 			"step":  "15",
@@ -153,7 +153,7 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 
 	t.Run("keeps a step the caller set when it fits", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
-		err := extractBaseMetricsQueryParams(map[string]interface{}{
+		err := extractBaseMetricsQueryParams(map[string]any{
 			"since": "7d",
 			"to":    "2026-03-09T08:00:00Z",
 			"step":  "300",
@@ -164,7 +164,7 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 
 	t.Run("keeps an unaligned absolute since", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
-		err := extractBaseMetricsQueryParams(map[string]interface{}{
+		err := extractBaseMetricsQueryParams(map[string]any{
 			"since": "2026-03-09T07:00:14Z",
 			"to":    "2026-03-09T07:00:20Z",
 		}, &q, ns)
@@ -175,7 +175,7 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 
 	t.Run("still aligns a since duration to the step", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
-		err := extractBaseMetricsQueryParams(map[string]interface{}{
+		err := extractBaseMetricsQueryParams(map[string]any{
 			"since": "10m",
 			"to":    "2026-03-09T07:00:20Z",
 		}, &q, ns)
@@ -185,7 +185,7 @@ func TestExtractBaseMetricsQueryParamsTimeRange(t *testing.T) {
 
 	t.Run("returns an error for since after to", func(t *testing.T) {
 		q := prometheus.RangeQuery{}
-		err := extractBaseMetricsQueryParams(map[string]interface{}{
+		err := extractBaseMetricsQueryParams(map[string]any{
 			"since": "2026-03-09T09:00:00Z",
 			"to":    "2026-03-09T08:00:00Z",
 		}, &q, ns)

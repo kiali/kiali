@@ -13,18 +13,18 @@ type LogsResult struct {
 // GetLogsArgs are the supported input parameters. This is echoed back in the response for transparency.
 type GetLogsArgs struct {
 	ClusterName string `json:"cluster_name,omitempty"`
-	Namespace   string `json:"namespace,omitempty"`
-	// Requested is the user-provided name, which can be a Pod name or a Workload name.
-	Requested  string   `json:"requested,omitempty"`
-	Pod        string   `json:"pod,omitempty"`
-	Workload   string   `json:"workload,omitempty"`
-	Container  string   `json:"container,omitempty"`
-	TailLines  int      `json:"tail_lines,omitempty"`
-	Severities []string `json:"severities,omitempty"`
-	Previous   bool     `json:"previous,omitempty"`
+	Container   string `json:"container,omitempty"`
 	// Format controls how logs are returned. "plain" matches kubernetes-mcp-server pods_log (raw text)
 	// "codeblock" wraps output in ~~~ fences for readable chat rendering
-	Format string `json:"format,omitempty"`
+	Format    string `json:"format,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	Pod       string `json:"pod,omitempty"`
+	Previous  bool   `json:"previous,omitempty"`
+	// Requested is the user-provided name, which can be a Pod name or a Workload name.
+	Requested  string   `json:"requested,omitempty"`
+	Severities []string `json:"severities,omitempty"`
+	TailLines  int      `json:"tail_lines,omitempty"`
+	Workload   string   `json:"workload,omitempty"`
 }
 
 type GetLogsResponse struct {

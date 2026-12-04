@@ -17,9 +17,12 @@ import (
 
 func Execute(
 	kialiInterface *mcputil.KialiInterface,
-	args map[string]interface{},
-) (interface{}, int) {
-	parsed := parseArgs(args, kialiInterface.Conf)
+	args map[string]any,
+) (any, int) {
+	parsed, parseErr, parseCode := parseArgs(args, kialiInterface.Conf)
+	if parseErr != "" {
+		return parseErr, parseCode
+	}
 	ctx := kialiInterface.Request.Context()
 
 	if parsed.Namespace == "" || parsed.ServiceName == "" {
@@ -134,21 +137,28 @@ func traceSummaryToListItem(s TraceSummary, namespace string) TraceListItem {
 	}
 }
 
-func parseArgs(args map[string]interface{}, conf *config.Config) GetTracesArgs {
+func parseArgs(args map[string]any, conf *config.Config) (GetTracesArgs, string, int) {
 	out := GetTracesArgs{}
 
 	out.Namespace = mcputil.GetStringArg(args, "namespace")
-	out.ServiceName = mcputil.GetStringArg(args, "service_name", "serviceName")
-	out.ClusterName = mcputil.GetStringOrDefault(args, conf.KubernetesConfig.ClusterName, "cluster_name", "clusterName")
-	out.ErrorOnly = mcputil.AsBoolFromArgs(args, "errorOnly", "error_only")
+	out.ServiceName = mcputil.GetStringArg(args, "serviceName")
+	out.ClusterName = mcputil.GetStringOrDefault(args, conf.KubernetesConfig.ClusterName, "clusterName")
+	out.ErrorOnly = mcputil.AsBoolOrDefault(args, false, "errorOnly")
 
-	out.Limit = mcputil.AsIntOrDefault(args, mcputil.DefaultTracesLimit, "limit")
+	var err error
+	out.Limit, err = mcputil.AsIntOrDefault(args, mcputil.DefaultTracesLimit, "limit")
+	if err != nil {
+		return out, err.Error(), http.StatusBadRequest
+	}
 	if out.Limit > models.MaxTracingLimit {
 		out.Limit = models.MaxTracingLimit
 	}
-	out.LookbackSeconds = mcputil.AsIntOrDefault(args, mcputil.DefaultLookbackSeconds, "lookback_seconds", "lookbackSeconds")
+	out.LookbackSeconds, err = mcputil.AsIntOrDefault(args, mcputil.DefaultLookbackSeconds, "lookbackSeconds")
+	if err != nil {
+		return out, err.Error(), http.StatusBadRequest
+	}
 
-	return out
+	return out, "", http.StatusOK
 }
 
 func buildServiceQuery(args GetTracesArgs, conf *config.Config, includeErrorTag bool) models.TracingQuery {

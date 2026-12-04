@@ -31,17 +31,17 @@ func (d dummyProvider) GetName() string                                         
 func (d dummyProvider) InitializeConversation(ptr *types.Conversation, req types.AIRequest) {}
 func (d dummyProvider) ReduceConversation(ctx context.Context, ptr *types.Conversation, reduceThreshold int) {
 }
-func (d dummyProvider) GetToolDefinitions() interface{} { return nil }
+func (d dummyProvider) GetToolDefinitions() any { return nil }
 func (d dummyProvider) LookupToolHandler(toolName string) (mcp.ToolDef, bool) {
 	return LookupFilteredDefaultTool(d.conf, d.providerName, toolName)
 }
 func (d dummyProvider) TransformToolCallToToolsProcessor(toolCall any) ([]types.StreamToolCallData, []string, error) {
 	return nil, nil, nil
 }
-func (d dummyProvider) ConversationToProvider(conversation []types.ConversationMessage) interface{} {
+func (d dummyProvider) ConversationToProvider(conversation []types.ConversationMessage) any {
 	return nil
 }
-func (d dummyProvider) ProviderToConversation(providerMessage interface{}) types.ConversationMessage {
+func (d dummyProvider) ProviderToConversation(providerMessage any) types.ConversationMessage {
 	return types.ConversationMessage{}
 }
 func (d dummyProvider) SendChat(onChunk func(chunk string), r *http.Request, req types.AIRequest, kialiInterface *mcputil.KialiInterface, aiStore types.AIStore) types.TokenUsage {

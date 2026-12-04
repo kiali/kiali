@@ -62,21 +62,21 @@ func TestGetProviderOptions_UnsupportedProviderConfig(t *testing.T) {
 }
 
 func TestMapToAnthropicToolInputSchema_SetsAdditionalPropertiesFalseRecursively(t *testing.T) {
-	schema := mapToAnthropicToolInputSchema(map[string]interface{}{
+	schema := mapToAnthropicToolInputSchema(map[string]any{
 		"type": "object",
-		"properties": map[string]interface{}{
-			"namespace": map[string]interface{}{
+		"properties": map[string]any{
+			"namespace": map[string]any{
 				"type": "string",
 			},
-			"filters": map[string]interface{}{
+			"filters": map[string]any{
 				"type": "object",
-				"properties": map[string]interface{}{
-					"labels": map[string]interface{}{
+				"properties": map[string]any{
+					"labels": map[string]any{
 						"type": "array",
-						"items": map[string]interface{}{
+						"items": map[string]any{
 							"type": "object",
-							"properties": map[string]interface{}{
-								"key": map[string]interface{}{
+							"properties": map[string]any{
+								"key": map[string]any{
 									"type": "string",
 								},
 							},
@@ -85,48 +85,48 @@ func TestMapToAnthropicToolInputSchema_SetsAdditionalPropertiesFalseRecursively(
 				},
 			},
 		},
-		"required": []interface{}{"namespace"},
+		"required": []any{"namespace"},
 	})
 
 	assert.Equal(t, false, schema.ExtraFields["additionalProperties"])
 
-	properties, ok := schema.Properties.(map[string]interface{})
+	properties, ok := schema.Properties.(map[string]any)
 	require.True(t, ok)
 
-	filters, ok := properties["filters"].(map[string]interface{})
+	filters, ok := properties["filters"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, false, filters["additionalProperties"])
 
-	filterProperties, ok := filters["properties"].(map[string]interface{})
+	filterProperties, ok := filters["properties"].(map[string]any)
 	require.True(t, ok)
 
-	labels, ok := filterProperties["labels"].(map[string]interface{})
+	labels, ok := filterProperties["labels"].(map[string]any)
 	require.True(t, ok)
-	items, ok := labels["items"].(map[string]interface{})
+	items, ok := labels["items"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, false, items["additionalProperties"])
 }
 
 func TestNormalizeAnthropicInputSchema_StripsTopLevelAnyOfAndPreservesConstraintNote(t *testing.T) {
-	normalized, note := normalizeAnthropicInputSchema(map[string]interface{}{
+	normalized, note := normalizeAnthropicInputSchema(map[string]any{
 		"type": "object",
-		"properties": map[string]interface{}{
-			"namespace": map[string]interface{}{
+		"properties": map[string]any{
+			"namespace": map[string]any{
 				"type": "string",
 			},
-			"podName": map[string]interface{}{
+			"podName": map[string]any{
 				"type":        "string",
 				"description": "Pod name",
 			},
-			"workloadName": map[string]interface{}{
+			"workloadName": map[string]any{
 				"type":        "string",
 				"description": "Workload name",
 			},
 		},
-		"required": []interface{}{"namespace"},
-		"anyOf": []interface{}{
-			map[string]interface{}{"required": []interface{}{"podName"}},
-			map[string]interface{}{"required": []interface{}{"workloadName"}},
+		"required": []any{"namespace"},
+		"anyOf": []any{
+			map[string]any{"required": []any{"podName"}},
+			map[string]any{"required": []any{"workloadName"}},
 		},
 	})
 
@@ -134,11 +134,11 @@ func TestNormalizeAnthropicInputSchema_StripsTopLevelAnyOfAndPreservesConstraint
 	assert.False(t, hasAnyOf)
 	assert.Equal(t, "provide at least one of podName, workloadName", note)
 
-	properties, ok := normalized["properties"].(map[string]interface{})
+	properties, ok := normalized["properties"].(map[string]any)
 	require.True(t, ok)
-	podName, ok := properties["podName"].(map[string]interface{})
+	podName, ok := properties["podName"].(map[string]any)
 	require.True(t, ok)
-	workloadName, ok := properties["workloadName"].(map[string]interface{})
+	workloadName, ok := properties["workloadName"].(map[string]any)
 	require.True(t, ok)
 
 	assert.Contains(t, podName["description"], "At least one of these fields is required")

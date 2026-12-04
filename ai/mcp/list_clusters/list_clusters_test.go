@@ -43,7 +43,7 @@ func TestExecute_ReturnsClusters(t *testing.T) {
 		Request:   req,
 		Conf:      conf,
 		Discovery: discovery,
-	}, map[string]interface{}{})
+	}, map[string]any{})
 
 	require.Equal(t, http.StatusOK, code)
 	clusters, ok := res.([]ClusterInfo)

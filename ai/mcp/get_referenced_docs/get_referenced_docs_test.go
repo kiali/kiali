@@ -9,7 +9,7 @@ import (
 )
 
 func TestExecute_MissingKeywords(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{})
+	res, status := Execute(nil, map[string]any{})
 	assert.Equal(t, http.StatusBadRequest, status)
 	resp, ok := res.(GetReferencedDocResponse)
 	require.True(t, ok)
@@ -17,7 +17,7 @@ func TestExecute_MissingKeywords(t *testing.T) {
 }
 
 func TestExecute_EmptyKeywords(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{"keywords": ""})
+	res, status := Execute(nil, map[string]any{"keywords": ""})
 	assert.Equal(t, http.StatusBadRequest, status)
 	resp, ok := res.(GetReferencedDocResponse)
 	require.True(t, ok)
@@ -25,7 +25,7 @@ func TestExecute_EmptyKeywords(t *testing.T) {
 }
 
 func TestExecute_OnlyWhitespaceKeywords(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{"keywords": "  ,  ,  "})
+	res, status := Execute(nil, map[string]any{"keywords": "  ,  ,  "})
 	assert.Equal(t, http.StatusBadRequest, status)
 	resp, ok := res.(GetReferencedDocResponse)
 	require.True(t, ok)
@@ -33,7 +33,7 @@ func TestExecute_OnlyWhitespaceKeywords(t *testing.T) {
 }
 
 func TestExecute_ValidKeywords(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{"keywords": "mtls,security"})
+	res, status := Execute(nil, map[string]any{"keywords": "mtls,security"})
 	assert.Equal(t, http.StatusOK, status)
 	resp, ok := res.(GetReferencedDocResponse)
 	require.True(t, ok)
@@ -41,7 +41,7 @@ func TestExecute_ValidKeywords(t *testing.T) {
 }
 
 func TestExecute_InvalidDomain(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{
+	res, status := Execute(nil, map[string]any{
 		"keywords": "mtls",
 		"domain":   "invalid_domain",
 	})
@@ -56,7 +56,7 @@ func TestExecute_ValidDomains(t *testing.T) {
 	validDomains := []string{"kiali", "istio", "all"}
 	for _, domain := range validDomains {
 		t.Run("Domain_"+domain, func(t *testing.T) {
-			res, status := Execute(nil, map[string]interface{}{
+			res, status := Execute(nil, map[string]any{
 				"keywords": "mtls",
 				"domain":   domain,
 			})
@@ -69,7 +69,7 @@ func TestExecute_ValidDomains(t *testing.T) {
 }
 
 func TestExecute_EmptyDomainDefaultsToAll(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{
+	res, status := Execute(nil, map[string]any{
 		"keywords": "mtls",
 	})
 	assert.Equal(t, http.StatusOK, status)
@@ -79,7 +79,7 @@ func TestExecute_EmptyDomainDefaultsToAll(t *testing.T) {
 }
 
 func TestExecute_DomainCaseInsensitive(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{
+	res, status := Execute(nil, map[string]any{
 		"keywords": "mtls",
 		"domain":   "KIALI",
 	})
@@ -90,7 +90,7 @@ func TestExecute_DomainCaseInsensitive(t *testing.T) {
 }
 
 func TestExecute_ReturnsCitations(t *testing.T) {
-	res, status := Execute(nil, map[string]interface{}{
+	res, status := Execute(nil, map[string]any{
 		"keywords": "traffic,routing",
 		"domain":   "istio",
 	})

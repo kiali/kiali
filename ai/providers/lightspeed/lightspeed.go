@@ -157,10 +157,10 @@ func (p *LightSpeedProvider) TransformToolCallToToolsProcessor(_ any) ([]types.S
 	return nil, nil, nil
 }
 
-func (p *LightSpeedProvider) ConversationToProvider(_ []types.ConversationMessage) interface{} {
+func (p *LightSpeedProvider) ConversationToProvider(_ []types.ConversationMessage) any {
 	return nil
 }
 
-func (p *LightSpeedProvider) ProviderToConversation(_ interface{}) types.ConversationMessage {
+func (p *LightSpeedProvider) ProviderToConversation(_ any) types.ConversationMessage {
 	return types.ConversationMessage{}
 }

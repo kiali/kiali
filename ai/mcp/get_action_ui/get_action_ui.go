@@ -120,7 +120,7 @@ func validateResourceExists(ctx context.Context, businessLayer *business.Layer, 
 	return ""
 }
 
-func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	namespaces := mcputil.GetStringArg(args, "namespaces")
 	resourceType := mcputil.GetStringArg(args, "resourceType")
 	resourceName := mcputil.GetStringArg(args, "resourceName")

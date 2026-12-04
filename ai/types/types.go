@@ -34,7 +34,7 @@ type AIRequest struct {
 type ConversationMessage struct {
 	Content string
 	Name    string
-	Param   interface{}
+	Param   any
 	Role    string
 }
 
