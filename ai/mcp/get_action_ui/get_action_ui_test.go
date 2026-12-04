@@ -74,7 +74,7 @@ func TestExecute(t *testing.T) {
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
 	t.Run("Overview Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "overview",
 		}
 		req := httptest.NewRequest("GET", "http://kiali/api/ai/mcp/get_action_ui", nil)
@@ -87,7 +87,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Graph Action - Mesh", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "graph",
 			"graph":        "mesh",
 		}
@@ -101,7 +101,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Graph Action - Namespace", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "graph",
 			"namespaces":   "bookinfo",
 		}
@@ -115,7 +115,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Workload List Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "workload",
 			"namespaces":   "bookinfo",
 		}
@@ -129,7 +129,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Workload Details Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "workload",
 			"namespaces":   "bookinfo",
 			"resourceName": "details-v1",
@@ -145,7 +145,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Istio List Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "istio",
 			"namespaces":   "istio-system",
 		}
@@ -159,7 +159,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Service Details Action with metric tab", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "service",
 			"namespaces":   "bookinfo",
 			"resourceName": "productpage",
@@ -175,7 +175,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("All Namespaces Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "workload",
 			"namespaces":   "all",
 		}
@@ -189,7 +189,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Non-existent Namespace Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "workload",
 			"namespaces":   "does-not-exist",
 			"resourceName": "test",
@@ -203,7 +203,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Non-existent Workload Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "workload",
 			"namespaces":   "bookinfo",
 			"resourceName": "no-such-workload",
@@ -217,7 +217,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Non-existent Service Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "service",
 			"namespaces":   "bookinfo",
 			"resourceName": "no-such-service",
@@ -231,7 +231,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Non-existent App Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "app",
 			"namespaces":   "bookinfo",
 			"resourceName": "no-such-app",
@@ -245,7 +245,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Resource Detail With Empty Namespace Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "service",
 			"resourceName": "productpage",
 		}
@@ -259,7 +259,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Resource Detail With All Namespaces Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "workload",
 			"namespaces":   "all",
 			"resourceName": "details-v1",
@@ -274,7 +274,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Resource Detail With Multiple Namespaces Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "app",
 			"namespaces":   "bookinfo,istio-system",
 			"resourceName": "ratings",
@@ -289,7 +289,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Service List Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "service",
 			"namespaces":   "bookinfo",
 		}
@@ -303,7 +303,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("App List Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "app",
 			"namespaces":   "bookinfo",
 		}
@@ -317,7 +317,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Service Details Default Tab", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "service",
 			"namespaces":   "bookinfo",
 			"resourceName": "productpage",
@@ -332,7 +332,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Namespaces Action", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "namespaces",
 		}
 		req := httptest.NewRequest("GET", "http://kiali/api/ai/mcp/get_action_ui", nil)
@@ -345,7 +345,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Graph Action With Custom GraphType", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "graph",
 			"namespaces":   "bookinfo",
 			"graphType":    "app",
@@ -359,7 +359,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Graph Action With All Namespaces", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "graph",
 			"namespaces":   "all",
 		}
@@ -373,7 +373,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Service List With All Namespaces", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "service",
 			"namespaces":   "all",
 		}
@@ -387,7 +387,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Service List With Empty Namespace", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "service",
 		}
 		req := httptest.NewRequest("GET", "http://kiali/api/ai/mcp/get_action_ui", nil)
@@ -400,7 +400,7 @@ func TestExecute(t *testing.T) {
 	})
 
 	t.Run("Invalid Namespace In Multi-Namespace List Returns Error", func(t *testing.T) {
-		args := map[string]interface{}{
+		args := map[string]any{
 			"resourceType": "workload",
 			"namespaces":   "bookinfo,does-not-exist",
 		}
@@ -476,7 +476,7 @@ func TestActionRoutesMatchFrontend(t *testing.T) {
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 	req := httptest.NewRequest("GET", "http://kiali/api/ai/mcp/get_action_ui", nil)
 
-	testCases := []map[string]interface{}{
+	testCases := []map[string]any{
 		{"resourceType": "overview"},
 		{"resourceType": "graph", "graph": "mesh"},
 		{"resourceType": "graph", "namespaces": "bookinfo"},
@@ -628,19 +628,19 @@ func TestExecute_Validation(t *testing.T) {
 	}
 
 	t.Run("MissingResourceType", func(t *testing.T) {
-		res, status := Execute(ki, map[string]interface{}{})
+		res, status := Execute(ki, map[string]any{})
 		assert.Equal(t, http.StatusBadRequest, status)
 		assert.Contains(t, res.(string), "resourceType is required")
 	})
 
 	t.Run("EmptyResourceType", func(t *testing.T) {
-		res, status := Execute(ki, map[string]interface{}{"resourceType": ""})
+		res, status := Execute(ki, map[string]any{"resourceType": ""})
 		assert.Equal(t, http.StatusBadRequest, status)
 		assert.Contains(t, res.(string), "resourceType is required")
 	})
 
 	t.Run("InvalidResourceType", func(t *testing.T) {
-		res, status := Execute(ki, map[string]interface{}{"resourceType": "invalid_type"})
+		res, status := Execute(ki, map[string]any{"resourceType": "invalid_type"})
 		assert.Equal(t, http.StatusBadRequest, status)
 		assert.Contains(t, res.(string), "invalid resourceType")
 		assert.Contains(t, res.(string), "invalid_type")
@@ -649,7 +649,7 @@ func TestExecute_Validation(t *testing.T) {
 	t.Run("AllValidResourceTypes", func(t *testing.T) {
 		for _, rt := range validResourceTypes {
 			t.Run(rt, func(t *testing.T) {
-				_, status := Execute(ki, map[string]interface{}{"resourceType": rt})
+				_, status := Execute(ki, map[string]any{"resourceType": rt})
 				assert.Equal(t, http.StatusOK, status)
 			})
 		}

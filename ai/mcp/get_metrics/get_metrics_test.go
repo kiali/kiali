@@ -27,7 +27,7 @@ import (
 
 // executeWithRangeCapture runs the tool against a Prometheus mock and returns every range the
 // tool asked Prometheus for.
-func executeWithRangeCapture(t *testing.T, args map[string]interface{}) ([]prom_v1.Range, interface{}, int) {
+func executeWithRangeCapture(t *testing.T, args map[string]any) ([]prom_v1.Range, any, int) {
 	t.Helper()
 	conf := config.NewConfig()
 	conf.KubernetesConfig.ClusterName = "Kubernetes"
@@ -69,7 +69,7 @@ func executeWithRangeCapture(t *testing.T, args map[string]interface{}) ([]prom_
 }
 
 func TestExecuteQueriesTheSinceToRange(t *testing.T) {
-	ranges, res, code := executeWithRangeCapture(t, map[string]interface{}{
+	ranges, res, code := executeWithRangeCapture(t, map[string]any{
 		"resourceType": "service",
 		"namespace":    "bookinfo",
 		"resourceName": "reviews",
@@ -87,7 +87,7 @@ func TestExecuteQueriesTheSinceToRange(t *testing.T) {
 
 func TestExecuteQueriesARelativeSinceBeforeNow(t *testing.T) {
 	before := time.Now()
-	ranges, res, code := executeWithRangeCapture(t, map[string]interface{}{
+	ranges, res, code := executeWithRangeCapture(t, map[string]any{
 		"resourceType": "workload",
 		"namespace":    "bookinfo",
 		"resourceName": "reviews-v1",
@@ -105,7 +105,7 @@ func TestExecuteQueriesARelativeSinceBeforeNow(t *testing.T) {
 }
 
 func TestExecuteKeepsALongRangeUnderThePrometheusPointLimit(t *testing.T) {
-	ranges, res, code := executeWithRangeCapture(t, map[string]interface{}{
+	ranges, res, code := executeWithRangeCapture(t, map[string]any{
 		"resourceType": "app",
 		"namespace":    "bookinfo",
 		"resourceName": "reviews",
@@ -121,7 +121,7 @@ func TestExecuteKeepsALongRangeUnderThePrometheusPointLimit(t *testing.T) {
 }
 
 func TestExecuteRejectsAnInvalidRange(t *testing.T) {
-	ranges, res, code := executeWithRangeCapture(t, map[string]interface{}{
+	ranges, res, code := executeWithRangeCapture(t, map[string]any{
 		"resourceType": "service",
 		"namespace":    "bookinfo",
 		"resourceName": "reviews",

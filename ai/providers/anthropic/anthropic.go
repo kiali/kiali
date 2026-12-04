@@ -246,7 +246,7 @@ func (p *AnthropicProvider) InitializeConversation(ptr *types.Conversation, req 
 	})
 }
 
-func (p *AnthropicProvider) ConversationToProvider(conversation []types.ConversationMessage) interface{} {
+func (p *AnthropicProvider) ConversationToProvider(conversation []types.ConversationMessage) any {
 	result := anthropicConversation{
 		Messages: make([]anthropic.MessageParam, 0, len(conversation)),
 		System:   make([]anthropic.TextBlockParam, 0, 2),
@@ -268,7 +268,7 @@ func (p *AnthropicProvider) ConversationToProvider(conversation []types.Conversa
 	return result
 }
 
-func (p *AnthropicProvider) ProviderToConversation(providerMessage interface{}) types.ConversationMessage {
+func (p *AnthropicProvider) ProviderToConversation(providerMessage any) types.ConversationMessage {
 	switch msg := providerMessage.(type) {
 	case anthropic.Message:
 		return types.ConversationMessage{

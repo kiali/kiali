@@ -174,11 +174,11 @@ func (t ToolDef) GetDescription() string {
 	return t.Description
 }
 
-func (t ToolDef) GetDefinition() map[string]interface{} {
+func (t ToolDef) GetDefinition() map[string]any {
 	return t.InputSchema
 }
 
-func (t ToolDef) Call(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func (t ToolDef) Call(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	switch t.Name {
 	case "analyze_ambient_policies":
 		return analyze_ambient_policies.Execute(kialiInterface, args)

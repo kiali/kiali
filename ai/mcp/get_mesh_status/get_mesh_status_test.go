@@ -14,7 +14,7 @@ import (
 	"github.com/kiali/kiali/models"
 )
 
-func makeNode(id, infraType, infraName, cluster, namespace, version string, health interface{}, infraData interface{}) *meshCommon.NodeWrapper {
+func makeNode(id, infraType, infraName, cluster, namespace, version string, health any, infraData any) *meshCommon.NodeWrapper {
 	return &meshCommon.NodeWrapper{
 		Data: &meshCommon.NodeData{
 			Cluster:    cluster,

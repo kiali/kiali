@@ -48,13 +48,13 @@ func TestExecute_Validation(t *testing.T) {
 	conf := config.NewConfig()
 	req, _ := http.NewRequest("GET", "/", nil)
 
-	// Missing trace_id
-	argsEmpty := map[string]interface{}{}
+	// Missing traceId
+	argsEmpty := map[string]any{}
 	res, code := Execute(&mcputil.KialiInterface{Request: req, Conf: conf}, argsEmpty)
 	if code != http.StatusBadRequest {
 		t.Errorf("expected status %d, got %d", http.StatusBadRequest, code)
 	}
-	if res != "trace_id is required" {
+	if res != "traceId is required" {
 		t.Errorf("expected validation message, got %v", res)
 	}
 
@@ -312,7 +312,7 @@ func TestExecute_InvalidTraceIDFormat(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			args := map[string]interface{}{"traceId": tc.traceID}
+			args := map[string]any{"traceId": tc.traceID}
 			res, code := Execute(&mcputil.KialiInterface{Request: req, Conf: conf}, args)
 			if code != http.StatusBadRequest {
 				t.Errorf("expected 400 for traceId=%q, got %d", tc.traceID, code)

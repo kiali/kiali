@@ -49,7 +49,7 @@ func referencedDocsResponseWithErrors(errors string) GetReferencedDocResponse {
 	}
 }
 
-func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	keywordsStr := mcputil.GetStringArg(args, "keywords")
 	if keywordsStr == "" {
 		return referencedDocsResponseWithErrors("keywords parameter is required and must be a string"), http.StatusBadRequest

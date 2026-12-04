@@ -44,7 +44,7 @@ MCP tools are functions that the AI can call to:
 - Generate navigation actions for the Kiali UI
 - Find relevant documentation referenced_docs
 
-All tools accept a `*mcputil.KialiInterface` struct and a `map[string]interface{}` of arguments. Tool definitions live in YAML files under `ai/mcp/tools/`.
+All tools accept a `*mcputil.KialiInterface` struct and a `map[string]any` of arguments. Tool definitions live in YAML files under `ai/mcp/tools/`.
 
 ## Available Tools
 
@@ -156,13 +156,13 @@ Returns a compact service-to-service traffic topology with network metrics (thro
 
 Lists distributed traces for a service from the configured tracing backend (Jaeger/Tempo). Returns a **summary** (namespace, service, total_found, avg_duration_ms) and a **traces** list with id, duration_ms, spans_count, root_op, slowest_service, has_errors. Use **get_trace_details** with a trace id to get the full call hierarchy.
 
-**Parameters** (JSON Schema uses camelCase; snake_case aliases are accepted where noted):
+**Parameters** (JSON Schema camelCase; use these names in tool calls):
 - `namespace` (string, required): Namespace of the service.
-- `serviceName` (string, required): Service name to search traces for. Alias: `service_name`.
-- `errorOnly` (boolean, optional): If true, only consider error traces. Alias: `error_only`.
-- `lookbackSeconds` (integer, optional): Search window. Default 600. Aliases: `lookback_seconds`.
+- `serviceName` (string, required): Service name to search traces for.
+- `errorOnly` (boolean, optional): If true, only consider error traces.
+- `lookbackSeconds` (integer, optional): Search window. Default 600.
 - `limit` (integer, optional): Max traces to return. Default 10.
-- `clusterName` (string, optional): Cluster name. Alias: `cluster_name`.
+- `clusterName` (string, optional): Cluster name.
 
 **Returns**: `GetTracesListResponse` with `summary` and `traces` (list of lightweight items).
 
@@ -183,7 +183,7 @@ Lists distributed traces for a service from the configured tracing backend (Jaeg
 Fetches one distributed trace by id and returns a **call hierarchy** (service tree with duration, status, nested calls). Call this **after** `list_traces` using a trace `id` from the list.
 
 **Parameters**:
-- `traceId` (string, required): Trace id from the tracing backend. Alias: `trace_id`.
+- `traceId` (string, required): Trace id from the tracing backend.
 
 **Returns**: `GetTraceDetailResponse` with `traceId`, `totalMs`, and `hierarchy`.
 
@@ -212,6 +212,11 @@ Returns Istio/Envoy metrics for a specific resource.
 - `quantiles` (string, optional): Comma-separated quantiles. Default: `"0.5,0.95,0.99,0.999"`.
 - `byLabels` (string, optional): Comma-separated labels to group by.
 - `clusterName` (string, optional): Cluster name.
+- `filters` (string, optional): Comma-separated metric filters.
+- `rateFunc` (string, optional): `"rate"` or `"irate"`.
+- `avg` (string, optional): `"true"` to average over the step interval.
+- `queryTime` (string, optional): Legacy Unix end time (prefer `to`).
+- `duration` (string, optional): Legacy window before end (prefer `since`).
 
 **Example**:
 ```json
@@ -426,7 +431,7 @@ The AI model calls tools based on user queries:
 ## Adding New Tools
 
 1. Add a YAML definition in `ai/mcp/tools/<tool_name>.yaml`.
-2. Implement the tool in `ai/mcp/<tool_name>/` with an `Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int)` function.
+2. Implement the tool in `ai/mcp/<tool_name>/` with an `Execute(ki *mcputil.KialiInterface, args map[string]any) (any, int)` function.
 3. Add a switch case in `ToolDef.Call` in `mcp_tools.go`.
 4. If the tool only emits UI actions/referenced_docs, add the name to `ExcludedToolNames`.
 5. Add an integration test at `tests/integration/mcp_tools/<tool_name>_test.go` (file name must match the tool / MCP endpoint name). See [When to update mcp_tools tests](#when-to-update-mcp_tools-tests).

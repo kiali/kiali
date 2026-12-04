@@ -37,7 +37,7 @@ func TestIstioGet_ReturnsIstioConfigDetails(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(ns, vs)
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",

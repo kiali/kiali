@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func GetStringArg(args map[string]interface{}, keys ...string) string {
+func GetStringArg(args map[string]any, keys ...string) string {
 	for _, key := range keys {
 		if value, ok := args[key].(string); ok {
 			return strings.TrimSpace(value)
@@ -16,7 +16,7 @@ func GetStringArg(args map[string]interface{}, keys ...string) string {
 	return ""
 }
 
-func GetTimeArg(args map[string]interface{}, keys ...string) time.Time {
+func GetTimeArg(args map[string]any, keys ...string) time.Time {
 	for _, key := range keys {
 		switch value := args[key].(type) {
 		case time.Time:
@@ -37,7 +37,7 @@ func GetTimeArg(args map[string]interface{}, keys ...string) time.Time {
 	return time.Time{}
 }
 
-func AsString(v interface{}) string {
+func AsString(v any) string {
 	switch t := v.(type) {
 	case nil:
 		return ""
@@ -66,7 +66,7 @@ func AsString(v interface{}) string {
 	}
 }
 
-func AsBool(v interface{}) bool {
+func AsBool(v any) bool {
 	switch t := v.(type) {
 	case bool:
 		return t
@@ -78,7 +78,7 @@ func AsBool(v interface{}) bool {
 	}
 }
 
-func AsBoolOrDefault(args map[string]interface{}, defaultValue bool, keys ...string) bool {
+func AsBoolOrDefault(args map[string]any, defaultValue bool, keys ...string) bool {
 	for _, key := range keys {
 		if val, ok := args[key]; ok {
 			return AsBool(val)
@@ -87,17 +87,7 @@ func AsBoolOrDefault(args map[string]interface{}, defaultValue bool, keys ...str
 	return defaultValue
 }
 
-// AsBoolFromArgs returns the boolean value for the first present key in args (JSON Schema camelCase vs snake_case).
-func AsBoolFromArgs(args map[string]interface{}, keys ...string) bool {
-	for _, key := range keys {
-		if val, ok := args[key]; ok {
-			return AsBool(val)
-		}
-	}
-	return false
-}
-
-func AsInt(v interface{}) int {
+func AsInt(v any) int {
 	switch t := v.(type) {
 	case int:
 		return t
@@ -116,19 +106,46 @@ func AsInt(v interface{}) int {
 	}
 }
 
-func AsIntOrDefault(args map[string]interface{}, defaultValue int, keys ...string) int {
-	for _, key := range keys {
-		if val, ok := args[key]; ok {
-			parsed := AsInt(val)
-			if parsed > 0 {
-				return parsed
-			}
+func asIntStrict(v any) (int, error) {
+	switch t := v.(type) {
+	case int:
+		return t, nil
+	case int64:
+		return int(t), nil
+	case float64:
+		return int(t), nil
+	case string:
+		i, err := strconv.Atoi(strings.TrimSpace(t))
+		if err != nil {
+			return 0, err
 		}
+		return i, nil
+	default:
+		return 0, fmt.Errorf("expected integer, got %T", v)
 	}
-	return defaultValue
 }
 
-func GetStringOrDefault(args map[string]interface{}, defaultValue string, keys ...string) string {
+// AsIntOrDefault returns the first present key in args as a positive integer, or defaultValue when absent.
+// Present but invalid or non-positive values return an error (distinct from absent).
+func AsIntOrDefault(args map[string]any, defaultValue int, keys ...string) (int, error) {
+	for _, key := range keys {
+		val, ok := args[key]
+		if !ok {
+			continue
+		}
+		parsed, err := asIntStrict(val)
+		if err != nil {
+			return 0, fmt.Errorf("bad request, cannot parse query parameter %q: %v", key, err)
+		}
+		if parsed <= 0 {
+			return 0, fmt.Errorf("bad request, query parameter %q must be a positive integer", key)
+		}
+		return parsed, nil
+	}
+	return defaultValue, nil
+}
+
+func GetStringOrDefault(args map[string]any, defaultValue string, keys ...string) string {
 	value := GetStringArg(args, keys...)
 	if value != "" {
 		return value

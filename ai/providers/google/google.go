@@ -330,7 +330,7 @@ func (p *GoogleAIProvider) InitializeConversation(ptr *types.Conversation, req t
 	})
 }
 
-func (p *GoogleAIProvider) GetToolDefinitions() interface{} {
+func (p *GoogleAIProvider) GetToolDefinitions() any {
 	filtered := providers.FilteredDefaultTools(p.conf, p.providerName)
 	tools := make([]*genai.FunctionDeclaration, 0, len(filtered))
 	for _, tool := range filtered {
@@ -349,7 +349,7 @@ func (p *GoogleAIProvider) LookupToolHandler(toolName string) (mcp.ToolDef, bool
 	return providers.LookupFilteredDefaultTool(p.conf, p.providerName, toolName)
 }
 
-func (p *GoogleAIProvider) ConversationToProvider(conversation []types.ConversationMessage) interface{} {
+func (p *GoogleAIProvider) ConversationToProvider(conversation []types.ConversationMessage) any {
 	contents := make([]*genai.Content, len(conversation))
 	for i, msg := range conversation {
 		role := msg.Role
@@ -373,7 +373,7 @@ func (p *GoogleAIProvider) ConversationToProvider(conversation []types.Conversat
 	return contents
 }
 
-func (p *GoogleAIProvider) ProviderToConversation(providerMessage interface{}) types.ConversationMessage {
+func (p *GoogleAIProvider) ProviderToConversation(providerMessage any) types.ConversationMessage {
 	response, ok := providerMessage.(*genai.GenerateContentResponse)
 	if !ok {
 		return types.ConversationMessage{}

@@ -102,7 +102,7 @@ func LogToolCalls(p AIProvider, iter int, tools []types.StreamToolCallData) {
 	}
 }
 
-func Log(provider AIProvider, level LogLevel, category string, format string, args ...interface{}) {
+func Log(provider AIProvider, level LogLevel, category string, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	prefix := fmt.Sprintf("[Chat AI][%s][%s]", provider.GetName(), category)
 	switch level {
@@ -260,7 +260,7 @@ func SplitConversationForReduction(
 	return conversation[:anchorCount], conversation[anchorCount:splitPoint], conversation[splitPoint:], true
 }
 
-func FormatToolContent(result interface{}) (string, error) {
+func FormatToolContent(result any) (string, error) {
 	switch v := result.(type) {
 	case string:
 		return v, nil

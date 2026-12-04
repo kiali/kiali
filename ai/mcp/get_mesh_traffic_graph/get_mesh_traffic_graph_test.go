@@ -75,7 +75,7 @@ func TestExecute_NonExistentNamespaces_ReturnsForbiddenWithMessage(t *testing.T)
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "nonexistent-ns",
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
@@ -106,7 +106,7 @@ func TestExecute_AllNonExistentFromList_ReturnsForbiddenWithMessage(t *testing.T
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "default2,missing-ns",
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
@@ -145,7 +145,7 @@ func TestExecute_ValidSingleNamespace_ReturnsOKWithResponse(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "bookinfo",
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
@@ -184,7 +184,7 @@ func TestExecute_ValidNamespaceList_ReturnsOKWithResponse(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "bookinfo,default",
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
@@ -223,7 +223,7 @@ func TestExecute_ValidAndInvalidNamespaces_ReturnsOKWithSkippedWarning(t *testin
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "bookinfo,default2",
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
@@ -265,7 +265,7 @@ func TestExecute_NoNamespacesProvided_ReturnsOKWithMessage(t *testing.T) {
 	discovery := istio.NewDiscovery(saClients, kialiCache, conf)
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
-	args := map[string]interface{}{
+	args := map[string]any{
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
 		"clusterName":  "Kubernetes",
@@ -304,7 +304,7 @@ func TestExecute_WorkloadGraphType_FetchesWorkloadHealth(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "bookinfo",
 		"graphType":    "workload",
 		"rateInterval": "5m",
@@ -344,7 +344,7 @@ func TestExecute_ServiceGraphType_FetchesServiceHealth(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "bookinfo",
 		"graphType":    "service",
 		"rateInterval": "15m",
@@ -382,7 +382,7 @@ func TestExecute_DuplicateNamespaces_Deduplicates(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "bookinfo,default,bookinfo,default",
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
@@ -421,7 +421,7 @@ func TestExecute_NamespacesWithWhitespace_TrimsCorrectly(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   " bookinfo , default , ",
 		"graphType":    "versionedApp",
 		"rateInterval": "10m",
@@ -459,7 +459,7 @@ func TestExecute_CustomRateInterval_UsesProvidedValue(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":   "bookinfo",
 		"graphType":    "versionedApp",
 		"rateInterval": "30m",
@@ -496,7 +496,7 @@ func TestExecute_DefaultRateInterval_UsesDefault(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":  "bookinfo",
 		"graphType":   "versionedApp",
 		"clusterName": "Kubernetes",
@@ -530,7 +530,7 @@ func TestExecute_InvalidGraphType_ReturnsBadRequest(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":  "bookinfo",
 		"graphType":   "invalidType",
 		"clusterName": "Kubernetes",
@@ -567,7 +567,7 @@ func TestExecute_EmptyGraphType_UsesDefault(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":  "bookinfo",
 		"clusterName": "Kubernetes",
 	}
@@ -609,7 +609,7 @@ func TestExecute_AllValidGraphTypes_AcceptedWithoutError(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 			req = reqWithAuth(req, conf, k8s.GetToken())
-			args := map[string]interface{}{
+			args := map[string]any{
 				"namespaces":  "bookinfo",
 				"graphType":   gt,
 				"clusterName": "Kubernetes",
@@ -859,7 +859,7 @@ func TestExecute_NamespaceWithNoTraffic_ReturnsEmptyGraph(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":  "empty-ns",
 		"graphType":   "versionedApp",
 		"clusterName": "Kubernetes",
@@ -902,7 +902,7 @@ func TestExecute_ResponseStructure_HasExpectedFields(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_mesh_graph", nil)
 	req = reqWithAuth(req, conf, k8s.GetToken())
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespaces":  "bookinfo",
 		"graphType":   "versionedApp",
 		"clusterName": "Kubernetes",
@@ -917,7 +917,7 @@ func TestExecute_ResponseStructure_HasExpectedFields(t *testing.T) {
 	raw, marshalErr := json.Marshal(resp)
 	require.NoError(t, marshalErr)
 
-	var jsonMap map[string]interface{}
+	var jsonMap map[string]any
 	require.NoError(t, json.Unmarshal(raw, &jsonMap))
 
 	assert.Contains(t, jsonMap, "graphType")

@@ -117,7 +117,7 @@ func TestPodPerformanceSchema_RequiredFields(t *testing.T) {
 	tool := DefaultToolHandlers["get_pod_performance"]
 	schema := tool.GetDefinition()
 
-	required, ok := schema["required"].([]interface{})
+	required, ok := schema["required"].([]any)
 	require.True(t, ok, "schema should have a 'required' field")
 	assert.Contains(t, required, "namespace", "namespace should be required")
 }
@@ -134,11 +134,11 @@ func TestPodPerformanceSchema_PodOrWorkloadConstraint(t *testing.T) {
 	_, hasAnyOf := schema["anyOf"]
 	assert.False(t, hasAnyOf, "schema must not have top-level 'anyOf' to remain compatible with OpenAI")
 
-	properties, ok := schema["properties"].(map[string]interface{})
+	properties, ok := schema["properties"].(map[string]any)
 	require.True(t, ok, "schema should have properties")
 
 	for _, field := range []string{"podName", "workloadName"} {
-		prop, exists := properties[field].(map[string]interface{})
+		prop, exists := properties[field].(map[string]any)
 		require.True(t, exists, "property %q should exist", field)
 		desc, _ := prop["description"].(string)
 		assert.Contains(t, desc, "At least one of podName or workloadName must be provided",
@@ -153,7 +153,7 @@ func TestPodPerformanceSchema_PropertiesIncludeExpectedFields(t *testing.T) {
 	tool := DefaultToolHandlers["get_pod_performance"]
 	schema := tool.GetDefinition()
 
-	props, ok := schema["properties"].(map[string]interface{})
+	props, ok := schema["properties"].(map[string]any)
 	require.True(t, ok, "schema should have a 'properties' field")
 
 	expectedFields := []string{"namespace", "podName", "workloadName", "timeRange", "queryTime", "clusterName"}
@@ -195,7 +195,7 @@ func TestMeshGraphSchema_RequiredFields(t *testing.T) {
 	tool := DefaultToolHandlers["get_mesh_traffic_graph"]
 	schema := tool.GetDefinition()
 
-	required, ok := schema["required"].([]interface{})
+	required, ok := schema["required"].([]any)
 	require.True(t, ok, "schema should have a 'required' field")
 	assert.Contains(t, required, "namespaces", "namespaces should be required")
 }
@@ -207,7 +207,7 @@ func TestMeshGraphSchema_PropertiesIncludeExpectedFields(t *testing.T) {
 	tool := DefaultToolHandlers["get_mesh_traffic_graph"]
 	schema := tool.GetDefinition()
 
-	props, ok := schema["properties"].(map[string]interface{})
+	props, ok := schema["properties"].(map[string]any)
 	require.True(t, ok, "schema should have a 'properties' field")
 
 	expectedFields := []string{"namespaces", "graphType", "clusterName"}
@@ -224,9 +224,9 @@ func TestMeshGraphSchema_GraphTypeEnum(t *testing.T) {
 	tool := DefaultToolHandlers["get_mesh_traffic_graph"]
 	schema := tool.GetDefinition()
 
-	props := schema["properties"].(map[string]interface{})
-	graphTypeProp := props["graphType"].(map[string]interface{})
-	enumRaw, ok := graphTypeProp["enum"].([]interface{})
+	props := schema["properties"].(map[string]any)
+	graphTypeProp := props["graphType"].(map[string]any)
+	enumRaw, ok := graphTypeProp["enum"].([]any)
 	require.True(t, ok, "graphType should have an enum constraint")
 
 	enumValues := make([]string, len(enumRaw))

@@ -11,7 +11,7 @@ import (
 	"github.com/kiali/kiali/config"
 )
 
-func IstioDelete(r *http.Request, args map[string]interface{}, businessLayer *business.Layer, conf *config.Config) (res interface{}, status int) {
+func IstioDelete(r *http.Request, args map[string]any, businessLayer *business.Layer, conf *config.Config) (res any, status int) {
 	ctx := r.Context()
 	cluster := mcputil.GetStringArg(args, "clusterName")
 	namespace := mcputil.GetStringArg(args, "namespace")
