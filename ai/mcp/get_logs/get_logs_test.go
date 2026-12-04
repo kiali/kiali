@@ -38,8 +38,8 @@ func init() {
 
 // getLogsToolDef is a minimal struct for parsing get_logs.yaml without importing mcp (avoids import cycle).
 type getLogsToolDef struct {
-	Name        string                 `yaml:"name"`
-	InputSchema map[string]interface{} `yaml:"input_schema"`
+	Name        string         `yaml:"name"`
+	InputSchema map[string]any `yaml:"input_schema"`
 }
 
 // TestSchemaVerification_GetLogsYAML ensures the get_logs tool schema matches the Kiali API signature.
@@ -60,10 +60,10 @@ func TestSchemaVerification_GetLogsYAML(t *testing.T) {
 	tool := list[0]
 	require.Equal(t, "get_logs", tool.Name)
 
-	schema, ok := tool.InputSchema["properties"].(map[string]interface{})
+	schema, ok := tool.InputSchema["properties"].(map[string]any)
 	require.True(t, ok, "input_schema.properties must be a map")
 
-	required, ok := tool.InputSchema["required"].([]interface{})
+	required, ok := tool.InputSchema["required"].([]any)
 	require.True(t, ok, "input_schema.required must be a slice")
 	require.Len(t, required, 2)
 	require.Contains(t, required, "namespace")
@@ -77,9 +77,9 @@ func TestSchemaVerification_GetLogsYAML(t *testing.T) {
 	}
 
 	// format enum
-	formatProp, ok := schema["format"].(map[string]interface{})
+	formatProp, ok := schema["format"].(map[string]any)
 	require.True(t, ok)
-	enum, ok := formatProp["enum"].([]interface{})
+	enum, ok := formatProp["enum"].([]any)
 	require.True(t, ok)
 	require.Len(t, enum, 2)
 	require.Contains(t, enum, "codeblock")
@@ -93,7 +93,7 @@ func TestExecute_MissingNamespace_ReturnsBadRequest(t *testing.T) {
 	config.Set(conf)
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_logs", nil)
-	args := map[string]interface{}{
+	args := map[string]any{
 		"name":        "my-pod",
 		"clusterName": "Kubernetes",
 	}
@@ -112,7 +112,7 @@ func TestExecute_MissingName_ReturnsBadRequest(t *testing.T) {
 	config.Set(conf)
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_logs", nil)
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"clusterName": "Kubernetes",
 	}
@@ -131,7 +131,7 @@ func TestExecute_ClusterNameRequired_ReturnsBadRequest(t *testing.T) {
 	config.Set(conf)
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_logs", nil)
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"name":      "my-pod",
 	}
@@ -150,7 +150,7 @@ func TestExecute_InvalidTail_ReturnsBadRequest(t *testing.T) {
 	config.Set(conf)
 
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_logs", nil)
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"name":        "my-pod",
 		"clusterName": "Kubernetes",
@@ -173,7 +173,7 @@ func TestExecute_EmptyArgs_NoPanic(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "http://kiali/api/chat/mcp/get_logs", nil)
 
 	// Empty map
-	args := map[string]interface{}{}
+	args := map[string]any{}
 	res, code := Execute(&mcputil.KialiInterface{Request: req, Conf: conf}, args)
 	require.Equal(t, http.StatusBadRequest, code)
 	msg, ok := res.(string)
@@ -181,7 +181,7 @@ func TestExecute_EmptyArgs_NoPanic(t *testing.T) {
 	assert.Contains(t, msg, "missing argument")
 
 	// Nil map would be passed as nil from handler; Execute uses args["key"] which is safe.
-	args2 := map[string]interface{}(nil)
+	args2 := map[string]any(nil)
 	res2, code2 := Execute(&mcputil.KialiInterface{Request: req, Conf: conf}, args2)
 	require.Equal(t, http.StatusBadRequest, code2)
 	msg, ok = res2.(string)
@@ -239,7 +239,7 @@ func TestExecute_PodNotFound_ReturnsNotFound(t *testing.T) {
 	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: k8s.GetToken()}}
 	req = req.WithContext(authentication.SetAuthInfoContext(req.Context(), authInfo))
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"name":        "nonexistent-pod-xyz",
 		"clusterName": "Kubernetes",
@@ -289,7 +289,7 @@ func TestExecute_ContainerNotFound_ReturnsBadRequest(t *testing.T) {
 	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: k8s.GetToken()}}
 	req = req.WithContext(authentication.SetAuthInfoContext(req.Context(), authInfo))
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"name":        "reviews-v1-abc",
 		"container":   "nonexistent-container",
@@ -304,8 +304,7 @@ func TestExecute_ContainerNotFound_ReturnsBadRequest(t *testing.T) {
 	assert.Contains(t, msg, "nonexistent-container")
 }
 
-// TestExecute_ValidTailAliases ensures tail_lines / tailLines are accepted (parseTailArg back-compat) and returns 200.
-func TestExecute_ValidTailAliases(t *testing.T) {
+func TestExecute_ValidTail(t *testing.T) {
 	conf := config.NewConfig()
 	conf.KubernetesConfig.ClusterName = "Kubernetes"
 	config.Set(conf)
@@ -324,20 +323,18 @@ func TestExecute_ValidTailAliases(t *testing.T) {
 	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: k8s.GetToken()}}
 	req = req.WithContext(authentication.SetAuthInfoContext(req.Context(), authInfo))
 
-	for _, key := range []string{"tail", "tail_lines", "tailLines"} {
-		args := map[string]interface{}{
-			"namespace":   "bookinfo",
-			"name":        "any-pod",
-			"clusterName": "Kubernetes",
-			key:           10,
-		}
-		res, code := Execute(&mcputil.KialiInterface{Request: req, BusinessLayer: businessLayer, ClientFactory: clientFactory, KialiCache: kialiCache, Conf: conf}, args)
-		require.Equal(t, http.StatusOK, code, "get_logs with tail alias %q must return 200", key)
-		lr, ok := res.(LogsResult)
-		require.True(t, ok, "expected LogsResult, got %T", res)
-		assert.Contains(t, lr.Logs, "any-pod")
-		assert.Equal(t, 10, lr.RequestedLines, "RequestedLines must match the tail parameter")
+	args := map[string]any{
+		"namespace":   "bookinfo",
+		"name":        "any-pod",
+		"clusterName": "Kubernetes",
+		"tail":        10,
 	}
+	res, code := Execute(&mcputil.KialiInterface{Request: req, BusinessLayer: businessLayer, ClientFactory: clientFactory, KialiCache: kialiCache, Conf: conf}, args)
+	require.Equal(t, http.StatusOK, code)
+	lr, ok := res.(LogsResult)
+	require.True(t, ok, "expected LogsResult, got %T", res)
+	assert.Contains(t, lr.Logs, "any-pod")
+	assert.Equal(t, 10, lr.RequestedLines)
 }
 
 // TestExecute_TailCappedAt200 ensures tail over 200 is capped (no unbounded fetch) and returns 200 with logs.
@@ -360,7 +357,7 @@ func TestExecute_TailCappedAt200(t *testing.T) {
 	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: k8s.GetToken()}}
 	req = req.WithContext(authentication.SetAuthInfoContext(req.Context(), authInfo))
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"name":        "my-pod",
 		"clusterName": "Kubernetes",

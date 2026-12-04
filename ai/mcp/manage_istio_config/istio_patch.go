@@ -12,7 +12,7 @@ import (
 	"github.com/kiali/kiali/config"
 )
 
-func IstioPatch(r *http.Request, args map[string]interface{}, businessLayer *business.Layer, conf *config.Config) (res interface{}, status int) {
+func IstioPatch(r *http.Request, args map[string]any, businessLayer *business.Layer, conf *config.Config) (res any, status int) {
 	cluster := mcputil.GetStringArg(args, "clusterName")
 	namespace := mcputil.GetStringArg(args, "namespace")
 	group := mcputil.GetStringArg(args, "group")

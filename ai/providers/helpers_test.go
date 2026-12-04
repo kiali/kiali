@@ -92,7 +92,7 @@ func (f *fakeProvider) ReduceConversation(_ context.Context, ptr *types.Conversa
 	ptr.Mu.Unlock()
 }
 
-func (f *fakeProvider) GetToolDefinitions() interface{} {
+func (f *fakeProvider) GetToolDefinitions() any {
 	return nil
 }
 
@@ -104,11 +104,11 @@ func (f *fakeProvider) TransformToolCallToToolsProcessor(_ any) ([]types.StreamT
 	return nil, nil, nil
 }
 
-func (f *fakeProvider) ConversationToProvider(_ []types.ConversationMessage) interface{} {
+func (f *fakeProvider) ConversationToProvider(_ []types.ConversationMessage) any {
 	return nil
 }
 
-func (f *fakeProvider) ProviderToConversation(_ interface{}) types.ConversationMessage {
+func (f *fakeProvider) ProviderToConversation(_ any) types.ConversationMessage {
 	return types.ConversationMessage{}
 }
 

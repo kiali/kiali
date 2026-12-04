@@ -75,7 +75,7 @@ func TestIstioList_ReturnsGroupedOutput(t *testing.T) {
 	k8s.AllowAllSelfSubjectAccessReviews()
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 	}
 
@@ -146,7 +146,7 @@ func TestIstioList_FilterByService(t *testing.T) {
 	k8s.AllowAllSelfSubjectAccessReviews()
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"serviceName": "reviews",
 	}
@@ -306,7 +306,7 @@ func TestIstioList_IncludesTrafficExtensions(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(ns)
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     kubernetes.TrafficExtensions.Group,
 		"kind":      kubernetes.TrafficExtensions.Kind,
@@ -357,7 +357,7 @@ func TestIstioList_AllGatewaysReturnedWithoutServiceFilter(t *testing.T) {
 	k8s.AllowAllSelfSubjectAccessReviews()
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 	}
 
@@ -402,7 +402,7 @@ func TestIstioList_TCPAndUDPRoutesAreNotValidated(t *testing.T) {
 	k8s.AllowAllSelfSubjectAccessReviews()
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 	}
 

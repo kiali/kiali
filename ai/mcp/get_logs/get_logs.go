@@ -40,8 +40,8 @@ type podLogEntry struct {
 
 func Execute(
 	kialiInterface *mcputil.KialiInterface,
-	args map[string]interface{},
-) (interface{}, int) {
+	args map[string]any,
+) (any, int) {
 	if config.IsFeatureDisabled(config.FeatureLogView) {
 		return "Pod Logs access is disabled", http.StatusForbidden
 	}
@@ -223,27 +223,27 @@ func Execute(
 	return result, http.StatusOK
 }
 
-func parseArgs(args map[string]interface{}, conf *config.Config) (GetLogsArgs, string, int) {
+func parseArgs(args map[string]any, conf *config.Config) (GetLogsArgs, string, int) {
 	out := GetLogsArgs{}
 
-	out.Namespace = mcputil.GetStringArg(args, "namespace", "ns")
+	out.Namespace = mcputil.GetStringArg(args, "namespace")
 	// Align with kubernetes-mcp-server `pods_log` naming: `name` + `tail`.
-	out.Pod = mcputil.GetStringArg(args, "name", "pod", "pod_name", "podName")
-	out.Workload = mcputil.GetStringArg(args, "workload", "workload_name", "workloadName", "wl")
-	out.Container = mcputil.GetStringArg(args, "container", "container_name", "containerName")
-	out.ClusterName = mcputil.GetStringArg(args, "cluster_name", "clusterName")
+	out.Pod = mcputil.GetStringArg(args, "name")
+	out.Workload = mcputil.GetStringArg(args, "workload")
+	out.Container = mcputil.GetStringArg(args, "container")
+	out.ClusterName = mcputil.GetStringArg(args, "clusterName")
 	out.Previous = mcputil.AsBool(args["previous"])
 	out.Format = strings.ToLower(mcputil.GetStringArg(args, "format"))
 	if out.Format == "" || (out.Format != "plain" && out.Format != "codeblock") {
 		out.Format = "codeblock"
 	}
 
-	tailLines, _, tailErr := parseTailArg(args)
+	tailLines, tailPresent, tailErr := parseTailArg(args)
 	if tailErr != "" {
 		// Match kubernetes-mcp-server error shape.
 		return out, tailErr, http.StatusBadRequest
 	}
-	if tailLines <= 0 {
+	if !tailPresent {
 		tailLines = defaultTailLines
 	}
 	if tailLines > maxTailLinesReturn {
@@ -278,42 +278,32 @@ func parseArgs(args map[string]interface{}, conf *config.Config) (GetLogsArgs, s
 	return out, "", http.StatusOK
 }
 
-func parseTailArg(args map[string]interface{}) (int, bool, string) {
-	// Prefer kubernetes-mcp-server canonical name: `tail`
-	if v, ok := args["tail"]; ok && v != nil {
-		switch t := v.(type) {
-		case float64:
-			return int(t), true, ""
-		case int:
-			return t, true, ""
-		case int64:
-			return int(t), true, ""
-		default:
-			return 0, true, fmt.Sprintf("failed to parse tail parameter: expected integer, got %T", v)
-		}
+func parseTailArg(args map[string]any) (int, bool, string) {
+	v, ok := args["tail"]
+	if !ok || v == nil {
+		return 0, false, ""
 	}
-	// Back-compat aliases used by Kiali AI tool schema
-	for _, k := range []string{"tail_lines", "tailLines", "lines"} {
-		if v, ok := args[k]; ok && v != nil {
-			switch t := v.(type) {
-			case float64:
-				return int(t), true, ""
-			case int:
-				return t, true, ""
-			case int64:
-				return int(t), true, ""
-			case string:
-				i, err := strconv.Atoi(strings.TrimSpace(t))
-				if err != nil {
-					return 0, true, "failed to parse tail parameter: expected integer"
-				}
-				return i, true, ""
-			default:
-				return 0, true, fmt.Sprintf("failed to parse tail parameter: expected integer, got %T", v)
-			}
+	var parsed int
+	switch t := v.(type) {
+	case float64:
+		parsed = int(t)
+	case int:
+		parsed = t
+	case int64:
+		parsed = int(t)
+	case string:
+		i, err := strconv.Atoi(strings.TrimSpace(t))
+		if err != nil {
+			return 0, true, "failed to parse tail parameter: expected integer"
 		}
+		parsed = i
+	default:
+		return 0, true, fmt.Sprintf("failed to parse tail parameter: expected integer, got %T", v)
 	}
-	return 0, false, ""
+	if parsed <= 0 {
+		return 0, true, "failed to parse tail parameter: must be a positive integer"
+	}
+	return parsed, true, ""
 }
 
 func containerCandidates(requested string, pod *models.Pod) ([]string, []string, int) {

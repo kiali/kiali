@@ -13,7 +13,7 @@ import (
 	"github.com/kiali/kiali/models"
 )
 
-func IstioGet(ctx context.Context, args map[string]interface{}, businessLayer *business.Layer, conf *config.Config) (interface{}, int) {
+func IstioGet(ctx context.Context, args map[string]any, businessLayer *business.Layer, conf *config.Config) (any, int) {
 	// Extract parameters
 	cluster := mcputil.GetStringArg(args, "clusterName")
 	namespace := mcputil.GetStringArg(args, "namespace")

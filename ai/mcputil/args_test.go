@@ -15,7 +15,7 @@ func (stringerVal) String() string {
 }
 
 func TestGetStringArg(t *testing.T) {
-	args := map[string]interface{}{
+	args := map[string]any{
 		"first":  "  value  ",
 		"second": "other",
 	}
@@ -28,7 +28,7 @@ func TestGetStringArg(t *testing.T) {
 func TestGetTimeArg(t *testing.T) {
 	now := time.Date(2026, time.February, 9, 10, 11, 12, 0, time.UTC)
 	nowNano := time.Date(2026, time.February, 9, 10, 11, 12, 123456789, time.UTC)
-	args := map[string]interface{}{
+	args := map[string]any{
 		"t1": now,
 		"t2": now.Format(time.RFC3339),
 		"t3": nowNano.Format(time.RFC3339Nano),
@@ -39,7 +39,7 @@ func TestGetTimeArg(t *testing.T) {
 	assert.True(t, parsed.Equal(now))
 	parsedNano := GetTimeArg(args, "t3")
 	assert.True(t, parsedNano.Equal(nowNano))
-	assert.True(t, GetTimeArg(map[string]interface{}{}, "missing").IsZero())
+	assert.True(t, GetTimeArg(map[string]any{}, "missing").IsZero())
 }
 
 func TestAsString(t *testing.T) {
@@ -72,4 +72,21 @@ func TestAsInt(t *testing.T) {
 	assert.Equal(t, 8, AsInt("8"))
 	assert.Equal(t, 0, AsInt("not-int"))
 	assert.Equal(t, 0, AsInt(true))
+}
+
+func TestAsIntOrDefault(t *testing.T) {
+	args := map[string]any{"limit": 25}
+	v, err := AsIntOrDefault(args, 10, "limit")
+	assert.NoError(t, err)
+	assert.Equal(t, 25, v)
+
+	v, err = AsIntOrDefault(map[string]any{}, 10, "limit")
+	assert.NoError(t, err)
+	assert.Equal(t, 10, v)
+
+	_, err = AsIntOrDefault(map[string]any{"limit": 0}, 10, "limit")
+	assert.Error(t, err)
+
+	_, err = AsIntOrDefault(map[string]any{"limit": "nope"}, 10, "limit")
+	assert.Error(t, err)
 }

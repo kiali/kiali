@@ -86,7 +86,7 @@ func convertToolToAnthropic(tool mcp.ToolDef) anthropic.ToolUnionParam {
 	}
 }
 
-func mapToAnthropicToolInputSchema(schemaMap map[string]interface{}) anthropic.ToolInputSchemaParam {
+func mapToAnthropicToolInputSchema(schemaMap map[string]any) anthropic.ToolInputSchemaParam {
 	schemaMap = normalizeAnthropicSchemaMap(schemaMap)
 	schema := anthropic.ToolInputSchemaParam{
 		ExtraFields: map[string]any{},
@@ -95,7 +95,7 @@ func mapToAnthropicToolInputSchema(schemaMap map[string]interface{}) anthropic.T
 	if properties, ok := schemaMap["properties"]; ok {
 		schema.Properties = properties
 	}
-	if required, ok := schemaMap["required"].([]interface{}); ok {
+	if required, ok := schemaMap["required"].([]any); ok {
 		schema.Required = make([]string, 0, len(required))
 		for _, field := range required {
 			if fieldName, ok := field.(string); ok && fieldName != "" {
@@ -120,13 +120,13 @@ func mapToAnthropicToolInputSchema(schemaMap map[string]interface{}) anthropic.T
 	return schema
 }
 
-func normalizeAnthropicInputSchema(schemaMap map[string]interface{}) (map[string]interface{}, string) {
+func normalizeAnthropicInputSchema(schemaMap map[string]any) (map[string]any, string) {
 	normalizedSchema := normalizeAnthropicSchemaMap(schemaMap)
 	return stripUnsupportedAnthropicTopLevelCombinators(normalizedSchema)
 }
 
-func normalizeAnthropicSchemaMap(schemaMap map[string]interface{}) map[string]interface{} {
-	normalized := make(map[string]interface{}, len(schemaMap)+1)
+func normalizeAnthropicSchemaMap(schemaMap map[string]any) map[string]any {
+	normalized := make(map[string]any, len(schemaMap)+1)
 	for key, value := range schemaMap {
 		normalized[key] = normalizeAnthropicSchemaValue(value)
 	}
@@ -140,12 +140,12 @@ func normalizeAnthropicSchemaMap(schemaMap map[string]interface{}) map[string]in
 	return normalized
 }
 
-func normalizeAnthropicSchemaValue(value interface{}) interface{} {
+func normalizeAnthropicSchemaValue(value any) any {
 	switch typed := value.(type) {
-	case map[string]interface{}:
+	case map[string]any:
 		return normalizeAnthropicSchemaMap(typed)
-	case []interface{}:
-		normalized := make([]interface{}, len(typed))
+	case []any:
+		normalized := make([]any, len(typed))
 		for i, item := range typed {
 			normalized[i] = normalizeAnthropicSchemaValue(item)
 		}
@@ -155,15 +155,15 @@ func normalizeAnthropicSchemaValue(value interface{}) interface{} {
 	}
 }
 
-func stripUnsupportedAnthropicTopLevelCombinators(schema map[string]interface{}) (map[string]interface{}, string) {
+func stripUnsupportedAnthropicTopLevelCombinators(schema map[string]any) (map[string]any, string) {
 	notes := make([]string, 0, 3)
 
-	if allOf, ok := schema["allOf"].([]interface{}); ok {
+	if allOf, ok := schema["allOf"].([]any); ok {
 		mergeTopLevelAllOf(schema, allOf)
 		delete(schema, "allOf")
 	}
 
-	if anyOf, ok := schema["anyOf"].([]interface{}); ok {
+	if anyOf, ok := schema["anyOf"].([]any); ok {
 		if fields := extractRequiredAlternatives(anyOf); len(fields) > 0 {
 			note := fmt.Sprintf("provide at least one of %s", strings.Join(fields, ", "))
 			notes = append(notes, note)
@@ -174,7 +174,7 @@ func stripUnsupportedAnthropicTopLevelCombinators(schema map[string]interface{})
 		delete(schema, "anyOf")
 	}
 
-	if oneOf, ok := schema["oneOf"].([]interface{}); ok {
+	if oneOf, ok := schema["oneOf"].([]any); ok {
 		if fields := extractRequiredAlternatives(oneOf); len(fields) > 0 {
 			note := fmt.Sprintf("provide exactly one of %s", strings.Join(fields, ", "))
 			notes = append(notes, note)
@@ -188,14 +188,14 @@ func stripUnsupportedAnthropicTopLevelCombinators(schema map[string]interface{})
 	return schema, strings.Join(notes, "; ")
 }
 
-func mergeTopLevelAllOf(schema map[string]interface{}, allOf []interface{}) {
-	properties, _ := schema["properties"].(map[string]interface{})
+func mergeTopLevelAllOf(schema map[string]any, allOf []any) {
+	properties, _ := schema["properties"].(map[string]any)
 	if properties == nil {
-		properties = map[string]interface{}{}
+		properties = map[string]any{}
 	}
 
 	requiredSet := map[string]struct{}{}
-	if required, ok := schema["required"].([]interface{}); ok {
+	if required, ok := schema["required"].([]any); ok {
 		for _, field := range required {
 			if fieldName, ok := field.(string); ok && fieldName != "" {
 				requiredSet[fieldName] = struct{}{}
@@ -204,18 +204,18 @@ func mergeTopLevelAllOf(schema map[string]interface{}, allOf []interface{}) {
 	}
 
 	for _, entry := range allOf {
-		entryMap, ok := entry.(map[string]interface{})
+		entryMap, ok := entry.(map[string]any)
 		if !ok {
 			continue
 		}
 
-		if entryProps, ok := entryMap["properties"].(map[string]interface{}); ok {
+		if entryProps, ok := entryMap["properties"].(map[string]any); ok {
 			for key, value := range entryProps {
 				properties[key] = value
 			}
 		}
 
-		if required, ok := entryMap["required"].([]interface{}); ok {
+		if required, ok := entryMap["required"].([]any); ok {
 			for _, field := range required {
 				if fieldName, ok := field.(string); ok && fieldName != "" {
 					requiredSet[fieldName] = struct{}{}
@@ -229,7 +229,7 @@ func mergeTopLevelAllOf(schema map[string]interface{}, allOf []interface{}) {
 	}
 
 	if len(requiredSet) > 0 {
-		required := make([]interface{}, 0, len(requiredSet))
+		required := make([]any, 0, len(requiredSet))
 		for fieldName := range requiredSet {
 			required = append(required, fieldName)
 		}
@@ -237,15 +237,15 @@ func mergeTopLevelAllOf(schema map[string]interface{}, allOf []interface{}) {
 	}
 }
 
-func extractRequiredAlternatives(entries []interface{}) []string {
+func extractRequiredAlternatives(entries []any) []string {
 	seen := map[string]struct{}{}
 	fields := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		entryMap, ok := entry.(map[string]interface{})
+		entryMap, ok := entry.(map[string]any)
 		if !ok {
 			continue
 		}
-		required, ok := entryMap["required"].([]interface{})
+		required, ok := entryMap["required"].([]any)
 		if !ok {
 			continue
 		}
@@ -264,14 +264,14 @@ func extractRequiredAlternatives(entries []interface{}) []string {
 	return fields
 }
 
-func appendConstraintNoteToProperties(schema map[string]interface{}, fieldNames []string, note string) {
-	properties, ok := schema["properties"].(map[string]interface{})
+func appendConstraintNoteToProperties(schema map[string]any, fieldNames []string, note string) {
+	properties, ok := schema["properties"].(map[string]any)
 	if !ok {
 		return
 	}
 
 	for _, fieldName := range fieldNames {
-		prop, ok := properties[fieldName].(map[string]interface{})
+		prop, ok := properties[fieldName].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -288,7 +288,7 @@ func appendConstraintNoteToProperties(schema map[string]interface{}, fieldNames 
 	}
 }
 
-func (p *AnthropicProvider) GetToolDefinitions() interface{} {
+func (p *AnthropicProvider) GetToolDefinitions() any {
 	filtered := providers.FilteredDefaultTools(p.conf, p.providerName)
 	tools := make([]anthropic.ToolUnionParam, 0, len(filtered))
 	for _, tool := range filtered {

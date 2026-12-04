@@ -25,7 +25,7 @@ import (
 // ExecuteReadOnly runs read-only actions (list, get) for Istio config. Use this for the manage_istio_config_read tool.
 // All errors are returned with HTTP 200 so the LLM can interpret and relay
 // them to the user instead of the execution framework treating them as fatal.
-func ExecuteReadOnly(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func ExecuteReadOnly(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	action := mcputil.GetStringArg(args, "action")
 	namespace := mcputil.GetStringArg(args, "namespace")
 	clusterName := mcputil.GetStringOrDefault(args, kialiInterface.Conf.KubernetesConfig.ClusterName, "clusterName")
@@ -65,7 +65,7 @@ func ExecuteReadOnly(kialiInterface *mcputil.KialiInterface, args map[string]int
 	}
 }
 
-func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	action := mcputil.GetStringArg(args, "action")
 	confirmed := mcputil.AsBool(args["confirmed"])
 	mcpMode := mcputil.AsBoolOrDefault(args, false, "mcp_mode")
@@ -122,7 +122,7 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 		}
 
 		// Execute action and still provide the editor payload in the response.
-		var res interface{}
+		var res any
 		var status int
 		if action == "create" {
 			res, status = IstioCreate(kialiInterface.Request, args, kialiInterface.BusinessLayer, kialiInterface.Conf)
@@ -139,7 +139,7 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 		if !mcpMode {
 			return struct {
 				Actions []get_action_ui.Action `json:"actions"`
-				Result  interface{}            `json:"result"`
+				Result  any                    `json:"result"`
 			}{
 				Actions: previewActions,
 				Result:  res,
@@ -176,7 +176,7 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 	}
 }
 
-func createFileAction(ctx context.Context, args map[string]interface{}, businessLayer *business.Layer, conf *config.Config) []get_action_ui.Action {
+func createFileAction(ctx context.Context, args map[string]any, businessLayer *business.Layer, conf *config.Config) []get_action_ui.Action {
 	action := mcputil.GetStringArg(args, "action")
 	operation := strings.ToLower(strings.TrimSpace(action))
 	if operation != "create" && operation != "patch" && operation != "delete" {
@@ -249,7 +249,7 @@ func createFileAction(ctx context.Context, args map[string]interface{}, business
 	}
 }
 
-func renderMergedPatchPreviewYAML(ctx context.Context, args map[string]interface{}, businessLayer *business.Layer, conf *config.Config) (string, error) {
+func renderMergedPatchPreviewYAML(ctx context.Context, args map[string]any, businessLayer *business.Layer, conf *config.Config) (string, error) {
 	clusterName := mcputil.GetStringArg(args, "clusterName")
 	namespace := mcputil.GetStringArg(args, "namespace")
 	group := mcputil.GetStringArg(args, "group")
@@ -276,10 +276,10 @@ func renderMergedPatchPreviewYAML(ctx context.Context, args map[string]interface
 	if err != nil {
 		return "", err
 	}
-	base := map[string]interface{}{
+	base := map[string]any{
 		"apiVersion": gvk.GroupVersion().String(),
 		"kind":       gvk.Kind,
-		"metadata": map[string]interface{}{
+		"metadata": map[string]any{
 			"name":      object,
 			"namespace": namespace,
 		},
@@ -315,7 +315,7 @@ func renderMergedPatchPreviewYAML(ctx context.Context, args map[string]interface
 // ensureCompleteCreateYAML ensures the YAML for CREATE has required Kubernetes metadata fields.
 // Strategy: Try to load existing object first. If exists, merge LLM changes onto it.
 // Otherwise, use template with required defaults.
-func ensureCompleteCreateYAML(args map[string]interface{}, data string, ctx context.Context, businessLayer *business.Layer, conf *config.Config) (string, error) {
+func ensureCompleteCreateYAML(args map[string]any, data string, ctx context.Context, businessLayer *business.Layer, conf *config.Config) (string, error) {
 	clusterName := mcputil.GetStringArg(args, "clusterName")
 	namespace := mcputil.GetStringArg(args, "namespace")
 	group := mcputil.GetStringArg(args, "group")
@@ -340,7 +340,7 @@ func ensureCompleteCreateYAML(args map[string]interface{}, data string, ctx cont
 	}
 
 	// Parse the LLM-provided YAML
-	var llmData map[string]interface{}
+	var llmData map[string]any
 	if err := yaml.Unmarshal([]byte(data), &llmData); err != nil {
 		return "", err
 	}
@@ -349,14 +349,14 @@ func ensureCompleteCreateYAML(args map[string]interface{}, data string, ctx cont
 	hasAPIVersion := llmData["apiVersion"] != nil && llmData["apiVersion"] != ""
 	hasKind := llmData["kind"] != nil && llmData["kind"] != ""
 	hasMetadata := false
-	if meta, ok := llmData["metadata"].(map[string]interface{}); ok {
+	if meta, ok := llmData["metadata"].(map[string]any); ok {
 		hasMetadata = meta["name"] != nil && meta["name"] != ""
 	}
 
 	if hasAPIVersion && hasKind && hasMetadata {
 		// LLM provided a complete document — but if spec is empty/missing,
 		// merge onto the template so required fields are populated.
-		spec, _ := llmData["spec"].(map[string]interface{})
+		spec, _ := llmData["spec"].(map[string]any)
 		if len(spec) > 0 {
 			normalized, err := normalizeToYAML(data)
 			if err != nil {
@@ -367,16 +367,16 @@ func ensureCompleteCreateYAML(args map[string]interface{}, data string, ctx cont
 	}
 
 	// Try to load existing object from clusterName (same approach as PATCH preview)
-	var base map[string]interface{}
+	var base map[string]any
 	if details, err := businessLayer.IstioConfig.GetIstioConfigDetails(ctx, clusterName, namespace, gvk, object); err == nil && details.Object != nil {
 		// Object exists - use it as the base for merging LLM changes
 		u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(details.Object)
 		if err == nil {
 			// Build a clean base (no metadata cruft like resourceVersion, uid, etc.)
-			base = map[string]interface{}{
+			base = map[string]any{
 				"apiVersion": gvk.GroupVersion().String(),
 				"kind":       gvk.Kind,
-				"metadata": map[string]interface{}{
+				"metadata": map[string]any{
 					"name":      object,
 					"namespace": namespace,
 				},
@@ -450,27 +450,27 @@ func applyGVKFixups(gvk schema.GroupVersionKind, yamlData string) (string, error
 // fixHTTPRoutePathTypes corrects common LLM mistakes in HTTPRoute path match types.
 // LLMs frequently generate "Prefix" instead of the correct "PathPrefix".
 func fixHTTPRoutePathTypes(data []byte) []byte {
-	var obj map[string]interface{}
+	var obj map[string]any
 	if err := json.Unmarshal(data, &obj); err != nil {
 		return data
 	}
-	spec, _ := obj["spec"].(map[string]interface{})
+	spec, _ := obj["spec"].(map[string]any)
 	if spec == nil {
 		return data
 	}
-	rules, _ := spec["rules"].([]interface{})
+	rules, _ := spec["rules"].([]any)
 	for _, r := range rules {
-		rule, _ := r.(map[string]interface{})
+		rule, _ := r.(map[string]any)
 		if rule == nil {
 			continue
 		}
-		matches, _ := rule["matches"].([]interface{})
+		matches, _ := rule["matches"].([]any)
 		for _, m := range matches {
-			match, _ := m.(map[string]interface{})
+			match, _ := m.(map[string]any)
 			if match == nil {
 				continue
 			}
-			path, _ := match["path"].(map[string]interface{})
+			path, _ := match["path"].(map[string]any)
 			if path == nil {
 				continue
 			}
@@ -492,11 +492,11 @@ func fixHTTPRoutePathTypes(data []byte) []byte {
 //   - flat "selector: {app: x}" → "selector: {matchLabels: {app: x}}"
 //   - missing "endpointPickerRef" → adds default
 func fixInferencePoolSpec(data []byte) []byte {
-	var obj map[string]interface{}
+	var obj map[string]any
 	if err := json.Unmarshal(data, &obj); err != nil {
 		return data
 	}
-	spec, _ := obj["spec"].(map[string]interface{})
+	spec, _ := obj["spec"].(map[string]any)
 	if spec == nil {
 		return data
 	}
@@ -505,27 +505,27 @@ func fixInferencePoolSpec(data []byte) []byte {
 	if portNum, ok := spec["targetPortNumber"]; ok {
 		delete(spec, "targetPortNumber")
 		if num, ok := portNum.(float64); ok {
-			spec["targetPorts"] = []interface{}{map[string]interface{}{"number": num}}
+			spec["targetPorts"] = []any{map[string]any{"number": num}}
 		}
 	}
 	if spec["targetPorts"] == nil {
-		spec["targetPorts"] = []interface{}{map[string]interface{}{"number": float64(8000)}}
+		spec["targetPorts"] = []any{map[string]any{"number": float64(8000)}}
 	}
 
 	// Fix flat selector → selector.matchLabels
-	if sel, ok := spec["selector"].(map[string]interface{}); ok {
+	if sel, ok := spec["selector"].(map[string]any); ok {
 		if _, hasMatchLabels := sel["matchLabels"]; !hasMatchLabels {
-			spec["selector"] = map[string]interface{}{"matchLabels": sel}
+			spec["selector"] = map[string]any{"matchLabels": sel}
 		}
 	}
 
 	// Ensure endpointPickerRef exists
 	if spec["endpointPickerRef"] == nil {
-		spec["endpointPickerRef"] = map[string]interface{}{
+		spec["endpointPickerRef"] = map[string]any{
 			"group":       "",
 			"kind":        "Service",
 			"name":        "example-model-epp",
-			"port":        map[string]interface{}{"number": float64(9002)},
+			"port":        map[string]any{"number": float64(9002)},
 			"failureMode": "FailClose",
 		}
 	}
@@ -539,11 +539,11 @@ func fixInferencePoolSpec(data []byte) []byte {
 
 // buildResourceTemplate creates a minimal valid template for each Istio resource type
 // with all required fields populated with sensible defaults.
-func buildResourceTemplate(gvk schema.GroupVersionKind, name, namespace string) map[string]interface{} {
-	base := map[string]interface{}{
+func buildResourceTemplate(gvk schema.GroupVersionKind, name, namespace string) map[string]any {
+	base := map[string]any{
 		"apiVersion": gvk.GroupVersion().String(),
 		"kind":       gvk.Kind,
-		"metadata": map[string]interface{}{
+		"metadata": map[string]any{
 			"name":      name,
 			"namespace": namespace,
 		},
@@ -553,29 +553,29 @@ func buildResourceTemplate(gvk schema.GroupVersionKind, name, namespace string) 
 	switch {
 	case gvk.Group == "networking.istio.io" && gvk.Kind == "Gateway":
 		// Complete Gateway example with all required fields
-		base["spec"] = map[string]interface{}{
-			"selector": map[string]interface{}{
+		base["spec"] = map[string]any{
+			"selector": map[string]any{
 				"istio": "ingressgateway",
 			},
-			"servers": []interface{}{
-				map[string]interface{}{
-					"port": map[string]interface{}{
+			"servers": []any{
+				map[string]any{
+					"port": map[string]any{
 						"number":   80,
 						"name":     "http",
 						"protocol": "HTTP",
 					},
-					"hosts": []interface{}{"*"},
+					"hosts": []any{"*"},
 				},
 			},
 		}
 	case gvk.Group == "networking.istio.io" && gvk.Kind == "VirtualService":
-		base["spec"] = map[string]interface{}{
-			"hosts": []interface{}{"*"},
-			"http": []interface{}{
-				map[string]interface{}{
-					"route": []interface{}{
-						map[string]interface{}{
-							"destination": map[string]interface{}{
+		base["spec"] = map[string]any{
+			"hosts": []any{"*"},
+			"http": []any{
+				map[string]any{
+					"route": []any{
+						map[string]any{
+							"destination": map[string]any{
 								"host": "example",
 							},
 						},
@@ -584,24 +584,24 @@ func buildResourceTemplate(gvk schema.GroupVersionKind, name, namespace string) 
 			},
 		}
 	case gvk.Group == "networking.istio.io" && gvk.Kind == "DestinationRule":
-		base["spec"] = map[string]interface{}{
+		base["spec"] = map[string]any{
 			"host": "example",
 		}
 	case gvk.Group == "security.istio.io" && gvk.Kind == "AuthorizationPolicy":
-		base["spec"] = map[string]interface{}{
+		base["spec"] = map[string]any{
 			"action": "ALLOW",
 		}
 	case gvk.Group == "security.istio.io" && gvk.Kind == "PeerAuthentication":
-		base["spec"] = map[string]interface{}{
-			"mtls": map[string]interface{}{
+		base["spec"] = map[string]any{
+			"mtls": map[string]any{
 				"mode": "STRICT",
 			},
 		}
 	case gvk.Group == "gateway.networking.k8s.io" && gvk.Kind == "Gateway":
-		base["spec"] = map[string]interface{}{
+		base["spec"] = map[string]any{
 			"gatewayClassName": "istio",
-			"listeners": []interface{}{
-				map[string]interface{}{
+			"listeners": []any{
+				map[string]any{
 					"name":     "http",
 					"port":     80,
 					"protocol": "HTTP",
@@ -609,24 +609,24 @@ func buildResourceTemplate(gvk schema.GroupVersionKind, name, namespace string) 
 			},
 		}
 	case gvk.Group == "gateway.networking.k8s.io" && gvk.Kind == "HTTPRoute":
-		base["spec"] = map[string]interface{}{
-			"parentRefs": []interface{}{
-				map[string]interface{}{
+		base["spec"] = map[string]any{
+			"parentRefs": []any{
+				map[string]any{
 					"name": "example-gateway",
 				},
 			},
-			"rules": []interface{}{
-				map[string]interface{}{
-					"matches": []interface{}{
-						map[string]interface{}{
-							"path": map[string]interface{}{
+			"rules": []any{
+				map[string]any{
+					"matches": []any{
+						map[string]any{
+							"path": map[string]any{
 								"type":  "PathPrefix",
 								"value": "/",
 							},
 						},
 					},
-					"backendRefs": []interface{}{
-						map[string]interface{}{
+					"backendRefs": []any{
+						map[string]any{
 							"name": "example",
 							"port": 80,
 						},
@@ -635,22 +635,22 @@ func buildResourceTemplate(gvk schema.GroupVersionKind, name, namespace string) 
 			},
 		}
 	case gvk.Group == "inference.networking.k8s.io" && gvk.Kind == "InferencePool":
-		base["spec"] = map[string]interface{}{
-			"targetPorts": []interface{}{
-				map[string]interface{}{
+		base["spec"] = map[string]any{
+			"targetPorts": []any{
+				map[string]any{
 					"number": 8000,
 				},
 			},
-			"selector": map[string]interface{}{
-				"matchLabels": map[string]interface{}{
+			"selector": map[string]any{
+				"matchLabels": map[string]any{
 					"app": "example-model",
 				},
 			},
-			"endpointPickerRef": map[string]interface{}{
+			"endpointPickerRef": map[string]any{
 				"group": "",
 				"kind":  "Service",
 				"name":  "example-model-epp",
-				"port": map[string]interface{}{
+				"port": map[string]any{
 					"number": 9002,
 				},
 				"failureMode": "FailClose",
@@ -865,7 +865,7 @@ func validateReadableGroupAndKind(group, kind string) error {
 
 // validateReadOnlyIstioConfigInput validates args for read-only actions (list, get).
 // The variadic flags parameter accepts: [0] = isGatewayAPIEnabled, [1] = isInferenceAPIEnabled.
-func validateReadOnlyIstioConfigInput(args map[string]interface{}, flags ...bool) error {
+func validateReadOnlyIstioConfigInput(args map[string]any, flags ...bool) error {
 	action := mcputil.GetStringArg(args, "action")
 	namespace := mcputil.GetStringArg(args, "namespace")
 	group := mcputil.GetStringArg(args, "group")
@@ -919,7 +919,7 @@ func validateReadOnlyIstioConfigInput(args map[string]interface{}, flags ...bool
 // extracts metadata.name from "data", writing the resolved value back into
 // args["object"] so downstream code sees it.
 // The variadic flags parameter accepts: [0] = isGatewayAPIEnabled, [1] = isInferenceAPIEnabled.
-func validateIstioConfigInput(args map[string]interface{}, flags ...bool) error {
+func validateIstioConfigInput(args map[string]any, flags ...bool) error {
 	action := mcputil.GetStringArg(args, "action")
 	namespace := mcputil.GetStringArg(args, "namespace")
 	group := mcputil.GetStringArg(args, "group")
@@ -978,7 +978,7 @@ func normalizeToYAML(jsonOrYAML string) (string, error) {
 		return "", err
 	}
 
-	var v interface{}
+	var v any
 	if err := json.Unmarshal(jsonBytes, &v); err != nil {
 		return "", err
 	}
@@ -994,10 +994,10 @@ func normalizeToYAML(jsonOrYAML string) (string, error) {
 }
 
 func stubManifestYAML(apiVersion, kind, name, namespace string) string {
-	m := map[string]interface{}{
+	m := map[string]any{
 		"apiVersion": strings.TrimSpace(apiVersion),
 		"kind":       strings.TrimSpace(kind),
-		"metadata": map[string]interface{}{
+		"metadata": map[string]any{
 			"name":      strings.TrimSpace(name),
 			"namespace": strings.TrimSpace(namespace),
 		},

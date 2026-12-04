@@ -29,10 +29,10 @@ const (
 )
 
 type toolYAML struct {
-	Name        string                 `yaml:"name"`
-	Description string                 `yaml:"description"`
-	Toolset     []string               `yaml:"toolset"`
-	InputSchema map[string]interface{} `yaml:"input_schema"`
+	Name        string         `yaml:"name"`
+	Description string         `yaml:"description"`
+	Toolset     []string       `yaml:"toolset"`
+	InputSchema map[string]any `yaml:"input_schema"`
 }
 
 type kialiClient struct {

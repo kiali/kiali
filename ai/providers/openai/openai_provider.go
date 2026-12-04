@@ -96,7 +96,7 @@ func convertToolToOpenAI(tool mcp.ToolDef) openai.ChatCompletionToolUnionParam {
 		},
 	}
 }
-func (p *OpenAIProvider) GetToolDefinitions() interface{} {
+func (p *OpenAIProvider) GetToolDefinitions() any {
 	filtered := providers.FilteredDefaultTools(p.conf, p.providerName)
 	tools := make([]openai.ChatCompletionToolUnionParam, 0, len(filtered))
 	for _, handler := range filtered {

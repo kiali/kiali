@@ -213,9 +213,9 @@ func TestExecute_BothNamespaceAndNamespaces_ReturnsBadRequest(t *testing.T) {
 		}),
 	)
 
-	result, status := Execute(ki, map[string]interface{}{
+	result, status := Execute(ki, map[string]any{
 		"namespace":  "ambient-ns",
-		"namespaces": []interface{}{"ambient-ns"},
+		"namespaces": []any{"ambient-ns"},
 	})
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Contains(t, result.(string), "cannot specify both")
@@ -229,7 +229,7 @@ func TestExecute_AutoDiscoverAmbientNamespaces(t *testing.T) {
 		kubetest.FakeNamespace("default"),
 	)
 
-	result, status := Execute(ki, map[string]interface{}{})
+	result, status := Execute(ki, map[string]any{})
 	assert.Equal(t, http.StatusOK, status)
 
 	resp, ok := result.(PolicyAnalysisResponse)
@@ -245,8 +245,8 @@ func TestExecute_InvalidNamespace_RecordsPerNamespaceError(t *testing.T) {
 		}),
 	)
 
-	result, status := Execute(ki, map[string]interface{}{
-		"namespaces": []interface{}{"ambient-ns", "missing-ns"},
+	result, status := Execute(ki, map[string]any{
+		"namespaces": []any{"ambient-ns", "missing-ns"},
 	})
 	assert.Equal(t, http.StatusOK, status)
 

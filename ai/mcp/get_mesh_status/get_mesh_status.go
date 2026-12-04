@@ -333,7 +333,7 @@ func extractCriticalAlerts(cfg meshCommon.Config) []MeshSummaryCriticalAlert {
 	return alerts
 }
 
-func resolveHealthString(healthData interface{}) string {
+func resolveHealthString(healthData any) string {
 	if healthData == nil {
 		return "UNKNOWN"
 	}

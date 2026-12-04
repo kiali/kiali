@@ -6,6 +6,6 @@ import (
 )
 
 // Execute runs read-only Istio config actions (list, get). For create, patch, or delete use manage_istio_config.
-func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	return manage_istio_config.ExecuteReadOnly(kialiInterface, args)
 }

@@ -2,7 +2,7 @@ package google_provider
 
 import "google.golang.org/genai"
 
-func mapToGenAISchema(schemaMap map[string]interface{}) *genai.Schema {
+func mapToGenAISchema(schemaMap map[string]any) *genai.Schema {
 	if schemaMap == nil {
 		return nil
 	}
@@ -16,22 +16,22 @@ func mapToGenAISchema(schemaMap map[string]interface{}) *genai.Schema {
 	}
 
 	// 2. Handle Objects (Properties)
-	if props, ok := schemaMap["properties"].(map[string]interface{}); ok {
+	if props, ok := schemaMap["properties"].(map[string]any); ok {
 		s.Properties = make(map[string]*genai.Schema)
 		for k, v := range props {
-			if vMap, ok := v.(map[string]interface{}); ok {
+			if vMap, ok := v.(map[string]any); ok {
 				s.Properties[k] = mapToGenAISchema(vMap)
 			}
 		}
 	}
 
 	// 3. Handle Arrays (Items)
-	if items, ok := schemaMap["items"].(map[string]interface{}); ok {
+	if items, ok := schemaMap["items"].(map[string]any); ok {
 		s.Items = mapToGenAISchema(items)
 	}
 
 	// 4. Handle Required Fields
-	if req, ok := schemaMap["required"].([]interface{}); ok {
+	if req, ok := schemaMap["required"].([]any); ok {
 		for _, r := range req {
 			reqName, ok := r.(string)
 			if !ok || reqName == "" {
@@ -47,7 +47,7 @@ func mapToGenAISchema(schemaMap map[string]interface{}) *genai.Schema {
 	}
 
 	// 5. Handle Enums
-	if enums, ok := schemaMap["enum"].([]interface{}); ok {
+	if enums, ok := schemaMap["enum"].([]any); ok {
 		for _, e := range enums {
 			if strVal, ok := e.(string); ok {
 				if strVal == "" {
@@ -80,13 +80,13 @@ func getGenAIType(t string) genai.Type {
 	}
 }
 
-func getString(m map[string]interface{}, k string) string {
+func getString(m map[string]any, k string) string {
 	if v, ok := m[k].(string); ok {
 		return v
 	}
 	return ""
 }
-func getBool(m map[string]interface{}, k string) *bool {
+func getBool(m map[string]any, k string) *bool {
 	if v, ok := m[k].(bool); ok {
 		return &v
 	}

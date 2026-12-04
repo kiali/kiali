@@ -52,7 +52,7 @@ type GetMeshGraphResponse struct {
 	Errors            map[string]string  `json:"errors,omitempty"`
 }
 
-func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	var toolArgs MeshGraphArgs
 	ctx := kialiInterface.Request.Context()
 
