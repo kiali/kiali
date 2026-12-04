@@ -73,7 +73,12 @@ export class AiChatbotPage extends BasePage {
 
   async clickToggle(): Promise<void> {
     const drawerExpanded = await this.page.locator('.pf-v6-c-page__drawer > .pf-v6-c-drawer.pf-m-expanded').count();
-    await this.toggle().click({ force: drawerExpanded > 0 });
+    if (drawerExpanded > 0) {
+      // Notification drawer covers the fixed toggle button; dispatch DOM click to test mutual exclusion.
+      await this.toggle().dispatchEvent('click');
+    } else {
+      await this.toggle().click();
+    }
   }
 
   async expectOpen(): Promise<void> {
@@ -149,7 +154,9 @@ export class AiChatbotPage extends BasePage {
 
   async expectResizableInlineDrawer(): Promise<void> {
     const drawerPanel = this.getBySel('ai-chatbot-drawer');
-    const drawer = this.page.locator('.pf-v6-c-drawer').filter({ has: drawerPanel });
+    const drawer = drawerPanel.locator(
+      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " pf-v6-c-drawer ")][1]'
+    );
     await expect(drawer).toHaveClass(/pf-m-inline/);
     await expect(drawer).toHaveClass(/pf-m-expanded/);
     await expect(drawerPanel.locator('.pf-v6-c-drawer__splitter')).toBeAttached();
@@ -213,16 +220,10 @@ export class AiChatbotPage extends BasePage {
     }
   }
 
-  async expectAlwaysNavigateUnchecked(): Promise<void> {
-    await this.openAiSettings();
-    await expect(this.alwaysNavigateSwitch()).not.toBeChecked();
-    await this.closeAiSettings();
-  }
-
   async setAlwaysNavigate(enable: boolean): Promise<void> {
     await this.openAiSettings();
     const sw = this.alwaysNavigateSwitch();
-    const toggle = this.aiSettingsMenu().locator('.pf-v6-c-switch').filter({ has: sw });
+    const toggle = this.aiSettingsMenu().locator('label[for="chatbot-always-navigate"]');
     if (enable) {
       if (!(await sw.isChecked())) {
         await toggle.click();
@@ -417,8 +418,7 @@ export class AiChatbotPage extends BasePage {
   }
 
   async expectTroubleshootModeSwitchVisible(): Promise<void> {
-    const sw = this.troubleshootModeSwitch();
-    await expect(this.chatbotVisible().locator('.pf-v6-c-switch').filter({ has: sw })).toBeVisible();
+    await expect(this.chatbotVisible().locator('label[for="chatbot-troubleshoot-mode"]')).toBeVisible();
     await expect(this.chatbotVisible()).toContainText('Troubleshoot mode');
   }
 
@@ -426,7 +426,7 @@ export class AiChatbotPage extends BasePage {
     const wantTroubleshoot = mode === 'troubleshoot';
     const sw = this.troubleshootModeSwitch();
     if ((await sw.isChecked()) !== wantTroubleshoot) {
-      await this.chatbotVisible().locator('.pf-v6-c-switch').filter({ has: sw }).click();
+      await this.chatbotVisible().locator('label[for="chatbot-troubleshoot-mode"]').click();
     }
     await this.expectInteractionMode(mode);
   }

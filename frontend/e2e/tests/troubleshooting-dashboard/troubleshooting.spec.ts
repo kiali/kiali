@@ -80,7 +80,7 @@ test.describe('Kiali Troubleshooting Dashboard', () => {
       await expect(page.getByTestId('troubleshooting-active-hide-rules')).toBeVisible();
       await expect(page.locator('[data-test="ai-troubleshooting"] tbody tr')).toHaveCount(3);
 
-      await page.getByTestId('troubleshooting-list-show-ignored').click();
+      await page.locator('label[for="troubleshooting-list-show-ignored"]').click();
       await expect(page.locator('[data-test="ai-troubleshooting"] tbody tr')).toHaveCount(1);
       await page
         .locator('[data-test="ai-troubleshooting"] tbody tr')
