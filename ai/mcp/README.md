@@ -547,37 +547,37 @@ hack/run-integration-tests.sh --test-suite backend --mcp-tools true
 
 | Metric | Value |
 |--------|-------|
-| Tasks Passed | 21/22 (95%) |
+| Tasks Passed | 22/22 (100%) |
 | Assertions Pass Rate | 100% |
-| Total Tokens Estimate | 86173 |
-| MCP Schema Tokens | 57530 |
+| Total Tokens Estimate | 96035 |
+| MCP Schema Tokens | 66748 |
 
 ### Per-Task Breakdown
 
 | Task | Tokens Estimate | MCP Schema Tokens | Passed |
 |------|----------------:|------------------:|--------|
-| Create Istio Gateway | 4049 | 2615 | ✅ |
-| Remove Fault Injection | 7223 | 2615 | ✅ |
-| List and Validate VirtualServices | 4035 | 2615 | ✅ |
-| List Comprehensive Istio Configuration | 2911 | 2615 | ✅ |
-| List and Validate DestinationRules | 2749 | 2615 | ✅ |
-| Update Traffic Shifting | 4827 | 2615 | ✅ |
-| Analyze Service Traffic Volume | 2765 | 2615 | ✅ |
-| Analyze Workload Response Times | 2780 | 2615 | ✅ |
-| Identify Degraded Namespaces | 3021 | 2615 | ✅ |
-| List Mesh-Enabled Namespaces | 3021 | 2615 | ✅ |
-| Inspect Service Details | 7217 | 2615 | ✅ |
-| Inspect Workload Details | 3762 | 2615 | ❌ |
-| Inventory Namespace Services | 3025 | 2615 | ✅ |
-| Inventory Workloads with Sidecar Status | 3341 | 2615 | ✅ |
-| Comprehensive Mesh Health Audit | 3021 | 2615 | ✅ |
-| Visualize Namespace Traffic | 3523 | 2615 | ✅ |
-| Audit Control Plane Connectivity | 3027 | 2615 | ✅ |
-| Visualize Cross-Namespace Traffic | 3629 | 2615 | ✅ |
-| Visualize Workload-Level Topology | 3571 | 2615 | ✅ |
-| Debug Service Errors via Logs | 5769 | 2615 | ✅ |
-| Analyze Latency with Distributed Tracing | 5723 | 2615 | ✅ |
-| Retrieve Recent Workload Logs | 3184 | 2615 | ✅ |
+| Create Istio Gateway | 4040 | 3034 | ✅ |
+| Remove Fault Injection | 9060 | 3034 | ✅ |
+| List and Validate VirtualServices | 4621 | 3034 | ✅ |
+| List Comprehensive Istio Configuration | 3330 | 3034 | ✅ |
+| List and Validate DestinationRules | 3168 | 3034 | ✅ |
+| Update Traffic Shifting | 5901 | 3034 | ✅ |
+| Analyze Service Traffic Volume | 4399 | 3034 | ✅ |
+| Analyze Workload Response Times | 3339 | 3034 | ✅ |
+| Identify Degraded Namespaces | 3440 | 3034 | ✅ |
+| List Mesh-Enabled Namespaces | 3440 | 3034 | ✅ |
+| Inspect Service Details | 4989 | 3034 | ✅ |
+| Inspect Workload Details | 3398 | 3034 | ✅ |
+| Inventory Namespace Services | 3444 | 3034 | ✅ |
+| Inventory Workloads with Sidecar Status | 3760 | 3034 | ✅ |
+| Comprehensive Mesh Health Audit | 4535 | 3034 | ✅ |
+| Visualize Namespace Traffic | 3943 | 3034 | ✅ |
+| Audit Control Plane Connectivity | 3440 | 3034 | ✅ |
+| Visualize Cross-Namespace Traffic | 4049 | 3034 | ✅ |
+| Visualize Workload-Level Topology | 3993 | 3034 | ✅ |
+| Debug Service Errors via Logs | 6011 | 3034 | ✅ |
+| Analyze Latency with Distributed Tracing | 6127 | 3034 | ✅ |
+| Retrieve Recent Workload Logs | 3608 | 3034 | ✅ |
 <!-- TOKENS-CONSUMPTION-END -->
 
 ## Multicluster token consumption
@@ -590,21 +590,21 @@ Results from the **multicluster** mcpchecker job (`tests/evals/gemini/eval-multi
 
 | Metric | Value |
 |--------|-------|
-| Tasks Passed | 5/6 (83%) |
+| Tasks Passed | 6/6 (100%) |
 | Assertions Pass Rate | 100% |
-| Total Tokens Estimate | 28222 |
-| MCP Schema Tokens | 17304 |
+| Total Tokens Estimate | 26497 |
+| MCP Schema Tokens | 18204 |
 
 ### Per-Task Breakdown
 
 | Task | Tokens Estimate | MCP Schema Tokens | Passed |
 |------|----------------:|------------------:|--------|
-| Audit Multicluster Mesh Health | 8999 | 2884 | ✅ |
-| Analyze Remote Service Metrics | 4133 | 2884 | ✅ |
-| Discover Accessible Clusters | 3255 | 2884 | ✅ |
-| Inspect Remote Cluster Workload | 3889 | 2884 | ❌ |
-| Visualize West Cluster Traffic | 4111 | 2884 | ✅ |
-| List Remote Cluster Traces | 3835 | 2884 | ✅ |
+| Audit Multicluster Mesh Health | 5514 | 3034 | ✅ |
+| Analyze Remote Service Metrics | 4276 | 3034 | ✅ |
+| Discover Accessible Clusters | 3439 | 3034 | ✅ |
+| Inspect Remote Cluster Workload | 5473 | 3034 | ✅ |
+| Visualize West Cluster Traffic | 3808 | 3034 | ✅ |
+| List Remote Cluster Traces | 3987 | 3034 | ✅ |
 <!-- TOKENS-CONSUMPTION-MULTICLUSTER-END -->
 
 ## MCP evaluation (CI)
