@@ -1,8 +1,7 @@
 import { expect } from '@playwright/test';
 import { test } from '../../fixtures/kialiFixtures';
+import { isOssmc } from '../../utils/kialiConfig';
 import { core1, smokeAndCore1 } from '../../utils/suite-tags';
-
-const isOssmc = (): boolean => process.env.PLAYWRIGHT_OSSMC === 'true';
 
 test.describe('Kiali appearance settings', () => {
   // The preferences modal is opened from the Kiali masthead user dropdown,
