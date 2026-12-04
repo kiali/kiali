@@ -223,7 +223,7 @@ export class AiChatbotPage extends BasePage {
   async setAlwaysNavigate(enable: boolean): Promise<void> {
     await this.openAiSettings();
     const sw = this.alwaysNavigateSwitch();
-    const toggle = this.aiSettingsMenu().locator('label[for="chatbot-always-navigate"]');
+    const toggle = this.aiSettingsMenu().locator('label:has([data-test="chatbot-always-navigate"])');
     if (enable) {
       if (!(await sw.isChecked())) {
         await toggle.click();
