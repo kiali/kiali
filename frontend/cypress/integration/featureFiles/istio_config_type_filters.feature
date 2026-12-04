@@ -70,5 +70,5 @@ Feature: Kiali Istio Config page
   Scenario: Hide the menu of all chosen filters
     When user chooses 4 type filters
     And makes them all visible
-    When user clicks on "Show Less"
+    When user clicks on "Show less"
     Then he can see only 3 filters

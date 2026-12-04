@@ -17,6 +17,7 @@ import { INITIAL_NAMESPACE_STATE } from '../reducers/NamespaceState';
 import { INITIAL_NAMESPACES_LIST_STATE } from '../reducers/NamespacesListState';
 import { INITIAL_SERVICES_LIST_STATE } from '../reducers/ServicesListState';
 import { INITIAL_APPS_LIST_STATE } from '../reducers/AppsListState';
+import { INITIAL_TROUBLESHOOTING_LIST_STATE } from '../reducers/TroubleshootingListState';
 import { INITIAL_WORKLOADS_LIST_STATE } from '../reducers/WorkloadsListState';
 import { INITIAL_CLUSTER_STATE } from '../reducers/ClusterState';
 import { INITIAL_TRACING_STATE } from '../reducers/TracingState';
@@ -27,7 +28,11 @@ import { INITIAL_METRICS_STATS_STATE } from '../reducers/MetricsStatsState';
 import type { KialiAppAction } from 'actions/KialiAppAction';
 import { INITIAL_MESH_STATE } from 'reducers/MeshDataState';
 import { webRoot } from 'app/History';
-import { INITIAL_AI_RIGHT_VIEW_STATE, INITIAL_CHAT_AI_STATE } from 'reducers/ChatAIState';
+import {
+  INITIAL_AI_RIGHT_VIEW_STATE,
+  INITIAL_CHAT_AI_STATE,
+  INITIAL_TROUBLESHOOTING_STATE
+} from 'reducers/ChatAIState';
 import { Theme } from 'types/Common';
 import {
   isColorScheme,
@@ -158,7 +163,8 @@ const initialStore: KialiAppState = {
   ai: {
     chat: INITIAL_CHAT_AI_STATE,
     consumption: INITIAL_AI_RIGHT_VIEW_STATE,
-    enabled: false
+    enabled: false,
+    troubleshooting: INITIAL_TROUBLESHOOTING_STATE
   },
   authentication: INITIAL_LOGIN_STATE,
   clusters: INITIAL_CLUSTER_STATE,
@@ -172,6 +178,7 @@ const initialStore: KialiAppState = {
   namespacesList: INITIAL_NAMESPACES_LIST_STATE,
   servicesList: INITIAL_SERVICES_LIST_STATE,
   appsList: INITIAL_APPS_LIST_STATE,
+  troubleshootingList: INITIAL_TROUBLESHOOTING_LIST_STATE,
   workloadsList: INITIAL_WORKLOADS_LIST_STATE,
   notificationCenter: INITIAL_NOTIFICATION_CENTER_STATE,
   statusState: INITIAL_STATUS_STATE,

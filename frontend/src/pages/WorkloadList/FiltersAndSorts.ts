@@ -1,14 +1,8 @@
-import {
-  ActiveFiltersInfo,
-  FILTER_ACTION_APPEND,
-  FILTER_ACTION_UPDATE,
-  FilterType,
-  AllFilterTypes,
-  ToggleType
-} from '../../types/Filters';
-import { WorkloadListItem } from '../../types/Workload';
+import type { ActiveFiltersInfo, FilterType, ToggleType } from '../../types/Filters';
+import { FILTER_ACTION_APPEND, FILTER_ACTION_UPDATE, AllFilterTypes, filterText } from '../../types/Filters';
+import type { WorkloadListItem } from '../../types/Workload';
 import { hasMissingSidecar } from 'components/VirtualList/Config';
-import { SortField } from '../../types/SortFilters';
+import type { SortField } from '../../types/SortFilters';
 import { hasHealth } from '../../types/Health';
 import {
   presenceValues,
@@ -205,32 +199,32 @@ export const sortFields: SortField<WorkloadListItem>[] = [
 ];
 
 const workloadNameFilter: FilterType = {
-  category: 'Workload Name',
-  placeholder: 'Filter by Workload Name',
+  category: filterText('Workload Name'),
+  placeholder: filterText('Filter by Workload Name'),
   filterType: TextInputTypes.text,
   action: FILTER_ACTION_APPEND,
   filterValues: []
 };
 
 export const appLabelFilter: FilterType = {
-  category: 'App Label',
-  placeholder: 'Filter by App Label Validation',
+  category: filterText('App Label'),
+  placeholder: filterText('Filter by App Label Validation'),
   filterType: AllFilterTypes.select,
   action: FILTER_ACTION_UPDATE,
   filterValues: presenceValues
 };
 
 export const versionLabelFilter: FilterType = {
-  category: 'Version Label',
-  placeholder: 'Filter by Version Label Validation',
+  category: filterText('Version Label'),
+  placeholder: filterText('Filter by Version Label Validation'),
   filterType: AllFilterTypes.select,
   action: FILTER_ACTION_UPDATE,
   filterValues: presenceValues
 };
 
 const workloadTypeFilter: FilterType = {
-  category: 'Workload Type',
-  placeholder: 'Filter by Workload Type',
+  category: filterText('Workload Type'),
+  placeholder: filterText('Filter by Workload Type'),
   filterType: AllFilterTypes.typeAhead,
   action: FILTER_ACTION_APPEND,
   get filterValues() {

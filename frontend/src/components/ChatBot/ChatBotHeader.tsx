@@ -1,25 +1,12 @@
 import React from 'react';
-import {
-  Button,
-  ButtonVariant,
-  Divider,
-  DropdownGroup,
-  DropdownItem,
-  DropdownList,
-  Tooltip
-} from '@patternfly/react-core';
-import {
-  ChatbotDisplayMode,
-  ChatbotHeader,
-  ChatbotHeaderActions,
-  ChatbotHeaderMain,
-  ChatbotHeaderSelectorDropdown
-} from '@patternfly/chatbot';
-import { OpenDrawerRightIcon, OutlinedWindowRestoreIcon, TrashIcon, WindowMinimizeIcon } from '@patternfly/react-icons';
+import { Button, ButtonVariant, Tooltip } from '@patternfly/react-core';
+import { ChatbotHeader, ChatbotHeaderActions, ChatbotHeaderTitle } from '@patternfly/chatbot';
+import { TrashIcon, WindowMinimizeIcon } from '@patternfly/react-icons';
+import { useKialiSelector } from 'hooks/redux';
+import { kialiStyle } from 'styles/StyleUtils';
+import { PFFontWeight } from 'styles/PfTypography';
 import { t } from 'utils/I18nUtils';
-import { useDispatch, useSelector } from 'react-redux';
-import type { KialiAppState } from 'store/Store';
-import { ChatAIActions } from 'actions/ChatAIActions';
+import { ChatBotSettings } from './ChatBotSettings';
 
 type ChatBotHeaderProps = {
   onCloseChat: () => void;
@@ -30,49 +17,67 @@ type ChatBotHeaderProps = {
   ) => void;
 };
 
-export const ChatBotHeader: React.FC<ChatBotHeaderProps> = ({ onCloseChat, onSelectProviderModel, onNewChat }) => {
-  const selectedProvider = useSelector((state: KialiAppState) => state.ai.chat.selectedProvider);
-  const selectedModel = useSelector((state: KialiAppState) => state.ai.chat.selectedModel);
-  const displayMode = useSelector((state: KialiAppState) => state.ai.chat.displayMode);
-  const providers = useSelector((state: KialiAppState) => state.ai.chat.providers);
-  const dispatch = useDispatch();
+const headerStyle = kialiStyle({
+  alignItems: 'center',
+  backgroundColor: 'transparent',
+  minHeight: 0,
+  paddingBlock: 'var(--pf-t--global--spacer--sm)',
+  paddingInline: 'var(--pf-t--global--spacer--md)'
+});
 
-  if (!selectedProvider || !selectedModel) {
-    return null;
-  }
+const titleRowStyle = kialiStyle({
+  alignItems: 'baseline',
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 'var(--pf-t--global--spacer--sm)',
+  margin: 0
+});
 
-  const setDisplayMode = (mode: ChatbotDisplayMode): void => {
-    dispatch(ChatAIActions.setDisplayMode({ displayMode: mode }));
-  };
+const titleStyle = kialiStyle({
+  color: 'var(--pf-t--global--color--brand--default)',
+  fontSize: 'var(--pf-t--global--font--size--lg)',
+  fontWeight: PFFontWeight.HeadingBold,
+  lineHeight: 'var(--pf-t--global--font--line-height--heading)',
+  margin: 0
+});
+
+const usingModelStyle = kialiStyle({
+  color: 'var(--pf-t--global--text--color--subtle)',
+  fontSize: 'var(--pf-t--global--font--size--sm)',
+  fontWeight: PFFontWeight.BodyDefault,
+  lineHeight: 'var(--pf-t--global--font--line-height--body)',
+  margin: 0,
+  whiteSpace: 'nowrap'
+});
+
+const usingModelEmphasisStyle = kialiStyle({
+  fontWeight: PFFontWeight.HeadingBold
+});
+
+export const ChatBotHeader: React.FC<ChatBotHeaderProps> = ({ onCloseChat, onNewChat, onSelectProviderModel }) => {
+  const selectedModel = useKialiSelector(state => state.ai.chat.selectedModel);
+  const selectedProvider = useKialiSelector(state => state.ai.chat.selectedProvider);
 
   return (
-    <ChatbotHeader>
-      <ChatbotHeaderMain>
-        <ChatbotHeaderSelectorDropdown
-          value={`${selectedProvider}:${selectedModel}`}
-          onSelect={onSelectProviderModel}
-          isCompact
-        >
-          {providers.map((provider, i) => (
-            <>
-              <DropdownGroup label={`${provider.name}`} labelHeadingLevel="h3">
-                <DropdownList>
-                  {provider.models.map(model => (
-                    <DropdownItem
-                      data-test={`ai-chatbot-provider-model-${provider.name}-${model.name}`}
-                      key={`${provider.name}:${model.name}`}
-                      value={`${provider.name}:${model.name}`}
-                    >
-                      {`${model.name}`}
-                    </DropdownItem>
-                  ))}
-                </DropdownList>
-              </DropdownGroup>
-              {i < providers.length - 1 && <Divider key={`divider_${i}`} />}
-            </>
-          ))}
-        </ChatbotHeaderSelectorDropdown>
-      </ChatbotHeaderMain>
+    <ChatbotHeader className={headerStyle}>
+      <ChatbotHeaderTitle>
+        <h1 className={titleRowStyle}>
+          <span className={titleStyle}>{t('Kiali Chat')}</span>
+          {selectedModel && selectedProvider ? (
+            <span className={usingModelStyle} data-test="chatbot-using-model">
+              {selectedProvider.toLowerCase() === 'lightspeed' ? (
+                <span className={usingModelEmphasisStyle}>{selectedProvider}</span>
+              ) : (
+                <>
+                  <span className={usingModelEmphasisStyle}>{selectedModel}</span>
+                  {' ('}
+                  <span className={usingModelEmphasisStyle}>{selectedProvider}</span>)
+                </>
+              )}
+            </span>
+          ) : null}
+        </h1>
+      </ChatbotHeaderTitle>
       <ChatbotHeaderActions>
         <Tooltip content={t('Clear chat')}>
           <Button
@@ -83,30 +88,7 @@ export const ChatBotHeader: React.FC<ChatBotHeaderProps> = ({ onCloseChat, onSel
             onClick={onNewChat}
           />
         </Tooltip>
-        {displayMode !== ChatbotDisplayMode.default && (
-          <Tooltip content={t('Overlay')}>
-            <Button
-              aria-label={t('Overlay')}
-              variant={ButtonVariant.plain}
-              size="sm"
-              icon={<OutlinedWindowRestoreIcon />}
-              onClick={() => setDisplayMode(ChatbotDisplayMode.default)}
-              data-test="chatbot-display-overlay"
-            />
-          </Tooltip>
-        )}
-        {displayMode !== ChatbotDisplayMode.docked && (
-          <Tooltip content={t('Dock to window')}>
-            <Button
-              aria-label={t('Dock to window')}
-              variant={ButtonVariant.plain}
-              size="sm"
-              icon={<OpenDrawerRightIcon />}
-              onClick={() => setDisplayMode(ChatbotDisplayMode.docked)}
-              data-test="chatbot-display-dock"
-            />
-          </Tooltip>
-        )}
+        <ChatBotSettings onSelectProviderModel={onSelectProviderModel} />
         <Tooltip content={t('Minimize')}>
           <Button
             aria-label={t('Minimize')}

@@ -168,7 +168,9 @@ Given('user visits the page with URL param {string}', (urlParam: string) => {
   });
 });
 
-// Note: 'the URL should contain {string}' is already defined in ai_chatbot.ts
+Then('the URL should contain {string}', (path: string) => {
+  cy.url().should('include', path);
+});
 
 When('user refreshes the page', () => {
   cy.reload();

@@ -81,6 +81,8 @@ type ReduxProps = {
 };
 
 type StatefulFiltersProps = ReduxProps & {
+  /** Extra content shown after the regular filter chips and their clear button. */
+  additionalFilterRowContent?: React.ReactNode;
   children?: React.ReactNode;
   childrenFirst?: boolean;
   cleanState?: boolean; // For shared components, state is not saved in the URL
@@ -88,13 +90,18 @@ type StatefulFiltersProps = ReduxProps & {
   columnManagement?: boolean;
   /** `data-test` on the manage-columns button (per-page, e.g. namespaces list). */
   columnManagementButtonTestId?: string;
+  /** Place the manage-columns button after the other controls in the main toolbar row. */
+  columnManagementLast?: boolean;
+  compactFilterInputSpacing?: boolean;
   initialFilters: FilterType[];
   initialToggles?: ToggleType[];
   onColumnManagementClick?: () => void;
-  onFilterChange: (active: ActiveFiltersInfo) => void;
+  onFilterChange?: (active: ActiveFiltersInfo) => void;
   onToggleChange?: (active: ActiveTogglesInfo) => void;
   ref?: React.RefObject<StatefulFiltersComponent>;
   toolbarClass?: string;
+  /** The current URL filters when the page owns filter state. */
+  urlFilters?: ActiveFiltersInfo;
 };
 
 interface StatefulFiltersState {
@@ -111,6 +118,7 @@ interface StatefulFiltersState {
 export class FilterSelected {
   static selectedFilters: ActiveFilter[] | undefined = undefined;
   static opSelected: LabelOperation;
+  private static scopedSelections = new Map<string, ActiveFiltersInfo>();
 
   static init = (filterTypes: FilterType[]): ActiveFiltersInfo => {
     let active = FilterSelected.getSelected();
@@ -126,17 +134,28 @@ export class FilterSelected {
     return active;
   };
 
-  static resetFilters = (): void => {
-    FilterSelected.selectedFilters = undefined;
+  static resetFilters = (scope?: string): void => {
+    if (scope) {
+      FilterSelected.scopedSelections.delete(scope);
+    } else {
+      FilterSelected.selectedFilters = undefined;
+    }
   };
 
-  static setSelected = (activeFilters: ActiveFiltersInfo): void => {
-    FilterSelected.selectedFilters = activeFilters.filters;
-    FilterSelected.opSelected = activeFilters.op;
+  static setSelected = (activeFilters: ActiveFiltersInfo, scope?: string): void => {
+    if (scope) {
+      FilterSelected.scopedSelections.set(scope, activeFilters);
+    } else {
+      FilterSelected.selectedFilters = activeFilters.filters;
+      FilterSelected.opSelected = activeFilters.op;
+    }
   };
 
-  static getSelected = (): ActiveFiltersInfo => {
-    return { filters: FilterSelected.selectedFilters ?? [], op: FilterSelected.opSelected ?? 'or' };
+  static getSelected = (scope?: string): ActiveFiltersInfo => {
+    if (scope) {
+      return FilterSelected.scopedSelections.get(scope) ?? { filters: [], op: DEFAULT_LABEL_OPERATION };
+    }
+    return { filters: FilterSelected.selectedFilters ?? [], op: FilterSelected.opSelected ?? DEFAULT_LABEL_OPERATION };
   };
 
   static isInitialized = (): boolean => {
@@ -202,7 +221,9 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
     super(props);
     this.textInputRef = React.createRef<HTMLInputElement>();
     this.state = {
-      activeFilters: this.props.cleanState ? { filters: [], op: 'or' } : FilterSelected.init(this.props.initialFilters),
+      activeFilters:
+        this.props.urlFilters ??
+        (this.props.cleanState ? { filters: [], op: 'or' } : FilterSelected.init(this.props.initialFilters)),
       activeToggles: Toggles.init(this.props.initialToggles ?? []),
       currentFilterType: this.props.initialFilters[0],
       filterTypes: this.props.initialFilters,
@@ -231,7 +252,8 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
       })
     ) {
       const current = this.getCurrentFilterTypes();
-      const active = FilterHelper.setFiltersToURL(this.props.initialFilters, this.state.activeFilters);
+      const active =
+        this.props.urlFilters ?? FilterHelper.setFiltersToURL(this.props.initialFilters, this.state.activeFilters);
 
       this.setState({
         currentFilterType: current,
@@ -240,6 +262,10 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
       });
 
       this.loadDynamicFilters();
+    } else if (this.props.urlFilters) {
+      if (this.props.urlFilters !== prevProps.urlFilters) {
+        this.setState({ activeFilters: this.props.urlFilters });
+      }
     } else if (
       !this.props.cleanState &&
       !FilterHelper.filtersMatchURL(this.state.filterTypes, this.state.activeFilters)
@@ -271,9 +297,11 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
 
   updateActiveFilters = (activeFilters: ActiveFiltersInfo): void => {
     const cleanFilters = FilterHelper.setFiltersToURL(this.state.filterTypes, activeFilters);
-    FilterSelected.setSelected(cleanFilters);
+    if (!this.props.urlFilters) {
+      FilterSelected.setSelected(cleanFilters);
+    }
     this.setState({ activeFilters: cleanFilters, currentValue: '' });
-    this.props.onFilterChange(cleanFilters);
+    this.props.onFilterChange?.(cleanFilters);
   };
 
   filterAdded = (field: FilterType, value: string): void => {
@@ -311,9 +339,10 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
   filterValueSelected = (valueId?: string | number): void => {
     const { currentFilterType } = this.state;
     const filterValue = currentFilterType.filterValues.find(filter => filter.id === valueId);
+    const value = currentFilterType.useOptionIds ? filterValue?.id : filterValue?.title;
 
-    if (filterValue && !this.isActive(currentFilterType, filterValue.title)) {
-      this.filterAdded(currentFilterType, filterValue.title);
+    if (value !== undefined && !this.isActive(currentFilterType, value)) {
+      this.filterAdded(currentFilterType, value);
     }
 
     setTimeout(() => this.setState({ isFilterValueOpen: false }));
@@ -503,7 +532,10 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
         <Select
           id="filter_select_value"
           data-test="filter-value-select"
-          selected={FilterSelected.getSelected().filters.map(filter => filter.value)}
+          selected={(currentFilterType.useOptionIds
+            ? this.state.activeFilters.filters.filter(filter => filter.category === currentFilterType.category)
+            : FilterSelected.getSelected().filters
+          ).map(filter => filter.value)}
           onSelect={(_event, value) => {
             this.filterValueSelected(value);
             this.updateCurrentValue(value as string);
@@ -585,11 +617,29 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
   render(): React.ReactNode {
     const showIncludeToggles = serverConfig.kialiFeatureFlags.uiDefaults.list.showIncludeToggles;
 
+    const { compactFilterInputSpacing } = this.props;
     const { currentFilterType, activeFilters } = this.state;
+    const hasFilterChips = activeFilters.filters.length > 0;
 
     const hasActiveFilters =
       this.state.activeFilters.filters.some(f => f.category === labelFilter.category) ||
       this.state.currentFilterType.filterType === AllFilterTypes.label;
+
+    const columnManagement = this.props.columnManagement && this.props.onColumnManagementClick && (
+      <ToolbarItem>
+        <Tooltip content={t('Manage columns')}>
+          <Button
+            variant="plain"
+            aria-label={t('Manage columns')}
+            data-test={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
+            data-test-id={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
+            onClick={this.props.onColumnManagementClick}
+          >
+            <ColumnsIcon />
+          </Button>
+        </Tooltip>
+      </ToolbarItem>
+    );
 
     const filterTypeToggle = (toggleRef: React.Ref<MenuToggleElement>): React.ReactNode => (
       <MenuToggle
@@ -628,7 +678,10 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
           {this.props.childrenFirst && this.renderChildren()}
           <ToolbarContent>
             <ToolbarGroup variant="filter-group">
-              <ToolbarFilter categoryName="">
+              <ToolbarFilter
+                categoryName=""
+                columnGap={compactFilterInputSpacing ? { default: 'columnGapSm' } : undefined}
+              >
                 <Select
                   id="filter_select_type"
                   data-test="filter-type-select"
@@ -653,21 +706,7 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
                 </Select>
                 {this.renderInput()}
               </ToolbarFilter>
-              {this.props.columnManagement && this.props.onColumnManagementClick && (
-                <ToolbarItem>
-                  <Tooltip content={t('Manage columns')}>
-                    <Button
-                      variant="plain"
-                      aria-label={t('Manage columns')}
-                      data-test={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
-                      data-test-id={this.props.columnManagementButtonTestId ?? 'manage-columns-toolbar'}
-                      onClick={this.props.onColumnManagementClick}
-                    >
-                      <ColumnsIcon />
-                    </Button>
-                  </Tooltip>
-                </ToolbarItem>
-              )}
+              {!this.props.columnManagementLast && columnManagement}
             </ToolbarGroup>
 
             <ToolbarGroup>
@@ -690,7 +729,7 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
             {hasActiveFilters && (
               <ToolbarGroup>
                 <ToolbarItem>
-                  <div className={paddingStyle}>Label Operation</div>
+                  <div className={paddingStyle}>{t('Label Operation')}</div>
                   <Select
                     id="filter_select_value"
                     data-test="filter-value-select"
@@ -730,39 +769,49 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
             )}
 
             {!this.props.childrenFirst && this.renderChildren()}
+            {this.props.columnManagementLast && columnManagement}
           </ToolbarContent>
 
-          {activeFilters.filters.length > 0 && (
+          {(hasFilterChips || this.props.additionalFilterRowContent) && (
             <ToolbarContent>
               <ToolbarGroup>
-                <ToolbarItem>
-                  {this.state.filterTypes.map(ft => {
-                    const filtersForCategory = activeFilters.filters.filter(af => af.category === ft.category);
-                    if (filtersForCategory.length === 0) return null;
-                    return (
-                      <LabelGroup
-                        key={ft.category}
-                        categoryName={t(ft.category)}
-                        style={{ marginRight: 'var(--pf-t--global--spacer--md)' }}
-                      >
-                        {filtersForCategory.map(af => (
-                          <Label
-                            key={af.value}
-                            onClose={() => this.removeFilter(ft.category, af.value)}
-                            closeBtnProps={{ 'aria-label': `Close ${af.value}` }}
-                          >
-                            {t(af.value)}
-                          </Label>
-                        ))}
-                      </LabelGroup>
-                    );
-                  })}
-                </ToolbarItem>
-                <ToolbarItem>
-                  <Button variant="link" onClick={this.clearFilters}>
-                    {t('Clear all filters')}
-                  </Button>
-                </ToolbarItem>
+                {hasFilterChips && (
+                  <ToolbarItem columnGap={{ default: 'columnGapSm' }}>
+                    {this.state.filterTypes.map(ft => {
+                      const filtersForCategory = activeFilters.filters.filter(af => af.category === ft.category);
+                      if (filtersForCategory.length === 0) return null;
+                      return (
+                        <LabelGroup
+                          categoryName={t(ft.category)}
+                          collapsedText={t('${remaining} more')}
+                          expandedText={t('Show less')}
+                          key={ft.category}
+                        >
+                          {filtersForCategory.map(af => {
+                            const option = ft.useOptionIds
+                              ? ft.filterValues.find(value => value.id === af.value)
+                              : undefined;
+                            const label = t(option?.title ?? af.value);
+                            return (
+                              <Label
+                                key={af.value}
+                                onClose={() => this.removeFilter(ft.category, af.value)}
+                                closeBtnProps={{ 'aria-label': t('Close {{value}}', { value: label }) }}
+                              >
+                                {label}
+                              </Label>
+                            );
+                          })}
+                        </LabelGroup>
+                      );
+                    })}
+                    <Button isInline variant="link" onClick={this.clearFilters}>
+                      {t('Clear all filters')}
+                    </Button>
+                  </ToolbarItem>
+                )}
+                {hasFilterChips && this.props.additionalFilterRowContent && <ToolbarItem variant="separator" />}
+                {this.props.additionalFilterRowContent}
               </ToolbarGroup>
             </ToolbarContent>
           )}
@@ -778,13 +827,7 @@ export class StatefulFiltersComponent extends React.Component<StatefulFiltersPro
         return ft.loader().then(values => {
           ft.filterValues = values;
 
-          return {
-            category: ft.category,
-            placeholder: ft.placeholder,
-            filterType: ft.filterType,
-            action: ft.action,
-            filterValues: ft.filterValues
-          };
+          return { ...ft, filterValues: values };
         });
       } else {
         return Promise.resolve(ft);

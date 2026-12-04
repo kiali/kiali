@@ -20,17 +20,23 @@ export const AllFilterTypes = {
 
 // FilterType maps a Patternfly property. Modify with care.
 export interface FilterType {
-  category: string; // unique filter category name, should be suitable for display or URL query parameter
-  placeholder: string;
-  filterType: NonInputTypes | TextInputTypes;
   action: string;
+  category: string; // unique filter category name, should be suitable for display or URL query parameter
+  filterType: NonInputTypes | TextInputTypes;
   filterValues: FilterValue[];
   loader?: () => Promise<FilterValue[]>;
+  placeholder: string;
+  urlParam?: string;
+  /** Store option IDs in URLs and filter state. Option titles are translation keys. */
+  useOptionIds?: boolean;
 }
 
 export interface RunnableFilter<T> extends FilterType {
   run: (item: T, filters: ActiveFiltersInfo) => boolean;
 }
+
+/** Marks filter text for extraction while keeping its key stable across languages. */
+export const filterText = (key: string): string => key;
 
 export const FILTER_ACTION_APPEND = 'append';
 export const FILTER_ACTION_UPDATE = 'update';
@@ -50,9 +56,9 @@ export interface ActiveFiltersInfo {
 }
 
 export interface ToggleType {
+  isChecked: boolean;
   label: string;
   name: string;
-  isChecked: boolean;
 }
 
 export type ActiveTogglesInfo = Map<string, boolean>;

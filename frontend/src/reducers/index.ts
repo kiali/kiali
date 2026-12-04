@@ -9,6 +9,7 @@ import { NamespaceStateReducer } from './NamespaceState';
 import { NamespacesListStateReducer } from './NamespacesListState';
 import { ServicesListStateReducer } from './ServicesListState';
 import { AppsListStateReducer } from './AppsListState';
+import { TroubleshootingListStateReducer } from './TroubleshootingListState';
 import { WorkloadsListStateReducer } from './WorkloadsListState';
 import { ClusterStateReducer } from './ClusterState';
 import { UserSettingsStateReducer } from './UserSettingsState';
@@ -39,6 +40,7 @@ export const rootReducer = combineReducers({
   statusState: HelpDropdownStateReducer,
   tourState: TourStateReducer,
   tracingState: TracingStateReducer,
+  troubleshootingList: TroubleshootingListStateReducer,
   userSettings: UserSettingsStateReducer
 });
 

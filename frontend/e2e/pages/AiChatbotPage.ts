@@ -40,7 +40,15 @@ export class AiChatbotPage extends BasePage {
   }
 
   alwaysNavigateSwitch(): Locator {
-    return this.page.locator('[data-testid="chatbot-always-navigate-switch"]');
+    return this.aiSettingsMenu().getByTestId('chatbot-always-navigate');
+  }
+
+  aiSettingsButton(): Locator {
+    return this.chatbotVisible().getByTestId('chatbot-ai-settings');
+  }
+
+  aiSettingsMenu(): Locator {
+    return this.page.getByTestId('chatbot-ai-settings-menu');
   }
 
   newChatModal(): Locator {
@@ -55,8 +63,8 @@ export class AiChatbotPage extends BasePage {
     return this.page.locator('[data-ouia-component-id="chatbot-yaml-modal"]');
   }
 
-  interactionModeToggle(): Locator {
-    return this.page.locator('[data-testid="chatbot-interaction-mode-toggle"]');
+  troubleshootModeSwitch(): Locator {
+    return this.chatbotVisible().getByTestId('chatbot-troubleshoot-mode');
   }
 
   async expectToggleVisible(): Promise<void> {
@@ -64,7 +72,13 @@ export class AiChatbotPage extends BasePage {
   }
 
   async clickToggle(): Promise<void> {
-    await this.toggle().click();
+    const drawerExpanded = await this.page.locator('.pf-v6-c-page__drawer > .pf-v6-c-drawer.pf-m-expanded').count();
+    if (drawerExpanded > 0) {
+      // Notification drawer covers the fixed toggle button; dispatch DOM click to test mutual exclusion.
+      await this.toggle().dispatchEvent('click');
+    } else {
+      await this.toggle().click();
+    }
   }
 
   async expectOpen(): Promise<void> {
@@ -72,7 +86,7 @@ export class AiChatbotPage extends BasePage {
   }
 
   async expectClosed(): Promise<void> {
-    await expect(this.chatbotHidden()).toBeVisible();
+    await expect(this.chatbotVisible()).toHaveCount(0);
   }
 
   async open(): Promise<void> {
@@ -81,8 +95,11 @@ export class AiChatbotPage extends BasePage {
   }
 
   async expectWelcomeMessage(): Promise<void> {
-    await expect(this.page.locator('.pf-chatbot__hello')).toContainText('Welcome to Kiali Chatbot');
-    await expect(this.page.locator('.pf-chatbot__question')).toContainText('How may I help you today?');
+    await expect(this.chatbotVisible().locator('.pf-chatbot__title')).toContainText('Kiali Chat');
+    await expect(this.chatbotVisible().getByTestId('chatbot-using-model')).toBeVisible();
+    await expect(this.chatbotVisible()).not.toContainText('How may I help you today?');
+    await expect(this.chatbotVisible().locator('.pf-chatbot__hello')).toHaveCount(0);
+    await expect(this.chatbotVisible().locator('.pf-chatbot__question')).toHaveCount(0);
   }
 
   async ensureLightTheme(): Promise<void> {
@@ -127,30 +144,22 @@ export class AiChatbotPage extends BasePage {
     await expect(this.getBySel('ai-chatbot-toggle-icon-light')).toHaveCount(0);
   }
 
-  async clickDock(): Promise<void> {
-    await this.getBySel('chatbot-display-dock').click();
-  }
-
-  async clickOverlay(): Promise<void> {
-    await this.getBySel('chatbot-display-overlay').click();
-  }
-
   async clickMinimize(): Promise<void> {
     await this.getBySel('chatbot-minimize').click();
   }
 
-  async expectDisplayMode(mode: 'default' | 'docked'): Promise<void> {
+  async expectDisplayMode(mode: 'default' | 'docked' | 'drawer'): Promise<void> {
     await expect(this.page.locator(`.pf-chatbot.pf-chatbot--${mode}`)).toBeVisible();
   }
 
-  async expectDockedHeightCssVariable(): Promise<void> {
-    await expect
-      .poll(async () =>
-        this.page.evaluate(() =>
-          document.documentElement.style.getPropertyValue('--kiali-chatbot-docked-height').trim()
-        )
-      )
-      .toMatch(/^\d+(\.\d+)?px$/);
+  async expectResizableInlineDrawer(): Promise<void> {
+    const drawerPanel = this.getBySel('ai-chatbot-drawer');
+    const drawer = drawerPanel.locator(
+      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " pf-v6-c-drawer ")][1]'
+    );
+    await expect(drawer).toHaveClass(/pf-m-inline/);
+    await expect(drawer).toHaveClass(/pf-m-expanded/);
+    await expect(drawerPanel.locator('.pf-v6-c-drawer__splitter')).toBeAttached();
   }
 
   async sendMessage(
@@ -197,23 +206,36 @@ export class AiChatbotPage extends BasePage {
     await expect(this.page.locator('.pf-chatbot__source')).toContainText(`${sourceCount} sources`);
   }
 
-  async expectAlwaysNavigateUnchecked(): Promise<void> {
-    await expect(this.alwaysNavigateSwitch()).not.toBeChecked();
+  async openAiSettings(): Promise<void> {
+    if ((await this.aiSettingsMenu().count()) === 0) {
+      await this.aiSettingsButton().click();
+      await expect(this.aiSettingsMenu()).toBeVisible();
+    }
+  }
+
+  async closeAiSettings(): Promise<void> {
+    if ((await this.aiSettingsMenu().count()) > 0) {
+      await this.aiSettingsButton().click();
+      await expect(this.aiSettingsMenu()).toHaveCount(0);
+    }
   }
 
   async setAlwaysNavigate(enable: boolean): Promise<void> {
+    await this.openAiSettings();
     const sw = this.alwaysNavigateSwitch();
-    // Click the PF switch chrome — the input is covered by `.pf-v6-c-switch__toggle`.
-    const toggle = this.page.locator('.pf-v6-c-switch').filter({ has: sw });
+    const toggle = this.aiSettingsMenu().locator('label[for="chatbot-always-navigate"]');
     if (enable) {
-      await expect(sw).not.toBeChecked();
-      await toggle.click();
+      if (!(await sw.isChecked())) {
+        await toggle.click();
+      }
       await expect(sw).toBeChecked();
     } else {
-      await expect(sw).toBeChecked();
-      await toggle.click();
+      if (await sw.isChecked()) {
+        await toggle.click();
+      }
       await expect(sw).not.toBeChecked();
     }
+    await this.closeAiSettings();
   }
 
   async expectNavigationActionLinks(count: number): Promise<void> {
@@ -261,57 +283,79 @@ export class AiChatbotPage extends BasePage {
     await this.getBySel('new-chat-confirm').click();
   }
 
-  providerSelectorToggle(): Locator {
-    // ChatbotHeaderMain holds only the provider/model MenuToggle (actions are siblings).
-    return this.page.locator('.pf-chatbot__header-main').getByRole('button');
-  }
-
   async selectSecondProvider(providerName = SECOND_PROVIDER_NAME): Promise<void> {
-    await this.providerSelectorToggle().click();
-    await this.page.locator(`[data-test^="ai-chatbot-provider-model-${providerName}-"]`).first().click();
+    await this.openAiSettings();
+    await this.aiSettingsMenu().getByTestId('chatbot-model-selector').click();
+    await this.page
+      .locator('.pf-v6-c-menu__group')
+      .filter({ has: this.page.locator('.pf-v6-c-menu__group-title', { hasText: providerName }) })
+      .locator('button.pf-v6-c-menu__item')
+      .first()
+      .click();
   }
 
   async expectHeaderShowsProvider(providerName: string): Promise<void> {
-    await expect(this.providerSelectorToggle()).toContainText(providerName);
+    await expect(this.chatbotVisible().getByTestId('chatbot-using-model')).toContainText(providerName);
+  }
+
+  toolResponseCard(toolName: string): Locator {
+    return this.chatbotVisible().getByTestId(`ai-tool-response-${toolName}`);
   }
 
   async expectRunningToolLabel(toolName: string): Promise<void> {
-    const label = this.chatbotVisible().locator(`[data-test="ai-tool-label-${toolName}"]`);
-    await expect(label).toBeVisible();
-    await expect(label.locator('.pf-v6-c-spinner')).toBeVisible();
+    const card = this.toolResponseCard(toolName);
+    await expect(card).toBeVisible();
+    await expect(card).toContainText(toolName);
+    await expect(card.locator('.pf-v6-c-spinner')).toBeVisible();
   }
 
   async expectCompletedToolLabel(toolName: string): Promise<void> {
-    const label = this.chatbotVisible().locator(`[data-test="ai-tool-label-${toolName}"]`);
-    await expect(label).toBeVisible();
-    await expect(label).not.toHaveClass(/pf-m-red/);
-    await expect(label.locator('.pf-v6-c-spinner')).toHaveCount(0);
+    const card = this.toolResponseCard(toolName);
+    await expect(card).toBeVisible();
+    await expect(card).toContainText(toolName);
+    await expect(card.locator('.pf-v6-c-spinner')).toHaveCount(0);
   }
 
   async expectErrorToolLabel(toolName: string): Promise<void> {
-    const label = this.chatbotVisible().locator(`[data-test="ai-tool-label-${toolName}"]`);
-    await expect(label).toBeVisible();
-    await expect(label).toHaveClass(/pf-m-red/);
+    const card = this.toolResponseCard(toolName);
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('Failed');
   }
 
-  async clickToolLabel(toolName: string): Promise<void> {
-    await this.chatbotVisible().locator(`[data-test="ai-tool-label-${toolName}"]`).click();
+  async expandToolResponse(toolName: string): Promise<void> {
+    await this.toolResponseCard(toolName).locator('button').first().click();
+  }
+
+  async expectToolResponseStatus(toolName: string, expectedStatus: string): Promise<void> {
+    const statusText =
+      expectedStatus === 'success' || expectedStatus === 'Completed'
+        ? 'Completed'
+        : expectedStatus === 'error' || expectedStatus === 'Failed'
+          ? 'Failed'
+          : expectedStatus === 'pending'
+            ? toolName
+            : expectedStatus;
+    await expect(this.toolResponseCard(toolName)).toContainText(statusText);
+  }
+
+  async expectToolResponseOutput(toolName: string): Promise<void> {
+    await expect(this.toolResponseCard(toolName)).toContainText('Response');
+  }
+
+  async expectToolResponseArgsContain(toolName: string, text: string): Promise<void> {
+    await expect(this.toolResponseCard(toolName)).toContainText(text);
+  }
+
+  async openFullToolResponse(toolName: string): Promise<void> {
+    await this.chatbotVisible().getByTestId(`ai-tool-view-full-response-${toolName}`).click();
   }
 
   async expectToolModalOpen(): Promise<void> {
     await expect(this.toolModal()).toBeVisible();
   }
 
-  async expectToolModalStatus(status: string): Promise<void> {
-    await expect(this.toolModal()).toContainText(status);
-  }
-
   async expectToolModalOutput(): Promise<void> {
-    await expect(this.toolModal().locator('code')).not.toBeEmpty();
-  }
-
-  async expectToolModalArgsContain(text: string): Promise<void> {
-    await expect(this.toolModal()).toContainText(text);
+    await expect(this.toolModal().getByTestId('ai-tool-full-response')).not.toBeEmpty();
   }
 
   async expectFileAttachmentLabel(label: string): Promise<void> {
@@ -373,32 +417,37 @@ export class AiChatbotPage extends BasePage {
     await expect(this.chatbotVisible().locator('.pf-v6-c-alert.pf-m-danger')).toBeVisible();
   }
 
-  async openInteractionModeDropdown(): Promise<void> {
-    await this.interactionModeToggle().click();
-    await expect(this.page.locator('.pf-v6-c-menu')).toBeVisible();
+  async expectTroubleshootModeSwitchVisible(): Promise<void> {
+    await expect(this.chatbotVisible().locator('label[for="chatbot-troubleshoot-mode"]')).toBeVisible();
+    await expect(this.chatbotVisible()).toContainText('Troubleshoot mode');
   }
 
   async selectInteractionMode(mode: 'ask' | 'troubleshoot'): Promise<void> {
-    const label = mode === 'ask' ? 'Ask' : 'Troubleshoot';
-    await this.page.getByRole('menuitem', { name: label }).click();
+    const wantTroubleshoot = mode === 'troubleshoot';
+    const sw = this.troubleshootModeSwitch();
+    if ((await sw.isChecked()) !== wantTroubleshoot) {
+      await this.chatbotVisible().locator('label[for="chatbot-troubleshoot-mode"]').click();
+    }
+    await this.expectInteractionMode(mode);
   }
 
   async expectInteractionMode(mode: 'ask' | 'troubleshoot'): Promise<void> {
-    const expected = mode === 'ask' ? 'Ask' : 'Troubleshoot';
-    await expect(this.interactionModeToggle()).toContainText(expected);
+    if (mode === 'troubleshoot') {
+      await expect(this.troubleshootModeSwitch()).toBeChecked();
+    } else {
+      await expect(this.troubleshootModeSwitch()).not.toBeChecked();
+    }
   }
 
   async expectMessagePlaceholder(placeholder: string): Promise<void> {
     await expect(this.messageInput()).toHaveAttribute('placeholder', placeholder);
   }
 
-  async expectInteractionModeOptionVisible(mode: 'ask' | 'troubleshoot'): Promise<void> {
-    const text = mode === 'ask' ? 'Ask' : 'Troubleshoot';
-    await expect(this.page.locator('.pf-v6-c-menu')).toContainText(text);
-  }
-
-  async expectInteractionModeDescription(description: string): Promise<void> {
-    await expect(this.page.locator('.pf-v6-c-menu')).toContainText(description);
+  async expectModeDivider(mode: 'ask' | 'troubleshoot'): Promise<void> {
+    const modeLabel = mode === 'ask' ? 'Ask' : 'Troubleshoot';
+    await expect(this.chatbotVisible().getByTestId('chatbot-mode-divider')).toContainText(
+      `New conversation mode: ${modeLabel}`
+    );
   }
 
   async viewIstioConfigList(namespaces: string): Promise<void> {

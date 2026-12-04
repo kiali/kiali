@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Bullseye, EmptyState, EmptyStateBody, Grid, GridItem, Spinner } from '@patternfly/react-core';
 import * as API from 'services/Api';
 import { formatTokensInMillions } from 'types/Chatbot';
-import type { AIUsageResponse, UsageValueKind } from 'types/Chatbot';
+import type { AIRequestKind, AIUsageResponse, UsageValueKind } from 'types/Chatbot';
 import { Chart, ChartAxis, ChartBar, ChartStack, ChartVoronoiContainer } from '@patternfly/react-charts/victory';
 import { getLineChartData } from 'components/AIUsage/AIStats/calculationData';
 import { onAIResponseReceived } from 'utils/aiEvents';
@@ -53,7 +53,6 @@ const useContainerWidth = (): [number, (node: HTMLDivElement | null) => void] =>
 
   return [width, setNode];
 };
-
 const getDefaultRange = (window: string): { fromVal: number; toVal: number } => {
   const now = new Date();
   if (window === 'weekly') {
@@ -89,6 +88,7 @@ export const AIUsageDashboard: React.FC = () => {
   const [limit, setLimit] = React.useState<number>(5);
   const [loading, setLoading] = React.useState<boolean>(true);
   const [error, setError] = React.useState<string>('');
+  const [requestKind, setRequestKind] = React.useState<AIRequestKind>('all');
   const [valueKind, setValueKind] = React.useState<UsageValueKind>('cost');
 
   const getApiRange = React.useCallback((win: string, fVal: number, tVal: number): { from: number; since: number } => {
@@ -117,7 +117,7 @@ export const AIUsageDashboard: React.FC = () => {
           undefined,
           undefined,
           undefined,
-          undefined,
+          requestKind,
           win as 'weekly' | 'monthly',
           Math.floor(apiRange.from / 1000),
           Math.floor(apiRange.since / 1000),
@@ -139,7 +139,7 @@ export const AIUsageDashboard: React.FC = () => {
         setLoading(false);
       }
     },
-    [getApiRange]
+    [getApiRange, requestKind]
   );
 
   React.useEffect(() => {
@@ -198,8 +198,10 @@ export const AIUsageDashboard: React.FC = () => {
           setFromVal(newFrom);
           setToVal(newTo);
         }}
+        onRequestKindChange={setRequestKind}
         onValueKindChange={setValueKind}
         onWindowChange={handleWindowChange}
+        requestKind={requestKind}
         title={rangeTitle}
         toVal={toVal}
         valueKind={valueKind}
@@ -266,8 +268,8 @@ export const AIUsageDashboard: React.FC = () => {
                       }
                     />
                     <ChartStack>
-                      {seriesData.map((points, i) => (
-                        <ChartBar key={i} data={points} />
+                      {seriesData.map(points => (
+                        <ChartBar key={points[0]?.name ?? 'bar'} data={points} />
                       ))}
                     </ChartStack>
                   </Chart>

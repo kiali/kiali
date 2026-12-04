@@ -17,6 +17,7 @@ rstest.mock('lodash-es', () => ({
 }));
 
 rstest.mock('services/Api', () => ({
+  deleteChatConversations: rstest.fn(),
   postChatAI: rstest.fn(),
   getChatPrompts: rstest.fn()
 }));
@@ -93,6 +94,11 @@ describe('Prompt error handling', () => {
   beforeEach(() => {
     rstest.clearAllMocks();
     store.dispatch(ChatAIActions.setChatHistoryClear());
+    store.dispatch(ChatAIActions.clearPendingPrompt());
+    store.dispatch(ChatAIActions.setConversationID({ id: undefined }));
+    store.dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'ask' }));
+    store.dispatch(ChatAIActions.setQuery(''));
+    store.dispatch(ChatAIActions.setReviewPromptBeforeSend({ reviewPromptBeforeSend: false }));
     (API.getChatPrompts as Mock).mockResolvedValue({ data: [] });
   });
 
@@ -142,6 +148,46 @@ describe('Prompt error handling', () => {
     });
   });
 
+  it('keeps troubleshoot thinking output when a network error happens after tokens', async () => {
+    const encoder = new TextEncoder();
+    const tokenChunk = `data: ${JSON.stringify({ event: 'token', data: { token: 'Partial investigation notes' } })}\n`;
+    let reads = 0;
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: {
+        getReader: () => ({
+          read: async () => {
+            reads += 1;
+            if (reads === 1) {
+              return { done: false, value: encoder.encode(tokenChunk) };
+            }
+            const networkError = new Error('Network connection lost');
+            networkError.name = 'TypeError';
+            throw networkError;
+          }
+        })
+      }
+    });
+
+    store.dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
+    store.dispatch(ChatAIActions.setQuery('Why is productpage failing?'));
+
+    const { getByTestId } = renderPrompt();
+
+    await act(async () => {
+      fireEvent.click(getByTestId('mock-send-button'));
+    });
+
+    await waitFor(() => {
+      const lastEntry = store.getState().ai.chat.chatHistory.last() as ImmutableMap<string, unknown> | undefined;
+      expect(lastEntry?.get('isStreaming')).toBe(false);
+      expect(lastEntry?.get('error')).toBeDefined();
+      expect(lastEntry?.getIn(['deepThinking', 'body'])).toBe('Partial investigation notes');
+      expect(lastEntry?.getIn(['deepThinking', 'isLoading'])).toBe(false);
+      expect(lastEntry?.getIn(['deepThinking', 'toggleContent'])).toBe('Show thinking');
+    });
+  });
+
   it('does not dispatch an error entry when the stream is aborted by the user', async () => {
     const abortError = new Error('The user aborted a request');
     abortError.name = 'AbortError';
@@ -160,6 +206,197 @@ describe('Prompt error handling', () => {
     await waitFor(() => {
       const lastEntry = store.getState().ai.chat.chatHistory.last() as ImmutableMap<string, unknown> | undefined;
       expect(lastEntry?.get('error')).toBeUndefined();
+    });
+  });
+
+  it('sends a prompt requested from outside the chatbot', async () => {
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: null
+    });
+
+    renderPrompt();
+
+    await act(async () => {
+      store.dispatch(ChatAIActions.setPendingPrompt('Why is productpage failing?'));
+    });
+
+    await waitFor(() => {
+      const userEntry = store.getState().ai.chat.chatHistory.first() as ImmutableMap<string, unknown> | undefined;
+      expect(userEntry?.get('who')).toBe('user');
+      expect(userEntry?.get('text')).toBe('Why is productpage failing?');
+      expect(store.getState().ai.chat.pendingPrompt).toBeUndefined();
+      expect(API.postChatAI).toHaveBeenCalled();
+    });
+  });
+
+  it('drafts a prompt into the input when review before send is enabled', async () => {
+    store.dispatch(ChatAIActions.setReviewPromptBeforeSend({ reviewPromptBeforeSend: true }));
+    renderPrompt();
+
+    await act(async () => {
+      store.dispatch(ChatAIActions.setPendingPrompt('Why is productpage failing?'));
+    });
+
+    await waitFor(() => {
+      expect(store.getState().ai.chat.query).toBe('Why is productpage failing?');
+      expect(store.getState().ai.chat.pendingPrompt).toBeUndefined();
+      expect(store.getState().ai.chat.chatHistory.size).toBe(0);
+      expect(API.postChatAI).not.toHaveBeenCalled();
+    });
+  });
+
+  it('switches the chatbot selector to ask when an ask prompt is requested', async () => {
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: null
+    });
+
+    store.dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
+    renderPrompt();
+
+    await act(async () => {
+      store.dispatch(
+        ChatAIActions.setPendingPrompt({
+          interactionMode: 'ask',
+          text: 'Why is productpage failing?'
+        })
+      );
+    });
+
+    await waitFor(() => {
+      const history = store.getState().ai.chat.chatHistory;
+      const userEntry = history.get(0) as ImmutableMap<string, unknown> | undefined;
+      expect(userEntry?.get('who')).toBe('user');
+      expect(store.getState().ai.chat.interactionMode).toBe('ask');
+      expect(API.deleteChatConversations).not.toHaveBeenCalled();
+      expect(API.postChatAI).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({
+          interaction_mode: 'ask',
+          query: expect.stringContaining('Why is productpage failing?')
+        }),
+        expect.anything()
+      );
+    });
+  });
+
+  it('starts a new conversation when the mode changes and a conversation already exists', async () => {
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: null
+    });
+    (API.deleteChatConversations as Mock).mockResolvedValue({});
+
+    store.dispatch(ChatAIActions.setChatHistoryAdd({ entry: { who: 'user', text: 'earlier question' } }));
+    store.dispatch(ChatAIActions.setConversationID({ id: 'old-conversation' }));
+    store.dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
+    renderPrompt();
+
+    await act(async () => {
+      store.dispatch(
+        ChatAIActions.setPendingPrompt({
+          interactionMode: 'ask',
+          text: 'Why is productpage failing?'
+        })
+      );
+    });
+
+    await waitFor(() => {
+      const history = store.getState().ai.chat.chatHistory;
+      const divider = history.get(0) as ImmutableMap<string, unknown> | undefined;
+      expect(divider?.get('who')).toBe('divider');
+      expect(divider?.get('mode')).toBe('ask');
+      expect(history.some(entry => entry?.get('text') === 'earlier question')).toBe(false);
+      expect(store.getState().ai.chat.interactionMode).toBe('ask');
+      expect(store.getState().ai.chat.conversationID).toBe('');
+      expect(API.deleteChatConversations).toHaveBeenCalledWith('old-conversation');
+      expect(API.postChatAI).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({
+          conversation_id: '',
+          interaction_mode: 'ask',
+          query: expect.stringContaining('Why is productpage failing?')
+        }),
+        expect.anything()
+      );
+    });
+  });
+
+  it('explains a troubleshooting prompt with a bot confirm message and waits for Yes before sending', async () => {
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: null
+    });
+
+    renderPrompt();
+
+    await act(async () => {
+      store.dispatch(
+        ChatAIActions.setPendingPrompt({
+          interactionMode: 'troubleshoot',
+          intro:
+            'We are going to analyze the issue and make a proposal to fix productpage errors. Nothing will be changed without your approval.',
+          text: 'Why is productpage failing?'
+        })
+      );
+    });
+
+    await waitFor(() => {
+      const history = store.getState().ai.chat.chatHistory;
+      const intro = history.get(0) as ImmutableMap<string, unknown> | undefined;
+      expect(intro?.get('who')).toBe('ai');
+      expect(intro?.get('text')).toBe(
+        'We are going to analyze the issue and make a proposal to fix productpage errors. Nothing will be changed without your approval.'
+      );
+      expect(intro?.get('awaitingConfirm')).toBe(true);
+      expect(intro?.get('confirmPrompt')).toBe('Why is productpage failing?');
+      expect(history.size).toBe(1);
+      expect(store.getState().ai.chat.interactionMode).toBe('troubleshoot');
+      expect(API.postChatAI).not.toHaveBeenCalled();
+    });
+
+    const confirmId = store.getState().ai.chat.chatHistory.getIn([0, 'id']) as string;
+
+    await act(async () => {
+      store.dispatch(
+        ChatAIActions.setPendingPrompt({
+          forceSend: true,
+          hideUser: true,
+          interactionMode: 'troubleshoot',
+          reuseEntryId: confirmId,
+          text: 'Why is productpage failing?'
+        })
+      );
+    });
+
+    await waitFor(() => {
+      const history = store.getState().ai.chat.chatHistory;
+      expect(history.size).toBe(1);
+      const starting = history.get(0) as ImmutableMap<string, unknown> | undefined;
+      expect(starting?.get('id')).toBe(confirmId);
+      expect(starting?.get('awaitingConfirm')).toBe(false);
+      expect(starting?.getIn(['deepThinking', 'isLoading'])).toBe(true);
+      expect(starting?.get('isStreaming')).toBe(true);
+      expect(String(starting?.get('text') ?? '')).toMatch(/Starting the investigation/i);
+      // The investigation prompt must not appear as a visible user message.
+      expect(
+        history.some(
+          (entry: ImmutableMap<string, unknown>) =>
+            entry.get('who') === 'user' && String(entry.get('text') ?? '').includes('Why is productpage failing?')
+        )
+      ).toBe(false);
+      expect(API.postChatAI).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({
+          interaction_mode: 'troubleshoot',
+          query: expect.stringContaining('Why is productpage failing?')
+        }),
+        expect.anything()
+      );
     });
   });
 });

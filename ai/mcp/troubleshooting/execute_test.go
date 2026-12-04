@@ -1,0 +1,232 @@
+package troubleshooting
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kiali/kiali/ai/mcp/get_mesh_status"
+	"github.com/kiali/kiali/ai/mcputil"
+	"github.com/kiali/kiali/cache"
+	"github.com/kiali/kiali/config"
+	"github.com/kiali/kiali/istio"
+	"github.com/kiali/kiali/kubernetes"
+	"github.com/kiali/kiali/kubernetes/kubetest"
+)
+
+func TestCollectProblems_UnreachableObservabilityAndConnectivity(t *testing.T) {
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
+				Status: kubernetes.ComponentHealthy,
+				Nodes: []get_mesh_status.MeshSummaryControlPlaneNode{{
+					Cluster: "api-crc-testing:6443", Name: "istiod", Namespace: "istio-system",
+					Status: kubernetes.ComponentHealthy, Version: "1.30.5",
+				}},
+			},
+			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
+				Grafana:    kubernetes.ComponentUnreachable,
+				Jaeger:     kubernetes.ComponentUnreachable,
+				Prometheus: kubernetes.ComponentHealthy,
+			},
+		},
+		ConnectivityGraph: []get_mesh_status.MeshSummaryEdge{
+			{From: "istio-system/kiali", Status: kubernetes.ComponentHealthy, To: "istio-system/istiod"},
+			{From: "istio-system/kiali", Status: kubernetes.ComponentHealthy, To: "Prometheus"},
+			{From: "istio-system/kiali", Status: kubernetes.ComponentUnreachable, To: "istio-system/Grafana"},
+			{From: "istio-system/kiali", Status: kubernetes.ComponentUnreachable, To: "jaeger"},
+		},
+		CriticalAlerts: []get_mesh_status.MeshSummaryCriticalAlert{
+			{Component: "jaeger", Impact: "Distributed tracing unavailable", Message: "jaeger is Unreachable"},
+			{Component: "istio-system/Grafana", Impact: "Grafana dashboards unavailable", Message: "Grafana is Unreachable"},
+		},
+	}
+
+	problems := collectProblems(nil, summary, "api-crc-testing:6443", "")
+	require.Len(t, problems, 2)
+
+	for _, p := range problems {
+		assert.Equal(t, CategoryObservabilityStack, p.Category)
+		assert.Equal(t, RuleObservabilityUnreachable, p.RuleID)
+		require.NotNil(t, p.Resource)
+		assert.Equal(t, ResourceTypeObservability, p.Resource.Type)
+		require.NotEmpty(t, p.SuggestedPrompt)
+		require.GreaterOrEqual(t, len(p.SuggestedActions), 2)
+		assert.Equal(t, ActionTypeQuestion, p.SuggestedActions[0].Type)
+		assert.Equal(t, ActionTypeAdvice, p.SuggestedActions[1].Type)
+		assert.Contains(t, p.SuggestedActions[1].Command, "kubectl get pods -A | grep -i")
+	}
+}
+
+func TestCollectProblems_ConnectivityKeepsUniqueEdges(t *testing.T) {
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
+				Grafana: kubernetes.ComponentUnreachable,
+			},
+		},
+		ConnectivityGraph: []get_mesh_status.MeshSummaryEdge{
+			{From: "istio-system/kiali", Status: kubernetes.ComponentUnreachable, To: "istio-system/Grafana"},
+			{From: "istio-system/kiali", Status: kubernetes.ComponentUnreachable, To: "istio-system/istiod"},
+		},
+	}
+
+	problems := collectProblems(nil, summary, "", "")
+	require.Len(t, problems, 2)
+
+	assert.Equal(t, CategoryObservabilityStack, problems[0].Category)
+	assert.Equal(t, "obs-grafana", problems[0].ID)
+
+	assert.Equal(t, CategoryConnectivity, problems[1].Category)
+	assert.Equal(t, RuleConnectivityUnhealthy, problems[1].RuleID)
+	assert.Equal(t, "istio-system", problems[1].Namespace)
+	assert.Contains(t, problems[1].Target, "istiod")
+}
+
+func TestCollectProblems_UnhealthyNamespace(t *testing.T) {
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ControlPlane: get_mesh_status.MeshSummaryControlPlane{Status: kubernetes.ComponentHealthy},
+			DataPlane: get_mesh_status.MeshSummaryDataPlane{
+				MonitoredNamespaces: []get_mesh_status.MeshSummaryMonitoredNamespace{
+					{Cluster: "Kubernetes", Health: "UNHEALTHY", Name: "bookinfo"},
+					{Cluster: "Kubernetes", Health: "HEALTHY", Name: "istio-system"},
+				},
+			},
+			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
+				Grafana:    kubernetes.ComponentHealthy,
+				Prometheus: kubernetes.ComponentHealthy,
+				Tempo:      kubernetes.ComponentHealthy,
+			},
+		},
+	}
+
+	problems := collectProblems(nil, summary, "Kubernetes", "")
+	require.Len(t, problems, 1)
+	assert.Equal(t, CategoryDataPlane, problems[0].Category)
+	assert.Equal(t, RuleDataPlaneNamespaceUnhealthy, problems[0].RuleID)
+	assert.Equal(t, "bookinfo", problems[0].Namespace)
+	assert.Equal(t, "Kubernetes", problems[0].Cluster)
+	assert.Contains(t, problems[0].Title, "bookinfo")
+	assert.Contains(t, problems[0].Title, "UNHEALTHY")
+	require.NotNil(t, problems[0].Resource)
+	assert.Equal(t, ResourceTypeNamespace, problems[0].Resource.Type)
+}
+
+func TestCollectProblems_HealthyMeshHasNoProblems(t *testing.T) {
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
+				Status: kubernetes.ComponentHealthy,
+				Nodes: []get_mesh_status.MeshSummaryControlPlaneNode{{
+					Status: kubernetes.ComponentHealthy, Name: "istiod",
+				}},
+			},
+			DataPlane: get_mesh_status.MeshSummaryDataPlane{
+				MonitoredNamespaces: []get_mesh_status.MeshSummaryMonitoredNamespace{
+					{Health: "HEALTHY", Name: "bookinfo"},
+				},
+			},
+			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
+				Prometheus: kubernetes.ComponentHealthy,
+			},
+		},
+		ConnectivityGraph: []get_mesh_status.MeshSummaryEdge{
+			{From: "kiali", To: "istiod", Status: kubernetes.ComponentHealthy},
+		},
+	}
+	assert.Empty(t, collectProblems(nil, summary, "", ""))
+}
+
+func TestGenerateSuggestions(t *testing.T) {
+	prompt, actions := generateSuggestions("Grafana", "status is Unreachable")
+	assert.Equal(t, "Analyze why Grafana is reporting: 'status is Unreachable'. What are the potential root causes and how can I fix it?", prompt)
+	require.Len(t, actions, 2)
+	assert.Equal(t, ActionTypeQuestion, actions[0].Type)
+	assert.Contains(t, actions[0].Description, "Grafana")
+	assert.Equal(t, ActionTypeAdvice, actions[1].Type)
+	assert.Equal(t, "kubectl get pods -A | grep -i grafana", actions[1].Command)
+}
+
+func TestIsHealthyStatus(t *testing.T) {
+	assert.True(t, isHealthyStatus("Healthy"))
+	assert.True(t, isHealthyStatus("HEALTHY"))
+	assert.True(t, isHealthyStatus(""))
+	assert.False(t, isHealthyStatus("Unreachable"))
+	assert.False(t, isHealthyStatus("UNHEALTHY"))
+	assert.False(t, isHealthyStatus("DEGRADED"))
+}
+
+func TestIsMultiCluster(t *testing.T) {
+	assert.False(t, isMultiCluster(nil))
+	assert.False(t, isMultiCluster(&mcputil.KialiInterface{}))
+
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "east"
+	config.Set(conf)
+
+	singleClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
+		"east": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+	})
+	singleCache := cache.NewTestingCacheWithClients(t, singleClients, *conf)
+	singleDiscovery := istio.NewDiscovery(singleClients, singleCache, conf)
+	assert.False(t, isMultiCluster(&mcputil.KialiInterface{Conf: conf, Discovery: singleDiscovery}))
+
+	multiClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
+		"east": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+		"west": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+	})
+	multiCache := cache.NewTestingCacheWithClients(t, multiClients, *conf)
+	multiDiscovery := istio.NewDiscovery(multiClients, multiCache, conf)
+	assert.True(t, isMultiCluster(&mcputil.KialiInterface{Conf: conf, Discovery: multiDiscovery}))
+}
+
+func TestMultiClusterProblems_IncludeClusterInIDs(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "east"
+	config.Set(conf)
+
+	multiClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
+		"east": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+		"west": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("default")),
+	})
+	multiCache := cache.NewTestingCacheWithClients(t, multiClients, *conf)
+	multiDiscovery := istio.NewDiscovery(multiClients, multiCache, conf)
+	ki := &mcputil.KialiInterface{Conf: conf, Discovery: multiDiscovery}
+
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
+				Status: "DEGRADED",
+			},
+			DataPlane: get_mesh_status.MeshSummaryDataPlane{
+				Ztunnel: &get_mesh_status.MeshSummaryZtunnel{
+					DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{
+						DesiredPods: 2,
+						ReadyPods:   1,
+						Status:      "DEGRADED",
+					},
+					Pods: []get_mesh_status.MeshSummaryZtunnelPod{
+						{Name: "ztunnel-node2", Node: "worker-2", Phase: "CrashLoopBackOff", Ready: false},
+					},
+				},
+			},
+			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
+				Grafana:    kubernetes.ComponentHealthy,
+				Prometheus: kubernetes.ComponentHealthy,
+			},
+		},
+		ConnectivityGraph: []get_mesh_status.MeshSummaryEdge{
+			{From: "istio-system/kiali", Status: kubernetes.ComponentUnreachable, To: "bookinfo/reviews"},
+		},
+	}
+
+	problems := collectProblems(ki, summary, "west", "")
+	require.Len(t, problems, 4)
+
+	assert.Equal(t, "cp-west-status", problems[0].ID)
+	assert.Equal(t, "dp-west-ztunnel-ds", problems[1].ID)
+	assert.Equal(t, "dp-west-ztunnel-pod-ztunnel-node2", problems[2].ID)
+	assert.Equal(t, "conn-west-istio-system-kiali-bookinfo-reviews", problems[3].ID)
+}

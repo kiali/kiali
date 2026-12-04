@@ -1,0 +1,678 @@
+package troubleshooting
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/kiali/kiali/ai/mcp/analyze_ambient_policies"
+	"github.com/kiali/kiali/ai/mcp/get_mesh_status"
+	"github.com/kiali/kiali/ai/mcp/get_mesh_traffic_graph"
+	"github.com/kiali/kiali/ai/mcp/list_or_get_resources"
+	"github.com/kiali/kiali/ai/mcputil"
+	"github.com/kiali/kiali/business"
+	"github.com/kiali/kiali/config"
+	"github.com/kiali/kiali/handlers/authentication"
+	"github.com/kiali/kiali/kubernetes/kubetest"
+	"github.com/kiali/kiali/models"
+)
+
+func TestProblemsFromResourceList(t *testing.T) {
+	services := map[string][]list_or_get_resources.ResourceListItem{
+		"Kubernetes": {
+			{Name: "details", Namespace: "bookinfo", Health: "Healthy"},
+			{Name: "ratings", Namespace: "bookinfo", Health: "Failure"},
+		},
+	}
+	problems := problemsFromResourceList("Kubernetes", "bookinfo", "service", services)
+	require.Len(t, problems, 1)
+	assert.Equal(t, "dp-kubernetes-bookinfo-service-ratings", problems[0].ID)
+	assert.Equal(t, RuleDataPlaneResourceUnhealthy, problems[0].RuleID)
+	assert.Equal(t, "bookinfo", problems[0].Namespace)
+	assert.Equal(t, "Kubernetes", problems[0].Cluster)
+	assert.Equal(t, "Service: bookinfo/ratings", problems[0].Target)
+	assert.Equal(t, "health is Failure", problems[0].Problem)
+	assert.Equal(t, SeverityCritical, problems[0].Severity)
+	require.NotNil(t, problems[0].Resource)
+	assert.Equal(t, ResourceRef{Kind: "Service", Name: "ratings", Namespace: "bookinfo", Type: ResourceTypeService}, *problems[0].Resource)
+
+	workloads := map[string][]list_or_get_resources.ResourceListItem{
+		"Kubernetes": {
+			{Name: "reviews-v2", Namespace: "bookinfo", Health: "DEGRADED", Type: "Deployment"},
+			{Name: "reviews-v1", Namespace: "bookinfo", Health: "NA"},
+		},
+	}
+	problems = problemsFromResourceList("Kubernetes", "bookinfo", "workload", workloads)
+	require.Len(t, problems, 1)
+	assert.Equal(t, "Workload (Deployment): bookinfo/reviews-v2", problems[0].Target)
+	require.NotNil(t, problems[0].Resource)
+	assert.Equal(t, "Deployment", problems[0].Resource.Kind)
+	assert.Equal(t, ResourceTypeWorkload, problems[0].Resource.Type)
+
+	apps := list_or_get_resources.AppListResponse{Applications: []list_or_get_resources.AppListItem{
+		{Name: "productpage", Health: "DEGRADED"},
+		{Name: "reviews", Health: "NA"},
+	}}
+	problems = problemsFromResourceList("Kubernetes", "bookinfo", "app", apps)
+	require.Len(t, problems, 1)
+	assert.Equal(t, "dp-kubernetes-bookinfo-app-productpage", problems[0].ID)
+
+	argo := list_or_get_resources.ArgoCDAppListResponse{Applications: []list_or_get_resources.ArgoCDAppListItem{
+		{Name: "bookinfo", Health: "Healthy"},
+		{Name: "bookinfo-dev", Health: "Degraded"},
+	}}
+	problems = problemsFromResourceList("Kubernetes", "bookinfo", "argoapp", argo)
+	require.Len(t, problems, 1)
+	assert.Contains(t, problems[0].Target, "ArgoCD Application")
+	assert.Contains(t, problems[0].Target, "bookinfo-dev")
+
+	assert.Empty(t, problemsFromResourceList("Kubernetes", "bookinfo", "argoapp", "ArgoCD is not installed"))
+}
+
+func TestNamespaceFindings(t *testing.T) {
+	namespaceProb := newProblem("dp-kubernetes-bookinfo-ns", CategoryDataPlane, RuleDataPlaneNamespaceUnhealthy, "Namespace is NOT_READY", "Namespace: bookinfo", "health is NOT_READY", "namespace is not ready")
+	workload := newProblem("dp-kubernetes-bookinfo-workload-ratings-v1", CategoryDataPlane, RuleDataPlaneResourceUnhealthy, "Workload is Not Ready", "Workload: bookinfo/ratings-v1", "health is Not Ready", "workload is not healthy")
+	warning := istioNotValidatedProblem("Kubernetes", "bookinfo", "VirtualService", "details", "istio-bookinfo-networking.istio.io-virtualservice-details")
+
+	onlyNamespace := namespaceFindings(namespaceProb, nil, nil)
+	require.Len(t, onlyNamespace, 1)
+	assert.Equal(t, "dp-kubernetes-bookinfo-ns", onlyNamespace[0].ID)
+
+	withCause := namespaceFindings(namespaceProb, []Problem{workload}, []Problem{warning})
+	require.Len(t, withCause, 2)
+	assert.Equal(t, workload.ID, withCause[0].ID)
+	assert.Equal(t, SeverityWarning, withCause[1].Severity)
+	assert.NotEqual(t, namespaceProb.ID, withCause[0].ID)
+
+	warningsOnly := namespaceFindings(namespaceProb, nil, []Problem{warning})
+	require.Len(t, warningsOnly, 2)
+	assert.Equal(t, namespaceProb.ID, warningsOnly[0].ID)
+	assert.Equal(t, SeverityWarning, warningsOnly[1].Severity)
+}
+
+func TestIstioProblemsFromTargets(t *testing.T) {
+	targets := []istioObjectTarget{
+		{Group: "networking.istio.io", Kind: "DestinationRule", Name: "details", Namespace: "bookinfo", Version: "v1"},
+		{Group: "networking.istio.io", Kind: "DestinationRule", Name: "productpage", Namespace: "bookinfo", Version: "v1"},
+		{Group: "networking.istio.io", Kind: "DestinationRule", Name: "ratings", Namespace: "bookinfo", Version: "v1"},
+		{Group: "networking.istio.io", Kind: "VirtualService", Name: "reviews", Namespace: "bookinfo", Version: "v1"},
+	}
+
+	drGVK := schema.GroupVersionKind{Group: "networking.istio.io", Version: "v1", Kind: "DestinationRule"}
+	validations := models.IstioValidations{
+		{ObjectGVK: drGVK, Name: "details", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: false,
+			Checks: []*models.IstioCheck{{
+				Code:     "KIA0203",
+				Message:  "This subset's labels are not found in any matching host",
+				Path:     "spec/subsets[0]",
+				Severity: models.ErrorSeverity,
+			}},
+		},
+		{ObjectGVK: drGVK, Name: "productpage", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: true,
+			Checks: []*models.IstioCheck{{
+				Code:     "KIA0201",
+				Message:  "More than one DestinationRules for the same host subset combination",
+				Path:     "spec/host",
+				Severity: models.WarningSeverity,
+			}},
+		},
+		{ObjectGVK: drGVK, Name: "ratings", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: true,
+		},
+	}
+
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
+	require.Len(t, problems, 3)
+
+	// Invalid object is ordered first (critical)
+	detailsProb := problems[0]
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-destinationrule-details", detailsProb.ID)
+	assert.Equal(t, RuleIstioValidationFailed, detailsProb.RuleID)
+	assert.Equal(t, SeverityCritical, detailsProb.Severity)
+	assert.Equal(t, "bookinfo", detailsProb.Namespace)
+	assert.Equal(t, "Kubernetes", detailsProb.Cluster)
+	assert.Equal(t, "DestinationRule: bookinfo/details", detailsProb.Target)
+	assert.Equal(t, `DestinationRule "details" fails validation`, detailsProb.Problem)
+	require.Len(t, detailsProb.Checks, 1)
+	assert.Equal(t, "KIA0203", detailsProb.Checks[0].Code)
+	assert.Equal(t, SeverityCritical, detailsProb.Checks[0].Severity)
+	assert.Equal(t, "spec/subsets[0]", detailsProb.Checks[0].Path)
+	require.NotNil(t, detailsProb.IstioObject)
+	assert.Equal(t, IstioObjectRef{Group: "networking.istio.io", Kind: "DestinationRule", Name: "details", Namespace: "bookinfo", Version: "v1"}, *detailsProb.IstioObject)
+	require.NotNil(t, detailsProb.Resource)
+	assert.Equal(t, ResourceTypeIstio, detailsProb.Resource.Type)
+	assert.Contains(t, detailsProb.Checks[0].Message, "This subset's labels are not found in any matching host")
+	assert.Contains(t, detailsProb.Checks[0].SuggestedPrompt, "KIA0203")
+	require.GreaterOrEqual(t, len(detailsProb.SuggestedActions), 2)
+	assert.Equal(t, ActionTypeAnalyze, detailsProb.SuggestedActions[0].Type)
+	assert.Contains(t, detailsProb.SuggestedActions[0].Prompt, "istio/networking.istio.io/v1/DestinationRule/details")
+	assert.Contains(t, detailsProb.SuggestedActions[0].Prompt, `namespace="bookinfo"`)
+	assert.Contains(t, detailsProb.SuggestedActions[0].Prompt, `object="details"`)
+	assert.Contains(t, detailsProb.SuggestedActions[0].Prompt, "manage_istio_config_read")
+	assert.Contains(t, detailsProb.SuggestedActions[1].Command, "kubectl get destinationrule details -n bookinfo")
+
+	// Valid object with warning checks
+	ppProb := problems[1]
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-destinationrule-productpage", ppProb.ID)
+	assert.Equal(t, RuleIstioValidationWarning, ppProb.RuleID)
+	assert.Equal(t, SeverityWarning, ppProb.Severity)
+	assert.Equal(t, `DestinationRule "productpage" has validation checks`, ppProb.Problem)
+	assert.Contains(t, ppProb.Impact, "is valid but has warning validation checks")
+	require.NotNil(t, ppProb.IstioObject)
+	assert.Equal(t, "productpage", ppProb.IstioObject.Name)
+	require.Len(t, ppProb.Checks, 1)
+	assert.Equal(t, "KIA0201", ppProb.Checks[0].Code)
+
+	// Not validated object
+	vsProb := problems[2]
+	assert.Equal(t, SeverityWarning, vsProb.Severity)
+	assert.Equal(t, RuleIstioNotValidated, vsProb.RuleID)
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-virtualservice-reviews", vsProb.ID)
+	assert.Equal(t, "validation is not available", vsProb.Problem)
+	require.NotNil(t, vsProb.IstioObject)
+	assert.Equal(t, IstioObjectRef{Group: "networking.istio.io", Kind: "VirtualService", Name: "reviews", Namespace: "bookinfo", Version: "v1"}, *vsProb.IstioObject)
+}
+
+func TestIstioProblems_ValidObjectStaysWarningEvenWithAnErrorCheck(t *testing.T) {
+	targets := []istioObjectTarget{
+		{Group: "networking.istio.io", Kind: "DestinationRule", Name: "details", Namespace: "bookinfo", Version: "v1"},
+	}
+	drGVK := schema.GroupVersionKind{Group: "networking.istio.io", Version: "v1", Kind: "DestinationRule"}
+	validations := models.IstioValidations{
+		{ObjectGVK: drGVK, Name: "details", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: true,
+			Checks: []*models.IstioCheck{{
+				Code:     "KIA0203",
+				Message:  "This subset's labels are not found in any matching host",
+				Severity: models.ErrorSeverity,
+			}},
+		},
+	}
+
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
+	require.Len(t, problems, 1)
+	assert.Equal(t, SeverityWarning, problems[0].Severity)
+	assert.Equal(t, SeverityCritical, problems[0].Checks[0].Severity)
+}
+
+func TestIstioProblems_InvalidObjectIsCriticalEvenWhenChecksAreWarnings(t *testing.T) {
+	targets := []istioObjectTarget{
+		{Group: "networking.istio.io", Kind: "VirtualService", Name: "reviews", Namespace: "bookinfo", Version: "v1"},
+	}
+	vsGVK := schema.GroupVersionKind{Group: "networking.istio.io", Version: "v1", Kind: "VirtualService"}
+	validations := models.IstioValidations{
+		{ObjectGVK: vsGVK, Name: "reviews", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: false,
+			Checks: []*models.IstioCheck{
+				{Code: "KIA1101", Message: "DestinationWeight on route doesn't have a valid service (host not found)", Path: "spec/http[0]/route[2]/destination/host", Severity: models.WarningSeverity},
+				{Code: "KIA1107", Message: "Subset not found", Path: "spec/http[0]/route[1]/destination", Severity: models.WarningSeverity},
+				{Code: "KIA1107", Message: "Subset not found", Path: "spec/http[0]/route[2]/destination", Severity: models.WarningSeverity},
+			},
+		},
+	}
+
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
+	require.Len(t, problems, 1)
+	p := problems[0]
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-virtualservice-reviews", p.ID)
+	assert.Equal(t, SeverityCritical, p.Severity)
+	assert.Contains(t, p.Impact, "fails validation")
+	require.NotNil(t, p.IstioObject)
+	assert.Equal(t, IstioObjectRef{Group: "networking.istio.io", Kind: "VirtualService", Name: "reviews", Namespace: "bookinfo", Version: "v1"}, *p.IstioObject)
+	require.Len(t, p.Checks, 3)
+	assert.Equal(t, "KIA1101", p.Checks[0].Code)
+	assert.Equal(t, SeverityWarning, p.Checks[0].Severity)
+	assert.Equal(t, "KIA1107", p.Checks[1].Code)
+	assert.Equal(t, "spec/http[0]/route[1]/destination", p.Checks[1].Path)
+	assert.Equal(t, "spec/http[0]/route[2]/destination", p.Checks[2].Path)
+	assert.Contains(t, p.Checks[1].SuggestedPrompt, "spec/http[0]/route[1]/destination")
+	assert.Contains(t, p.Checks[2].SuggestedPrompt, "spec/http[0]/route[2]/destination")
+	require.NotEmpty(t, p.SuggestedActions)
+	assert.Equal(t, ActionTypeAnalyze, p.SuggestedActions[0].Type)
+	assert.Contains(t, p.SuggestedActions[0].Prompt, "istio/networking.istio.io/v1/VirtualService/reviews")
+	assert.Contains(t, p.SuggestedActions[0].Prompt, `group="networking.istio.io"`)
+	assert.Contains(t, p.SuggestedActions[0].Prompt, `version="v1"`)
+	assert.Contains(t, p.SuggestedActions[0].Prompt, `kind="VirtualService"`)
+	assert.Contains(t, p.SuggestedActions[0].Prompt, `object="reviews"`)
+	assert.Contains(t, p.SuggestedActions[0].Prompt, "KIA1101")
+	assert.Contains(t, p.SuggestedActions[0].Prompt, "spec/http[0]/route[2]/destination/host")
+}
+
+func TestProblemsFromResourceListWithContext_SidecarConfigAndArgoSync(t *testing.T) {
+	services := map[string][]list_or_get_resources.ResourceListItem{
+		"Kubernetes": {
+			{
+				Configuration: "False",
+				Details:       "KIA0701: Port name must follow <protocol>[-<suffix>] form (warning)",
+				Health:        "Healthy",
+				Name:          "reviews",
+				Namespace:     "bookinfo",
+			},
+		},
+	}
+	svcProblems := problemsFromResourceListWithContext("Kubernetes", "bookinfo", "service", services, true, false)
+	require.Len(t, svcProblems, 1)
+	assert.Equal(t, "dp-kubernetes-bookinfo-config-service-reviews", svcProblems[0].ID)
+	assert.Equal(t, RuleDataPlaneConfigInvalid, svcProblems[0].RuleID)
+	assert.Equal(t, SeverityWarning, svcProblems[0].Severity)
+	assert.Contains(t, svcProblems[0].Problem, "KIA0701")
+
+	workloads := map[string][]list_or_get_resources.ResourceListItem{
+		"Kubernetes": {
+			{
+				Health:    "Healthy",
+				Istio:     &list_or_get_resources.ResourceListIstioFlags{IstioSidecar: false},
+				Name:      "productpage-v1",
+				Namespace: "bookinfo",
+				Type:      "Deployment",
+			},
+		},
+	}
+	wlProblems := problemsFromResourceListWithContext("Kubernetes", "bookinfo", "workload", workloads, true, false)
+	require.Len(t, wlProblems, 1)
+	assert.Equal(t, "mesh-kubernetes-bookinfo-sidecar-productpage-v1", wlProblems[0].ID)
+	assert.Equal(t, RuleMeshMissingSidecar, wlProblems[0].RuleID)
+	assert.Equal(t, SeverityWarning, wlProblems[0].Severity)
+	assert.Contains(t, wlProblems[0].Problem, "missing Istio sidecar")
+
+	argo := list_or_get_resources.ArgoCDAppListResponse{Applications: []list_or_get_resources.ArgoCDAppListItem{
+		{Name: "bookinfo-prod", Health: "Healthy", SyncStatus: "OutOfSync"},
+	}}
+	argoProblems := problemsFromResourceListWithContext("Kubernetes", "bookinfo", "argoapp", argo, false, false)
+	require.Len(t, argoProblems, 1)
+	assert.Equal(t, "dp-kubernetes-bookinfo-argoapp-bookinfo-prod", argoProblems[0].ID)
+	assert.Equal(t, RuleDataPlaneArgoOutOfSync, argoProblems[0].RuleID)
+	assert.Equal(t, SeverityWarning, argoProblems[0].Severity)
+	assert.Equal(t, "sync status is OutOfSync", argoProblems[0].Problem)
+}
+
+func TestInspectWorkloadDetail_XDSSyncProxyVersionAndPodLifecycle(t *testing.T) {
+	detail := list_or_get_resources.WorkloadDetailResponse{
+		Istio: list_or_get_resources.WorkloadIstioInfo{
+			IstioSidecar: true,
+			ProxyVersion: "1.28.0",
+			SyncStatus: &list_or_get_resources.SyncStatus{
+				CDS: "SYNCED",
+				EDS: "STALE",
+				LDS: "SYNCED",
+				RDS: "NOT_SENT",
+			},
+		},
+		Pods: []list_or_get_resources.PodInfo{
+			{
+				IstioProxy: "NotReady",
+				Name:       "reviews-v1-6f8b9c-crash",
+				Status:     "CrashLoopBackOff",
+			},
+		},
+		Workload: list_or_get_resources.WorkloadInfo{
+			Kind:      "Deployment",
+			Name:      "reviews-v1",
+			Namespace: "bookinfo",
+		},
+	}
+
+	problems := inspectWorkloadDetail("Kubernetes", "bookinfo", "1.30.5", detail)
+	require.Len(t, problems, 3)
+
+	assert.Equal(t, "mesh-kubernetes-bookinfo-xds-reviews-v1", problems[0].ID)
+	assert.Equal(t, RuleMeshXDSSync, problems[0].RuleID)
+	assert.Equal(t, SeverityCritical, problems[0].Severity)
+	assert.Contains(t, problems[0].Problem, "EDS=STALE")
+	assert.Contains(t, problems[0].Problem, "RDS=NOT_SENT")
+
+	assert.Equal(t, "mesh-kubernetes-bookinfo-version-reviews-v1", problems[1].ID)
+	assert.Equal(t, RuleMeshProxyVersion, problems[1].RuleID)
+	assert.Equal(t, SeverityWarning, problems[1].Severity)
+	assert.Contains(t, problems[1].Problem, "1.28.0")
+	assert.Contains(t, problems[1].Problem, "1.30.5")
+
+	assert.Equal(t, "k8s-kubernetes-bookinfo-reviews-v1-reviews-v1-6f8b9c-crash", problems[2].ID)
+	assert.Equal(t, RuleK8sPodLifecycle, problems[2].RuleID)
+	assert.Equal(t, SeverityCritical, problems[2].Severity)
+	assert.Contains(t, problems[2].Problem, "CrashLoopBackOff")
+	assert.Contains(t, problems[2].SuggestedPrompt, "get_pod_performance")
+	require.NotNil(t, problems[2].Resource)
+	assert.Equal(t, ResourceTypePod, problems[2].Resource.Type)
+}
+
+func TestInspectServiceDetail_ZeroEndpoints(t *testing.T) {
+	detail := list_or_get_resources.ServiceDetailResponse{
+		Endpoints: []list_or_get_resources.EndpointInfo{},
+		Service: list_or_get_resources.ServiceInfo{
+			Name:      "ratings",
+			Namespace: "bookinfo",
+			Selectors: map[string]string{"app": "ratings"},
+			Type:      "ClusterIP",
+		},
+	}
+
+	problems := inspectServiceDetail("Kubernetes", "bookinfo", detail)
+	require.Len(t, problems, 1)
+	assert.Equal(t, "k8s-kubernetes-bookinfo-endpoints-ratings", problems[0].ID)
+	assert.Equal(t, RuleK8sZeroEndpoints, problems[0].RuleID)
+	assert.Equal(t, SeverityCritical, problems[0].Severity)
+	assert.Equal(t, "service has 0 active endpoints", problems[0].Problem)
+}
+
+func TestProblemsFromAmbientAnalysis(t *testing.T) {
+	analysis := analyze_ambient_policies.PolicyAnalysisResponse{
+		Namespaces: []analyze_ambient_policies.NamespaceAnalysis{
+			{
+				NamespaceStatus: analyze_ambient_policies.NamespaceAmbientStatus{
+					Cluster:     "Kubernetes",
+					HasWaypoint: false,
+					IsAmbient:   true,
+					Name:        "bookinfo",
+				},
+				Policies: []analyze_ambient_policies.AnalyzedPolicy{
+					{
+						ConfigType:    "AuthorizationPolicy",
+						Layer:         "L7",
+						Name:          "allow-get",
+						NeedsWaypoint: true,
+						Reason:        "uses HTTP methods",
+						Warning:       "Namespace has no waypoint proxy. This L7 policy will NOT be enforced.",
+					},
+					{
+						ConfigType:    "WasmPlugin",
+						Layer:         "L7",
+						Name:          "header-plugin",
+						NeedsWaypoint: false,
+						Warning:       "WasmPlugin in Ambient mode should use targetRefs instead of workload selector.",
+					},
+				},
+			},
+		},
+	}
+
+	problems := problemsFromAmbientAnalysis("Kubernetes", false, analysis)
+	require.Len(t, problems, 2)
+
+	assert.Equal(t, "sec-ambient-bookinfo-authorizationpolicy-allow-get", problems[0].ID)
+	assert.Equal(t, RuleSecurityAmbientWaypoint, problems[0].RuleID)
+	assert.Equal(t, SeverityCritical, problems[0].Severity)
+	assert.Equal(t, "bookinfo", problems[0].Namespace)
+	require.NotNil(t, problems[0].IstioObject)
+	assert.Equal(t, "security.istio.io", problems[0].IstioObject.Group)
+	assert.Equal(t, "AuthorizationPolicy", problems[0].IstioObject.Kind)
+	assert.Equal(t, ActionTypeAnalyze, problems[0].SuggestedActions[0].Type)
+
+	assert.Equal(t, "sec-ambient-bookinfo-wasmplugin-header-plugin", problems[1].ID)
+	assert.Equal(t, RuleSecurityAmbientWarning, problems[1].RuleID)
+	assert.Equal(t, SeverityWarning, problems[1].Severity)
+	require.NotNil(t, problems[1].IstioObject)
+	assert.Equal(t, "extensions.istio.io", problems[1].IstioObject.Group)
+}
+
+func TestProblemsFromTrafficGraph(t *testing.T) {
+	graphResp := get_mesh_traffic_graph.CompactGraphResponse{
+		Errors: map[string]string{
+			"health": "prometheus query timeout",
+		},
+		Traffic: []get_mesh_traffic_graph.CompactEdge{
+			{
+				Health:         "Failure",
+				MTLS:           false,
+				Protocol:       "http",
+				ResponseTimeMs: 240,
+				Source:         "productpage (v1)",
+				Target:         "reviews (v2)",
+				Throughput:     "12.5rps",
+			},
+			{
+				Health:         "Healthy",
+				MTLS:           true,
+				Protocol:       "http",
+				ResponseTimeMs: 1450,
+				Source:         "reviews (v3)",
+				Target:         "ratings (v1)",
+			},
+			{
+				Health:   "Healthy",
+				MTLS:     false,
+				Protocol: "tcp",
+				Source:   "ratings (v1)",
+				Target:   "BlackHoleCluster",
+			},
+			{
+				Health:   "Healthy",
+				MTLS:     false,
+				Protocol: "http",
+				Source:   "details (v1)",
+				Target:   "PassthroughCluster",
+			},
+		},
+	}
+
+	trafficProblems, plaintextProblems, promScrapeProblems := problemsFromTrafficGraph("bookinfo", graphResp)
+
+	require.Len(t, promScrapeProblems, 1)
+	assert.Equal(t, "obs-prometheus-health", promScrapeProblems[0].ID)
+	assert.Equal(t, RuleObservabilityPromHealth, promScrapeProblems[0].RuleID)
+
+	require.Len(t, plaintextProblems, 1)
+	assert.Equal(t, "sec-plaintext-bookinfo-productpage-v1-reviews-v2", plaintextProblems[0].ID)
+	assert.Equal(t, RuleSecurityPlaintextEdge, plaintextProblems[0].RuleID)
+	assert.Equal(t, SeverityWarning, plaintextProblems[0].Severity)
+
+	require.Len(t, trafficProblems, 4)
+	assert.Equal(t, "traffic-edge-bookinfo-productpage-v1-reviews-v2", trafficProblems[0].ID)
+	assert.Equal(t, RuleTrafficEdgeUnhealthy, trafficProblems[0].RuleID)
+	assert.Equal(t, SeverityCritical, trafficProblems[0].Severity)
+
+	assert.Equal(t, "traffic-latency-bookinfo-reviews-v3-ratings-v1", trafficProblems[1].ID)
+	assert.Equal(t, RuleTrafficHighLatency, trafficProblems[1].RuleID)
+	assert.Equal(t, SeverityWarning, trafficProblems[1].Severity)
+
+	assert.Equal(t, "traffic-egress-bookinfo-ratings-v1-blackholecluster", trafficProblems[2].ID)
+	assert.Equal(t, RuleTrafficBlackHole, trafficProblems[2].RuleID)
+	assert.Equal(t, SeverityCritical, trafficProblems[2].Severity)
+
+	assert.Equal(t, "traffic-egress-bookinfo-details-v1-passthroughcluster", trafficProblems[3].ID)
+	assert.Equal(t, RuleTrafficPassthrough, trafficProblems[3].RuleID)
+	assert.Equal(t, SeverityWarning, trafficProblems[3].Severity)
+}
+
+func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
+	edges := []trafficEdgeInput{
+		{
+			Health:          "Failure",
+			MTLS:            false,
+			Protocol:        "http",
+			Source:          "productpage (v1)",
+			SourceNamespace: "bookinfo",
+			Target:          "reviews (v2)",
+			TargetNamespace: "bookinfo",
+		},
+	}
+	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, edges, nil)
+	require.Len(t, traffic, 1)
+	assert.Equal(t, "bookinfo", traffic[0].Namespace)
+	assert.Equal(t, "Kubernetes", traffic[0].Cluster)
+	require.NotNil(t, traffic[0].Resource)
+	assert.Equal(t, ResourceTypeTrafficEdge, traffic[0].Resource.Type)
+	assert.Equal(t, "bookinfo", traffic[0].Resource.Namespace)
+
+	require.Len(t, plaintext, 1)
+	assert.Equal(t, "bookinfo", plaintext[0].Namespace)
+}
+
+func TestBuildZtunnelProblems_IncludesUnreadyPods(t *testing.T) {
+	ztunnel := &get_mesh_status.MeshSummaryZtunnel{
+		DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{
+			DesiredPods: 2,
+			ReadyPods:   1,
+			Status:      "DEGRADED",
+		},
+		Pods: []get_mesh_status.MeshSummaryZtunnelPod{
+			{Name: "ztunnel-node1", Node: "worker-1", Phase: "Running", Ready: true},
+			{Name: "ztunnel-node2", Node: "worker-2", Phase: "CrashLoopBackOff", Ready: false},
+		},
+	}
+
+	problems := buildZtunnelProblems(ztunnel, "Kubernetes", false, map[string]bool{})
+	require.Len(t, problems, 2)
+	assert.Equal(t, "dp-ztunnel-ds", problems[0].ID)
+	assert.Equal(t, RuleDataPlaneZtunnelDS, problems[0].RuleID)
+	assert.Equal(t, SeverityWarning, problems[0].Severity)
+	assert.Equal(t, "dp-ztunnel-pod-ztunnel-node2", problems[1].ID)
+	assert.Equal(t, RuleDataPlaneZtunnelPod, problems[1].RuleID)
+	assert.Equal(t, SeverityCritical, problems[1].Severity)
+	assert.Contains(t, problems[1].Target, "worker-2")
+
+	mcProblems := buildZtunnelProblems(ztunnel, "west", true, map[string]bool{})
+	require.Len(t, mcProblems, 2)
+	assert.Equal(t, "dp-west-ztunnel-ds", mcProblems[0].ID)
+	assert.Equal(t, "dp-west-ztunnel-pod-ztunnel-node2", mcProblems[1].ID)
+}
+
+func TestFilterRedundantAppProblems(t *testing.T) {
+	workloadList := map[string][]list_or_get_resources.ResourceListItem{
+		"Kubernetes": {
+			{
+				Health:    "DEGRADED",
+				Labels:    "app=reviews, version=v2",
+				Name:      "reviews-v2",
+				Namespace: "bookinfo",
+				Type:      "Deployment",
+			},
+		},
+	}
+	wlProblems := problemsFromResourceList("Kubernetes", "bookinfo", "workload", workloadList)
+	require.Len(t, wlProblems, 1)
+	assert.Contains(t, wlProblems[0].Impact, `(app "reviews")`)
+
+	appList := list_or_get_resources.AppListResponse{
+		Applications: []list_or_get_resources.AppListItem{
+			{Name: "reviews", Health: "DEGRADED"},
+			{Name: "productpage", Health: "DEGRADED"},
+		},
+	}
+	appProblems := problemsFromResourceList("Kubernetes", "bookinfo", "app", appList)
+	require.Len(t, appProblems, 2)
+
+	covered := appsCoveredByWorkloadIssues("bookinfo", workloadList, wlProblems, nil)
+	filtered := filterRedundantAppProblems("bookinfo", appProblems, covered)
+	require.Len(t, filtered, 1)
+	assert.Equal(t, "App: bookinfo/productpage", filtered[0].Target)
+}
+
+func TestIstioProblems_DistinctIDsForSameNamedIstioAndK8sGateway(t *testing.T) {
+	targets := []istioObjectTarget{
+		{Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "bookinfo-gateway", Namespace: "bookinfo", Version: "v1"},
+		{Group: "networking.istio.io", Kind: "Gateway", Name: "bookinfo-gateway", Namespace: "bookinfo", Version: "v1"},
+	}
+
+	k8sGwGVK := schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}
+	istioGwGVK := schema.GroupVersionKind{Group: "networking.istio.io", Version: "v1", Kind: "Gateway"}
+	validations := models.IstioValidations{
+		{ObjectGVK: k8sGwGVK, Name: "bookinfo-gateway", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: false,
+			Checks: []*models.IstioCheck{{
+				Code:     "KIA1501",
+				Message:  "Listener port conflict",
+				Severity: models.ErrorSeverity,
+			}},
+		},
+		{ObjectGVK: istioGwGVK, Name: "bookinfo-gateway", Namespace: "bookinfo", Cluster: "Kubernetes"}: {
+			Valid: false,
+			Checks: []*models.IstioCheck{{
+				Code:     "KIA0301",
+				Message:  "More than one Gateway for the same host port combination",
+				Severity: models.ErrorSeverity,
+			}},
+		},
+	}
+
+	problems := istioProblemsFromTargets("Kubernetes", false, targets, validations)
+	require.Len(t, problems, 2)
+	assert.Equal(t, "istio-bookinfo-gateway.networking.k8s.io-gateway-bookinfo-gateway", problems[0].ID)
+	assert.Equal(t, "istio-bookinfo-networking.istio.io-gateway-bookinfo-gateway", problems[1].ID)
+	assert.NotEqual(t, problems[0].ID, problems[1].ID)
+
+	mcProblems := istioProblemsFromTargets("west", true, targets, models.IstioValidations{})
+	require.Len(t, mcProblems, 2)
+	assert.Equal(t, "istio-west-bookinfo-gateway.networking.k8s.io-gateway-bookinfo-gateway", mcProblems[0].ID)
+	assert.Equal(t, "istio-west-bookinfo-networking.istio.io-gateway-bookinfo-gateway", mcProblems[1].ID)
+}
+
+func TestTrafficGraphProblems_RecoversFromNewOptionsPanic(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "Kubernetes"
+	conf.ExternalServices.Prometheus.Enabled = true
+	config.Set(conf)
+
+	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
+	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: k8s.GetToken()}}
+	req = req.WithContext(authentication.SetAuthInfoContext(req.Context(), authInfo))
+
+	ki := &mcputil.KialiInterface{
+		BusinessLayer: businessLayer,
+		Conf:          conf,
+		Request:       req,
+	}
+
+	var traffic, plaintext, promScrape []Problem
+	assert.NotPanics(t, func() {
+		traffic, plaintext, promScrape = trafficGraphProblems(
+			ki,
+			[]get_mesh_status.MeshSummaryMonitoredNamespace{{Cluster: "Kubernetes", Name: "missing-namespace"}},
+			"Kubernetes",
+			"",
+			false,
+			nil,
+		)
+	})
+	assert.Empty(t, traffic)
+	assert.Empty(t, plaintext)
+	assert.Empty(t, promScrape)
+}
+
+func TestMultiClusterIDs_IncludeClusterName(t *testing.T) {
+	edges := []trafficEdgeInput{
+		{
+			Health:          "Failure",
+			MTLS:            false,
+			Protocol:        "http",
+			Source:          "productpage (v1)",
+			SourceNamespace: "bookinfo",
+			Target:          "reviews (v2)",
+			TargetNamespace: "bookinfo",
+		},
+	}
+	traffic, plaintext, prom := problemsFromTrafficEdges("mesh", "west", true, edges, map[string]string{"health": "timeout"})
+	require.Len(t, traffic, 1)
+	assert.Equal(t, "traffic-edge-west-bookinfo-productpage-v1-reviews-v2", traffic[0].ID)
+	require.Len(t, plaintext, 1)
+	assert.Equal(t, "sec-plaintext-west-bookinfo-productpage-v1-reviews-v2", plaintext[0].ID)
+	require.Len(t, prom, 1)
+	assert.Equal(t, "obs-west-prometheus-health", prom[0].ID)
+
+	ambient := problemsFromAmbientAnalysis("west", true, analyze_ambient_policies.PolicyAnalysisResponse{
+		Namespaces: []analyze_ambient_policies.NamespaceAnalysis{{
+			NamespaceStatus: analyze_ambient_policies.NamespaceAmbientStatus{
+				Cluster:   "west",
+				IsAmbient: true,
+				Name:      "bookinfo",
+			},
+			Policies: []analyze_ambient_policies.AnalyzedPolicy{{
+				ConfigType:    "AuthorizationPolicy",
+				Name:          "allow-get",
+				NeedsWaypoint: true,
+			}},
+		}},
+	})
+	require.Len(t, ambient, 1)
+	assert.Equal(t, "sec-ambient-west-bookinfo-authorizationpolicy-allow-get", ambient[0].ID)
+}
