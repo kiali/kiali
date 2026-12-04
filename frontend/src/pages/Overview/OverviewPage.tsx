@@ -6,6 +6,7 @@ import { Refresh } from 'components/Refresh/Refresh';
 import { HealthComputeDurationMastheadToolbar } from 'components/Time/HealthComputeDurationMastheadToolbar';
 import { useManualRefreshState } from 'hooks/refresh';
 import { ManualRefreshEmptyState } from 'components/Refresh/ManualRefreshEmptyState';
+import { serverConfig } from 'config/ServerConfig';
 import { ClusterStats } from './ClusterStats';
 import { IstioConfigStats } from './IstioConfigStats';
 import { ControlPlaneStats } from './ControlPlaneStats';
@@ -65,9 +66,11 @@ export const OverviewPage: React.FC = () => {
               <IstioConfigStats />
             </GridItem>
 
-            <GridItem span={2}>
-              <TroubleshootingStats />
-            </GridItem>
+            {serverConfig.troubleshootingEnabled !== false && (
+              <GridItem span={2}>
+                <TroubleshootingStats />
+              </GridItem>
+            )}
 
             <GridItem span={4} className={secondRowItemStyle}>
               <ApplicationStats />

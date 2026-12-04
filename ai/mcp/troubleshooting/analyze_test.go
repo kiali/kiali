@@ -3,9 +3,12 @@ package troubleshooting
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/clientcmd/api"
@@ -20,6 +23,7 @@ import (
 	"github.com/kiali/kiali/handlers/authentication"
 	"github.com/kiali/kiali/kubernetes/kubetest"
 	"github.com/kiali/kiali/models"
+	"github.com/kiali/kiali/prometheus/prometheustest"
 )
 
 func TestProblemsFromResourceList(t *testing.T) {
@@ -452,7 +456,7 @@ func TestProblemsFromTrafficGraph(t *testing.T) {
 		},
 	}
 
-	trafficProblems, plaintextProblems, promScrapeProblems := problemsFromTrafficGraph("bookinfo", graphResp)
+	trafficProblems, plaintextProblems, promScrapeProblems := problemsFromTrafficGraph("bookinfo", 1450, graphResp)
 
 	require.Len(t, promScrapeProblems, 1)
 	assert.Equal(t, "obs-prometheus-health", promScrapeProblems[0].ID)
@@ -467,6 +471,7 @@ func TestProblemsFromTrafficGraph(t *testing.T) {
 	assert.Equal(t, "traffic-edge-bookinfo-productpage-v1-reviews-v2", trafficProblems[0].ID)
 	assert.Equal(t, RuleTrafficEdgeUnhealthy, trafficProblems[0].RuleID)
 	assert.Equal(t, SeverityCritical, trafficProblems[0].Severity)
+	assert.Equal(t, "Traffic edge productpage (v1) → reviews (v2) (HTTP) is reporting Failure status (response time: 240 ms).", trafficProblems[0].Impact)
 
 	assert.Equal(t, "traffic-latency-bookinfo-reviews-v3-ratings-v1", trafficProblems[1].ID)
 	assert.Equal(t, RuleTrafficHighLatency, trafficProblems[1].RuleID)
@@ -479,6 +484,15 @@ func TestProblemsFromTrafficGraph(t *testing.T) {
 	assert.Equal(t, "traffic-egress-bookinfo-details-v1-passthroughcluster", trafficProblems[3].ID)
 	assert.Equal(t, RuleTrafficPassthrough, trafficProblems[3].RuleID)
 	assert.Equal(t, SeverityWarning, trafficProblems[3].Severity)
+
+	trafficProblems, _, _ = problemsFromTrafficGraph("bookinfo", 1451, graphResp)
+	require.Len(t, trafficProblems, 3, "the same edge is below the higher threshold")
+
+	trafficProblems, plaintextProblems, _ = problemsFromTrafficGraph("bookinfo", 0, graphResp)
+	require.Len(t, trafficProblems, 3)
+	require.Len(t, plaintextProblems, 1)
+	assert.Equal(t, RuleTrafficEdgeUnhealthy, trafficProblems[0].RuleID)
+	assert.Equal(t, "Traffic edge productpage (v1) → reviews (v2) (HTTP) is reporting Failure status.", trafficProblems[0].Impact)
 }
 
 func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
@@ -493,7 +507,7 @@ func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
 			TargetNamespace: "bookinfo",
 		},
 	}
-	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, edges, nil)
+	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, 1000, edges, nil)
 	require.Len(t, traffic, 1)
 	assert.Equal(t, "bookinfo", traffic[0].Namespace)
 	assert.Equal(t, "Kubernetes", traffic[0].Cluster)
@@ -604,6 +618,92 @@ func TestIstioProblems_DistinctIDsForSameNamedIstioAndK8sGateway(t *testing.T) {
 	assert.Equal(t, "istio-west-bookinfo-networking.istio.io-gateway-bookinfo-gateway", mcProblems[1].ID)
 }
 
+func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "Kubernetes"
+	conf.KialiInternal.Troubleshooting.GraphTraffic.Enabled = false
+	config.Set(conf)
+
+	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
+	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
+	promAPI := &prometheustest.PromAPIMock{}
+	promAPI.On("Query", mock.Anything, mock.MatchedBy(func(query string) bool {
+		return strings.Contains(query, "istio_requests_total{") &&
+			strings.Contains(query, `source_workload_namespace="bookinfo"`) &&
+			strings.Contains(query, "grpc_response_status,response_flags")
+	}), mock.Anything).Return(model.Vector{{
+		Metric: model.Metric{
+			"destination_canonical_revision": "v1",
+			"destination_canonical_service":  "reviews",
+			"destination_cluster":            "Kubernetes",
+			"destination_service":            "reviews.bookinfo.svc.cluster.local",
+			"destination_service_name":       "reviews",
+			"destination_service_namespace":  "bookinfo",
+			"destination_workload":           "reviews-v1",
+			"destination_workload_namespace": "bookinfo",
+			"request_protocol":               "http",
+			"response_code":                  "200",
+			"response_flags":                 "-",
+			"source_canonical_revision":      "v1",
+			"source_canonical_service":       "productpage",
+			"source_cluster":                 "Kubernetes",
+			"source_workload":                "productpage-v1",
+			"source_workload_namespace":      "bookinfo",
+		},
+		Value: 1,
+	}})
+	promAPI.On("Query", mock.Anything, mock.Anything, mock.Anything).Return(model.Vector{})
+	prom := &prometheustest.PromClientMock{}
+	prom.On("API").Return(promAPI)
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: k8s.GetToken()}}
+	ctx := authentication.SetAuthInfoContext(req.Context(), authInfo)
+	ki := &mcputil.KialiInterface{
+		BusinessLayer: businessLayer,
+		Conf:          conf,
+		Prom:          prom,
+		Request:       req.WithContext(authentication.SetSessionIDContext(ctx, t.Name())),
+	}
+	monitored := []get_mesh_status.MeshSummaryMonitoredNamespace{{Cluster: "Kubernetes", Name: "bookinfo"}}
+	scan := func() []Problem {
+		_, plaintext, promScrape := trafficGraphProblems(ki, monitored, "Kubernetes", "", false, nil)
+		require.Empty(t, promScrape)
+		return plaintext
+	}
+
+	require.Empty(t, scan())
+	promAPI.AssertNumberOfCalls(t, "Query", 0)
+
+	conf.KialiInternal.Troubleshooting.GraphTraffic.Enabled = true
+	plaintext := scan()
+	require.Len(t, plaintext, 1)
+	assert.Equal(t, RuleSecurityPlaintextEdge, plaintext[0].RuleID)
+	queryCount := len(promAPI.Calls)
+	require.Positive(t, queryCount)
+	for _, query := range promAPI.Calls {
+		assert.NotContains(t, query.Arguments.String(1), "istio_request_duration_milliseconds_bucket")
+	}
+	scan()
+	promAPI.AssertNumberOfCalls(t, "Query", queryCount)
+
+	conf.KialiInternal.Troubleshooting.GraphTraffic.LatencyThresholdMs = 1000
+	scan()
+	withLatency := len(promAPI.Calls) - queryCount
+	histogramQueries := 0
+	for _, query := range promAPI.Calls[queryCount:] {
+		if strings.Contains(query.Arguments.String(1), "istio_request_duration_milliseconds_bucket") {
+			histogramQueries++
+		}
+	}
+	require.Equal(t, 2, histogramQueries)
+	require.Equal(t, queryCount+histogramQueries, withLatency)
+
+	conf.KialiInternal.Troubleshooting.GraphTraffic.CacheTimeout = 0
+	scan()
+	promAPI.AssertNumberOfCalls(t, "Query", queryCount+2*withLatency)
+}
+
 func TestTrafficGraphProblems_RecoversFromNewOptionsPanic(t *testing.T) {
 	conf := config.NewConfig()
 	conf.KubernetesConfig.ClusterName = "Kubernetes"
@@ -651,7 +751,7 @@ func TestMultiClusterIDs_IncludeClusterName(t *testing.T) {
 			TargetNamespace: "bookinfo",
 		},
 	}
-	traffic, plaintext, prom := problemsFromTrafficEdges("mesh", "west", true, edges, map[string]string{"health": "timeout"})
+	traffic, plaintext, prom := problemsFromTrafficEdges("mesh", "west", true, 1000, edges, map[string]string{"health": "timeout"})
 	require.Len(t, traffic, 1)
 	assert.Equal(t, "traffic-edge-west-bookinfo-productpage-v1-reviews-v2", traffic[0].ID)
 	require.Len(t, plaintext, 1)

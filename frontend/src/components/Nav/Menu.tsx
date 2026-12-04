@@ -6,6 +6,7 @@ import { navMenuItems } from '../../routes';
 import { kialiStyle } from 'styles/StyleUtils';
 import type { ExternalServiceInfo } from '../../types/StatusState';
 import { KialiIcon } from 'config/KialiIcon';
+import { serverConfig } from 'config/ServerConfig';
 import { GetTracingUrlProvider } from '../../utils/tracing/UrlProviders';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { isControlPlaneAccessible } from '../../utils/MeshUtils';
@@ -132,6 +133,10 @@ export const Menu: React.FC<MenuProps> = (props: MenuProps) => {
       .filter(item => {
         if (item.id === 'mesh') {
           return isControlPlaneAccessible();
+        }
+
+        if (item.id === 'troubleshooting') {
+          return serverConfig.troubleshootingEnabled !== false;
         }
 
         return true;

@@ -109,6 +109,7 @@ type PublicConfig struct {
 	Prometheus                 PrometheusConfig              `json:"prometheus,omitempty"`
 	RunConfig                  *config.OfflineManifest       `json:"runConfig,omitempty"`
 	RunMode                    config.RunMode                `json:"runMode,omitempty"`
+	TroubleshootingEnabled     bool                          `json:"troubleshootingEnabled"`
 }
 
 // resolvePublicIdentityDomain returns the identity domain to expose to the
@@ -163,6 +164,7 @@ func Config(conf *config.Config, cache cache.KialiCache, discovery istio.MeshDis
 			LogLevel:                   log.GetLogLevel(),
 			Prometheus:                 promConfig,
 			RunMode:                    conf.RunMode,
+			TroubleshootingEnabled:     conf.KialiInternal.Troubleshooting.Enabled,
 		}
 
 		if conf.RunMode == config.RunModeOffline {

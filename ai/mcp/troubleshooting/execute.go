@@ -11,6 +11,10 @@ import (
 )
 
 func Execute(ki *mcputil.KialiInterface, args map[string]any) (any, int) {
+	if !ki.Conf.KialiInternal.Troubleshooting.Enabled {
+		return "Troubleshooting is disabled", http.StatusNotFound
+	}
+
 	clusterName := mcputil.GetStringOrDefault(args, ki.Conf.KubernetesConfig.ClusterName, "clusterName")
 	namespace := strings.TrimSpace(mcputil.GetStringArg(args, "namespace"))
 
