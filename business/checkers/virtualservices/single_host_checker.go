@@ -135,7 +135,10 @@ func storeHost(hostCounter map[string]map[string]map[string]map[string][]*networ
 			}
 		} else if _, ok := hostCounter[gw][cluster][namespace][service]; !ok {
 			hostCounter[gw][cluster][namespace][service] = vsList
-		} else {
+		} else if !containsVirtualService(vs, hostCounter[gw][cluster][namespace][service]) {
+			// A VirtualService that lists the same host under several forms (for
+			// example "svc", "svc.ns" and "svc.ns.svc.cluster.local") normalizes
+			// to one host, so it must be counted once, not once per form.
 			hostCounter[gw][cluster][namespace][service] = append(hostCounter[gw][cluster][namespace][service], vs)
 		}
 	}
