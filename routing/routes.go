@@ -1322,29 +1322,6 @@ func NewRoutes(
 			handlers.ClusterHealth(conf, kialiCache, clientFactory, prom, traceClientLoader, discovery, cpm, grafana),
 			true,
 		},
-		// swagger:route GET /namespaces/{namespace}/validations namespaces namespaceValidations
-		//
-		// Get validation summary for all objects in the given namespace
-		//
-		// Produces:
-		// - application/json
-		//
-		// Schemes: http, https
-		//
-		// Responses:
-		//    200: namespaceValidationSummaryResponse
-		//    400: badRequestError
-		//    403: forbiddenError
-		//    500: internalError
-		//
-		{
-			"NamespaceValidationSummary",
-			log.ValidationLogName,
-			"GET",
-			"/api/namespaces/{namespace}/validations",
-			handlers.NamespaceValidationSummary(conf, kialiCache, clientFactory, prom, cpm, traceClientLoader, grafana, discovery),
-			true,
-		},
 		// swagger:route GET /istio/validations namespaces namespacesValidations
 		//
 		// Get validation summary for all objects in the given namespaces

@@ -363,19 +363,6 @@ export const getNamespaceTls = (namespace: string, cluster?: string): Promise<Ap
   return newRequest<TLSStatus>(HTTP_VERBS.GET, urls.namespaceTls(namespace), queryParams, {});
 };
 
-export const getNamespaceValidations = (
-  namespace: string,
-  cluster?: string
-): Promise<ApiResponse<ValidationStatus>> => {
-  const queryParams: ClusterParam = {};
-
-  if (cluster) {
-    queryParams.clusterName = cluster;
-  }
-
-  return newRequest<ValidationStatus>(HTTP_VERBS.GET, urls.namespaceValidations(namespace), queryParams, {});
-};
-
 export const updateNamespace = (
   namespace: string,
   jsonPatch: string,

@@ -383,11 +383,6 @@ export const healthHandlers = [
     ]);
   }),
 
-  // Validations
-  http.get('*/api/namespaces/:namespace/validations', () => {
-    return HttpResponse.json({});
-  }),
-
   http.get('*/api/clusters/validations', () => {
     return HttpResponse.json([{}]);
   }),

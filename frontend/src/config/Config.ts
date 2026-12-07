@@ -167,7 +167,6 @@ const conf = {
       namespaceInfo: (namespace: string) => `api/namespaces/${namespace}/info`,
       namespaceMetrics: (namespace: string) => `api/namespaces/${namespace}/metrics`,
       namespaceTls: (namespace: string) => `api/namespaces/${namespace}/tls`,
-      namespaceValidations: (namespace: string) => `api/namespaces/${namespace}/validations`,
       namespaces: 'api/namespaces',
       namespacesGraphElements: `api/namespaces/graph`,
       outboundTrafficPolicyMode: () => 'api/mesh/outbound_traffic_policy/mode',
