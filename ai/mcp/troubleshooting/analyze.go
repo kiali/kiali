@@ -2,7 +2,6 @@ package troubleshooting
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
@@ -1527,12 +1526,9 @@ func fetchTrafficGraphEdges(ctx context.Context, ki *mcputil.KialiInterface, opt
 		}
 		return nil, errors, false
 	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return nil, errors, false
-	}
-	var cfg graphCommon.Config
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	cfg, ok := payload.(graphCommon.Config)
+	if !ok {
+		log.Debugf("troubleshooting: unexpected traffic graph payload type %T", payload)
 		return nil, errors, false
 	}
 
