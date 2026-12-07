@@ -982,7 +982,11 @@ func (in *Discovery) meshRebuildDoneSnapshot() chan struct{} {
 // through Mesh/ensureMeshRebuild (exactly one caller holds the mesh leadership), and it
 // owns the namespaceMap swap-in.
 func (in *Discovery) resolveMesh(ctx context.Context) (*models.Mesh, error) {
-	clusters := in.Clusters()
+	// The cached list is shared with every reader holding a Clusters() result;
+	// sorting it in place would swap entries under their feet (a reader ranging
+	// over the slice can then visit the same cluster twice, or skip one). Sort
+	// a copy instead.
+	clusters := slices.Clone(in.Clusters())
 	// The home cluster is resolved first: a remote that is not answering must not
 	// consume the rebuild budget ahead of the mandatory cluster and make the home
 	// resolution fail with a spurious context-deadline error (map iteration order

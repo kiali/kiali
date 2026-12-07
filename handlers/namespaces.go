@@ -99,22 +99,34 @@ func NamespaceValidationSummary(
 			return
 		}
 
-		var validationSummary models.IstioValidationSummary
-		istioConfigValidationResults := models.IstioValidations{}
+		// A clusterName naming no cluster Kiali knows is a client error, the
+		// same guard the Istio config permissions endpoint applies — not the
+		// misleading "namespace not accessible" (403) the unvalidated param
+		// produced in single-cluster installs.
+		if !business.Mesh.IsValidCluster(cluster) {
+			RespondWithError(w, http.StatusBadRequest, "Cluster ["+cluster+"] does not exist")
+			return
+		}
 
-		// Single-cluster mesh: gate on the requested cluster — inaccessible
-		// means 403. Multi-cluster: merge summaries from the clusters where
-		// the namespace is in the user's accessible set (the cluster param is
-		// ignored, as before), and 403 when it is accessible nowhere.
+		var validationSummary models.IstioValidationSummary
+
+		// Single-cluster mesh: discovery is the single source of truth for the
+		// cluster to query — the clusterName param does not steer it, mirroring
+		// the multi-cluster branch where the discovered set drives the query.
+		// An inaccessible namespace is a 403 through the business gate.
+		// Multi-cluster: merge the summaries of the clusters where the
+		// namespace is in the user's accessible set (the param does not steer
+		// here either), and 403 when it is accessible nowhere.
 		clusters := discovery.Clusters()
-		accessibleNowhere := true
 		if len(clusters) == 1 {
-			istioConfigValidationResults, err = business.Validations.GetValidationsForNamespace(r.Context(), cluster, namespace)
-			if err != nil {
-				handleErrorResponse(w, err)
+			istioConfigValidationResults, errValidations := business.Validations.GetValidationsForNamespace(r.Context(), clusters[0].Name, namespace)
+			if errValidations != nil {
+				handleErrorResponse(w, errValidations)
 				return
 			}
+			validationSummary = *istioConfigValidationResults.SummarizeValidation(namespace, clusters[0].Name)
 		} else {
+			accessibleNowhere := true
 			for _, cl := range clusters {
 				_, errNs := business.Namespace.GetClusterNamespace(r.Context(), namespace, cl.Name)
 				if errNs == nil {
@@ -127,16 +139,22 @@ func NamespaceValidationSummary(
 						log.FromRequest(r).Error().Msgf("Error fetching validations for namespace [%s] in cluster [%s]: %s", namespace, cl.Name, errValidations.Error())
 						continue
 					}
-					istioConfigValidationResults = istioConfigValidationResults.MergeValidations(clusterIstioConfigValidationResults)
+					// Summarize against the cluster the entries came from: a
+					// merged result set filtered through a single cluster name
+					// would drop every other cluster's entries from the counts.
+					clusterSummary := clusterIstioConfigValidationResults.SummarizeValidation(namespace, cl.Name)
+					validationSummary.Errors += clusterSummary.Errors
+					validationSummary.ObjectCount += clusterSummary.ObjectCount
+					validationSummary.Warnings += clusterSummary.Warnings
 				}
 			}
 			if accessibleNowhere {
 				respondNamespaceNotAccessible(w, namespace)
 				return
 			}
+			validationSummary.Namespace = namespace
+			validationSummary.Cluster = cluster
 		}
-
-		validationSummary = *istioConfigValidationResults.SummarizeValidation(namespace, cluster)
 
 		RespondWithJSON(w, http.StatusOK, validationSummary)
 	}
