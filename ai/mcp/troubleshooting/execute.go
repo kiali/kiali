@@ -225,6 +225,9 @@ func dataPlaneProblems(
 		health = append(health, ns.Health)
 	}
 	found := analyzeMonitoredNamespaces(ki, pending, controlPlaneVersion, sem)
+	if ki != nil && ki.Request != nil && ki.Request.Context().Err() != nil {
+		return nil
+	}
 
 	var problems []Problem
 	for i, ns := range pending {

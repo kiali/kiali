@@ -1,10 +1,12 @@
 package troubleshooting
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
@@ -19,12 +21,104 @@ import (
 	"github.com/kiali/kiali/ai/mcp/list_or_get_resources"
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/business"
+	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/handlers/authentication"
+	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/kubernetes/kubetest"
 	"github.com/kiali/kiali/models"
 	"github.com/kiali/kiali/prometheus/prometheustest"
+	"github.com/kiali/kiali/util"
 )
+
+type blockingNamespaceCache struct {
+	cache.KialiCache
+	done    <-chan struct{}
+	started chan struct{}
+}
+
+func (c *blockingNamespaceCache) ResolveClusterNamespace(_, _, _ string) (models.Namespace, bool, bool) {
+	c.started <- struct{}{}
+	<-c.done
+	return models.Namespace{}, false, true
+}
+
+func TestAnalyzeMonitoredNamespacesBoundsWorkersAndStopsOnCancellation(t *testing.T) {
+	previousClock := util.Clock
+	util.Clock = util.RealClock{}
+	t.Cleanup(func() { util.Clock = previousClock })
+
+	synctest.Test(t, func(t *testing.T) {
+		const namespaceCount = 700
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		conf := config.NewConfig()
+		cluster := conf.KubernetesConfig.ClusterName
+		namespaceCache := &blockingNamespaceCache{
+			done:    ctx.Done(),
+			started: make(chan struct{}, namespaceCount),
+		}
+		layer := &business.Layer{
+			Namespace: business.NewNamespaceService(namespaceCache, conf, nil, nil, map[string]kubernetes.UserClientInterface{
+				cluster: kubetest.NewFakeK8sClient(),
+			}),
+		}
+		ki := &mcputil.KialiInterface{
+			BusinessLayer: layer,
+			Conf:          conf,
+			Request:       httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil),
+		}
+		namespaces := make([]unhealthyNamespace, namespaceCount)
+		for i := range namespaces {
+			namespaces[i] = unhealthyNamespace{Cluster: cluster, Name: "namespace"}
+		}
+
+		// Give every namespace a lookup slot so the worker limit is exercised independently.
+		sem := make(chan struct{}, namespaceCount)
+		done := make(chan [][]Problem, 1)
+		go func() { done <- analyzeMonitoredNamespaces(ki, namespaces, "", sem) }()
+		synctest.Wait()
+		assert.Len(t, namespaceCache.started, troubleshootingNamespaceParallelism)
+
+		cancel()
+		synctest.Wait()
+		assert.Len(t, namespaceCache.started, troubleshootingNamespaceParallelism)
+		assert.Empty(t, sem)
+		select {
+		case results := <-done:
+			assert.Len(t, results, namespaceCount)
+		default:
+			t.Fatal("namespace scan did not finish after cancellation")
+		}
+	})
+}
+
+func TestAcquireTroubleshootingLookupCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		sem := make(chan struct{}, 1)
+		sem <- struct{}{}
+
+		waiter := make(chan bool, 1)
+		go func() { waiter <- acquireTroubleshootingLookup(ctx, sem) }()
+		synctest.Wait()
+
+		cancel()
+		synctest.Wait()
+		select {
+		case acquired := <-waiter:
+			assert.False(t, acquired)
+		default:
+			t.Error("lookup still waiting for a slot after cancellation")
+		}
+		assert.Len(t, sem, 1)
+		releaseTroubleshootingLookup(sem)
+
+		assert.False(t, acquireTroubleshootingLookup(ctx, sem))
+		assert.Empty(t, sem)
+	})
+}
 
 func TestProblemsFromResourceList(t *testing.T) {
 	services := map[string][]list_or_get_resources.ResourceListItem{

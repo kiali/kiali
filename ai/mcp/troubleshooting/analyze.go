@@ -31,9 +31,34 @@ import (
 	"github.com/kiali/kiali/util"
 )
 
-// troubleshootingLookupParallelism bounds concurrent Kiali reads during one troubleshooting scan.
-// Namespace resource lists, service details, and workload details share this limit.
+// Namespace workers do not hold a lookup slot while coordinating their resource checks.
+const troubleshootingNamespaceParallelism = 8
+
+// troubleshootingLookupParallelism bounds concurrent lookups sharing a scan's semaphore.
 const troubleshootingLookupParallelism = 8
+
+func acquireTroubleshootingLookup(ctx context.Context, sem chan struct{}) bool {
+	if sem == nil {
+		return ctx.Err() == nil
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case sem <- struct{}{}:
+		// Cancellation and a free slot can both be ready.
+		if ctx.Err() != nil {
+			releaseTroubleshootingLookup(sem)
+			return false
+		}
+		return true
+	}
+}
+
+func releaseTroubleshootingLookup(sem chan struct{}) {
+	if sem != nil {
+		<-sem
+	}
+}
 
 // namespaceFindings keeps the generic namespace problem only when no critical
 // cause was found. Warnings are always appended.
@@ -82,9 +107,32 @@ func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealt
 		sem = make(chan struct{}, troubleshootingLookupParallelism)
 	}
 	ctx := ki.Request.Context()
+	if ctx.Err() != nil {
+		return results
+	}
+	type namespaceJob struct {
+		argoLister func() list_or_get_resources.ArgoCDApplicationLister
+		index      int
+	}
+	jobs := make(chan namespaceJob)
+	var workers sync.WaitGroup
+	for range min(len(namespaces), troubleshootingNamespaceParallelism) {
+		workers.Go(func() {
+			for job := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				results[job.index] = analyzeNamespaceResources(ki, namespaces[job.index], controlPlaneVersion, sem, job.argoLister)
+			}
+		})
+	}
+
 	argoListers := make(map[string]func() list_or_get_resources.ArgoCDApplicationLister)
-	var wg sync.WaitGroup
+schedule:
 	for i, ns := range namespaces {
+		if ctx.Err() != nil {
+			break
+		}
 		cluster := ns.Cluster
 		if cluster == "" {
 			cluster = ki.Conf.KubernetesConfig.ClusterName
@@ -92,27 +140,23 @@ func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealt
 		argoLister := argoListers[cluster]
 		if argoLister == nil {
 			argoLister = sync.OnceValue(func() list_or_get_resources.ArgoCDApplicationLister {
-				if ki.ClientFactory == nil {
+				if ki.ClientFactory == nil || !acquireTroubleshootingLookup(ctx, sem) {
 					return nil
 				}
-				select {
-				case <-ctx.Done():
-					return nil
-				case sem <- struct{}{}:
-					defer func() { <-sem }()
-				}
+				defer releaseTroubleshootingLookup(sem)
 				return list_or_get_resources.NewArgoCDApplicationLister(ctx, ki.ClientFactory, cluster)
 			})
 			argoListers[cluster] = argoLister
 		}
 
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			results[i] = analyzeNamespaceResources(ki, ns, controlPlaneVersion, sem, argoLister)
-		}()
+		select {
+		case <-ctx.Done():
+			break schedule
+		case jobs <- namespaceJob{argoLister: argoLister, index: i}:
+		}
 	}
-	wg.Wait()
+	close(jobs)
+	workers.Wait()
 	return results
 }
 
@@ -490,12 +534,16 @@ func analyzeNamespaceResources(
 	sem chan struct{},
 	argoLister func() list_or_get_resources.ArgoCDApplicationLister,
 ) []Problem {
-	if ns.Name == "" {
+	ctx := ki.Request.Context()
+	if ns.Name == "" || !acquireTroubleshootingLookup(ctx, sem) {
 		return nil
 	}
-	ctx := ki.Request.Context()
 	queryTime := util.Clock.Now()
 	rateInterval := resolveNamespaceRateInterval(ctx, ki.BusinessLayer, ns.Cluster, ns.Name, queryTime)
+	releaseTroubleshootingLookup(sem)
+	if ctx.Err() != nil {
+		return nil
+	}
 
 	var (
 		appList                models.AppList
@@ -509,8 +557,10 @@ func analyzeNamespaceResources(
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
-		sem <- struct{}{}
-		defer func() { <-sem }()
+		if !acquireTroubleshootingLookup(ctx, sem) {
+			return
+		}
+		defer releaseTroubleshootingLookup(sem)
 		res, err := ki.BusinessLayer.Svc.GetServiceList(ctx, business.ServiceCriteria{
 			Cluster:                ns.Cluster,
 			IncludeHealth:          true,
@@ -528,8 +578,10 @@ func analyzeNamespaceResources(
 	}()
 	go func() {
 		defer wg.Done()
-		sem <- struct{}{}
-		defer func() { <-sem }()
+		if !acquireTroubleshootingLookup(ctx, sem) {
+			return
+		}
+		defer releaseTroubleshootingLookup(sem)
 		res, workloads, err := ki.BusinessLayer.Workload.GetWorkloadListWithDetails(ctx, business.WorkloadCriteria{
 			Cluster:               ns.Cluster,
 			IncludeHealth:         true,
@@ -547,8 +599,10 @@ func analyzeNamespaceResources(
 	}()
 	go func() {
 		defer wg.Done()
-		sem <- struct{}{}
-		defer func() { <-sem }()
+		if !acquireTroubleshootingLookup(ctx, sem) {
+			return
+		}
+		defer releaseTroubleshootingLookup(sem)
 		res, err := ki.BusinessLayer.App.GetAppList(ctx, business.AppCriteria{
 			Cluster:               ns.Cluster,
 			IncludeHealth:         true,
@@ -566,18 +620,16 @@ func analyzeNamespaceResources(
 	go func() {
 		defer wg.Done()
 		listApps := argoLister()
-		if listApps == nil {
+		if listApps == nil || !acquireTroubleshootingLookup(ctx, sem) {
 			return
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case sem <- struct{}{}:
-			defer func() { <-sem }()
-		}
+		defer releaseTroubleshootingLookup(sem)
 		argoApps = listApps(ns.Name)
 	}()
 	wg.Wait()
+	if ctx.Err() != nil {
+		return nil
+	}
 
 	var svcResult any
 	if svcList != nil {
@@ -1000,11 +1052,14 @@ func inspectNamespaceServices(ki *mcputil.KialiInterface, cluster, namespace, ra
 	var wg sync.WaitGroup
 	var problems []Problem
 	for _, svcName := range candidates {
-		wg.Add(1)
-		go func(svcName string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+		if !acquireTroubleshootingLookup(ctx, sem) {
+			break
+		}
+		wg.Go(func() {
+			defer releaseTroubleshootingLookup(sem)
+			if ctx.Err() != nil {
+				return
+			}
 			serviceDetails, err := ki.BusinessLayer.Svc.GetServiceDetails(ctx, cluster, namespace, svcName, rateInterval, queryTime)
 			if err != nil {
 				return
@@ -1016,7 +1071,7 @@ func inspectNamespaceServices(ki *mcputil.KialiInterface, cluster, namespace, ra
 				problems = append(problems, found...)
 				mu.Unlock()
 			}
-		}(svcName)
+		})
 	}
 	wg.Wait()
 	sort.Slice(problems, func(i, j int) bool { return problems[i].ID < problems[j].ID })
@@ -1237,7 +1292,7 @@ func ambientPolicyProblems(
 	multiCluster bool,
 	sem chan struct{},
 ) []Problem {
-	if ki == nil {
+	if ki == nil || ki.Request == nil {
 		return nil
 	}
 	hasAmbient := false
@@ -1256,10 +1311,10 @@ func ambientPolicyProblems(
 	if !hasAmbient && namespace == "" {
 		return nil
 	}
-	if sem != nil {
-		sem <- struct{}{}
-		defer func() { <-sem }()
+	if !acquireTroubleshootingLookup(ki.Request.Context(), sem) {
+		return nil
 	}
+	defer releaseTroubleshootingLookup(sem)
 	args := map[string]any{}
 	if cluster != "" {
 		args["clusterName"] = cluster
@@ -1392,14 +1447,10 @@ func trafficGraphProblems(
 	sort.Strings(nsNames)
 
 	ctx := ki.Request.Context()
-	if sem != nil {
-		select {
-		case sem <- struct{}{}:
-			defer func() { <-sem }()
-		case <-ctx.Done():
-			return nil, nil, nil
-		}
+	if !acquireTroubleshootingLookup(ctx, sem) {
+		return nil, nil, nil
 	}
+	defer releaseTroubleshootingLookup(sem)
 	graphReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/ai/graph/namespaces", nil)
 	q := graphReq.URL.Query()
 	q.Set("namespaces", strings.Join(nsNames, ","))
