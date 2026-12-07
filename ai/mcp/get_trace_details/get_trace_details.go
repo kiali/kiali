@@ -12,14 +12,14 @@ import (
 
 func Execute(
 	kialiInterface *mcputil.KialiInterface,
-	args map[string]interface{},
-) (interface{}, int) {
-	traceID := mcputil.GetStringArg(args, "trace_id", "traceId")
+	args map[string]any,
+) (any, int) {
+	traceID := mcputil.GetStringArg(args, "traceId")
 	if traceID == "" {
-		return "trace_id is required", http.StatusBadRequest
+		return "traceId is required", http.StatusBadRequest
 	}
 	if !models.ValidTraceIDRe.MatchString(traceID) {
-		return "Invalid trace_id format: must be 1-32 hex characters", http.StatusBadRequest
+		return "Invalid traceId format: must be 1-32 hex characters", http.StatusBadRequest
 	}
 
 	ctx := kialiInterface.Request.Context()
@@ -203,7 +203,7 @@ func spanStatus(span *jaegerModels.Span) int {
 	return 0
 }
 
-func tagToInt(v interface{}) int {
+func tagToInt(v any) int {
 	switch x := v.(type) {
 	case float64:
 		return int(x)

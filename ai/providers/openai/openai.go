@@ -272,13 +272,13 @@ func (p *OpenAIProvider) ReduceConversation(ctx context.Context, ptr *types.Conv
 	ptr.Mu.Unlock()
 }
 
-func (p *OpenAIProvider) ProviderToConversation(providerMessage interface{}) types.ConversationMessage {
+func (p *OpenAIProvider) ProviderToConversation(providerMessage any) types.ConversationMessage {
 	chatCompletionMessage, ok := providerMessage.(openai.ChatCompletion)
 	if !ok {
 		return types.ConversationMessage{}
 	}
 	msg := chatCompletionMessage.Choices[0].Message
-	var param interface{} = msg.ToParam()
+	var param any = msg.ToParam()
 	return types.ConversationMessage{
 		Content: msg.Content,
 		Role:    string(msg.Role),
@@ -286,7 +286,7 @@ func (p *OpenAIProvider) ProviderToConversation(providerMessage interface{}) typ
 		Param:   param,
 	}
 }
-func (p *OpenAIProvider) ConversationToProvider(conversation []types.ConversationMessage) interface{} {
+func (p *OpenAIProvider) ConversationToProvider(conversation []types.ConversationMessage) any {
 	params := make([]openai.ChatCompletionMessageParamUnion, 0, len(conversation))
 	for _, msg := range conversation {
 		switch msg.Role {

@@ -72,7 +72,7 @@ func TestExecute_MissingResourceType(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{}
+	args := map[string]any{}
 
 	resp, code := Execute(ki, args)
 
@@ -84,8 +84,8 @@ func TestExecute_InvalidResourceType(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "invalid_type",
+	args := map[string]any{
+		"resourceType": "invalid_type",
 	}
 
 	resp, code := Execute(ki, args)
@@ -103,8 +103,8 @@ func TestExecute_ValidResourceTypes(t *testing.T) {
 		t.Run("ResourceType_"+rt, func(t *testing.T) {
 			ki := setupMocks(t)
 
-			args := map[string]interface{}{
-				"resource_type": rt,
+			args := map[string]any{
+				"resourceType": rt,
 			}
 
 			_, code := Execute(ki, args)
@@ -120,9 +120,9 @@ func TestExecute_WithResourceNameAndNamespaces(t *testing.T) {
 	t.Run("ResourceNameWithoutNamespaces", func(t *testing.T) {
 		ki := setupMocks(t)
 
-		args := map[string]interface{}{
-			"resource_type": "service",
-			"resource_name": "my-service",
+		args := map[string]any{
+			"resourceType": "service",
+			"resourceName": "my-service",
 		}
 
 		resp, code := Execute(ki, args)
@@ -134,11 +134,11 @@ func TestExecute_WithResourceNameAndNamespaces(t *testing.T) {
 	t.Run("WithAllParameters", func(t *testing.T) {
 		ki := setupMocks(t)
 
-		args := map[string]interface{}{
-			"resource_type": "service",
-			"resource_name": "my-service",
-			"namespaces":    "default",
-			"cluster_name":  "Kubernetes",
+		args := map[string]any{
+			"resourceType": "service",
+			"resourceName": "my-service",
+			"namespaces":   "default",
+			"clusterName":  "Kubernetes",
 		}
 
 		_, code := Execute(ki, args)
@@ -151,8 +151,8 @@ func TestExecute_DefaultsRateInterval(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "service",
+	args := map[string]any{
+		"resourceType": "service",
 	}
 
 	_, code := Execute(ki, args)
@@ -168,9 +168,9 @@ func TestExecute_InvalidNamespace(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "app",
-		"namespaces":    "non-existent-namespace",
+	args := map[string]any{
+		"resourceType": "app",
+		"namespaces":   "non-existent-namespace",
 	}
 
 	resp, code := Execute(ki, args)
@@ -186,9 +186,9 @@ func TestExecute_AllInvalidNamespacesReturnsErrorMessage(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "service",
-		"namespaces":    "invalid1,invalid2",
+	args := map[string]any{
+		"resourceType": "service",
+		"namespaces":   "invalid1,invalid2",
 	}
 
 	resp, code := Execute(ki, args)
@@ -205,9 +205,9 @@ func TestExecute_NamespacesWithWhitespace(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "service",
-		"namespaces":    "  invalid1 , invalid2 ",
+	args := map[string]any{
+		"resourceType": "service",
+		"namespaces":   "  invalid1 , invalid2 ",
 	}
 
 	resp, code := Execute(ki, args)
@@ -225,9 +225,9 @@ func TestExecute_NamespacesWithEmptySegments(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "service",
-		"namespaces":    "invalid1,,invalid2,",
+	args := map[string]any{
+		"resourceType": "service",
+		"namespaces":   "invalid1,,invalid2,",
 	}
 
 	resp, code := Execute(ki, args)
@@ -243,10 +243,10 @@ func TestExecute_ResourceNameWithMultipleNamespacesReturnsError(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "service",
-		"resource_name": "my-service",
-		"namespaces":    "ns1,ns2",
+	args := map[string]any{
+		"resourceType": "service",
+		"resourceName": "my-service",
+		"namespaces":   "ns1,ns2",
 	}
 
 	resp, code := Execute(ki, args)
@@ -267,8 +267,8 @@ func TestExecute_NamespaceResourceType(t *testing.T) {
 	t.Run("NamespaceList", func(t *testing.T) {
 		ki := setupMocks(t)
 
-		args := map[string]interface{}{
-			"resource_type": "namespace",
+		args := map[string]any{
+			"resourceType": "namespace",
 		}
 
 		resp, code := Execute(ki, args)
@@ -281,9 +281,9 @@ func TestExecute_NamespaceResourceType(t *testing.T) {
 	t.Run("NamespaceWithResourceNameUsedAsFilter", func(t *testing.T) {
 		ki := setupMocks(t)
 
-		args := map[string]interface{}{
-			"resource_type": "namespace",
-			"resource_name": "nonexistent",
+		args := map[string]any{
+			"resourceType": "namespace",
+			"resourceName": "nonexistent",
 		}
 
 		resp, code := Execute(ki, args)
@@ -300,9 +300,9 @@ func TestExecute_NamespaceDetailNotFound(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "namespace",
-		"resource_name": "nonexistent-namespace",
+	args := map[string]any{
+		"resourceType": "namespace",
+		"resourceName": "nonexistent-namespace",
 	}
 
 	resp, code := Execute(ki, args)
@@ -359,7 +359,7 @@ func TestClassifyError(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRecoverFromPanic_CatchesPanic(t *testing.T) {
-	var res interface{}
+	var res any
 	var status int
 
 	func() {
@@ -377,7 +377,7 @@ func TestRecoverFromPanic_CatchesPanic(t *testing.T) {
 }
 
 func TestRecoverFromPanic_NoPanic(t *testing.T) {
-	var res interface{}
+	var res any
 	var status int
 
 	func() {
@@ -398,8 +398,8 @@ func TestExecute_ApplicationList(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "argoapp",
+	args := map[string]any{
+		"resourceType": "argoapp",
 	}
 
 	resp, code := Execute(ki, args)
@@ -416,9 +416,9 @@ func TestExecute_ApplicationListWithNonExistentNamespace(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "argoapp",
-		"namespaces":    "argocd-wrong",
+	args := map[string]any{
+		"resourceType": "argoapp",
+		"namespaces":   "argocd-wrong",
 	}
 
 	resp, code := Execute(ki, args)
@@ -434,9 +434,9 @@ func TestExecute_ApplicationDetailWithoutNamespace(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "argoapp",
-		"resource_name": "guestbook",
+	args := map[string]any{
+		"resourceType": "argoapp",
+		"resourceName": "guestbook",
 	}
 
 	resp, code := Execute(ki, args)
@@ -453,10 +453,10 @@ func TestExecute_ApplicationDetailInNonExistentNamespace(t *testing.T) {
 	util.Clock = util.RealClock{}
 	ki := setupMocks(t)
 
-	args := map[string]interface{}{
-		"resource_type": "argoapp",
-		"resource_name": "nonexistent-app",
-		"namespaces":    "argocd-wrong",
+	args := map[string]any{
+		"resourceType": "argoapp",
+		"resourceName": "nonexistent-app",
+		"namespaces":   "argocd-wrong",
 	}
 
 	resp, code := Execute(ki, args)
@@ -517,22 +517,22 @@ func TestExecute_ApplicationAlwaysReturns200(t *testing.T) {
 
 	scenarios := []struct {
 		name         string
-		args         map[string]interface{}
+		args         map[string]any
 		wantContains string
 	}{
 		{
 			name:         "list all namespaces",
-			args:         map[string]interface{}{"resource_type": "argoapp"},
+			args:         map[string]any{"resourceType": "argoapp"},
 			wantContains: "could not be queried",
 		},
 		{
 			name:         "list non-existent namespace",
-			args:         map[string]interface{}{"resource_type": "argoapp", "namespaces": "argocd"},
+			args:         map[string]any{"resourceType": "argoapp", "namespaces": "argocd"},
 			wantContains: "not found or not accessible",
 		},
 		{
 			name:         "get from non-existent namespace",
-			args:         map[string]interface{}{"resource_type": "argoapp", "resource_name": "myapp", "namespaces": "does-not-exist"},
+			args:         map[string]any{"resourceType": "argoapp", "resourceName": "myapp", "namespaces": "does-not-exist"},
 			wantContains: "not found or not accessible",
 		},
 	}

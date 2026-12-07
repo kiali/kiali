@@ -11,7 +11,7 @@ type ClusterInfo struct {
 	Name   string `json:"name"`
 }
 
-func Execute(ki *mcputil.KialiInterface, _ map[string]interface{}) (interface{}, int) {
+func Execute(ki *mcputil.KialiInterface, _ map[string]any) (any, int) {
 	clusters := ki.Discovery.Clusters()
 
 	result := make([]ClusterInfo, 0, len(clusters))

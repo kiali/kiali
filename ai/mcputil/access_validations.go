@@ -18,7 +18,7 @@ import (
 	"github.com/kiali/kiali/util"
 )
 
-func ExtractIstioMetricsQueryParams(args map[string]interface{}, q *models.IstioMetricsQuery, namespaceInfo *models.Namespace) error {
+func ExtractIstioMetricsQueryParams(args map[string]any, q *models.IstioMetricsQuery, namespaceInfo *models.Namespace) error {
 	q.FillDefaults()
 
 	if filters := GetStringArg(args, "filters"); filters != "" {
@@ -67,7 +67,7 @@ const maxPointsPerSeries = 10000
 // metricsTimeWindow returns the start and end of the metrics query. `to` is an RFC3339 timestamp
 // and defaults to now. `since` is either an RFC3339 timestamp or a duration before `to`, such as
 // "2h" or "1d". Without them, the older `queryTime` (Unix seconds) and `duration` arguments apply.
-func metricsTimeWindow(args map[string]interface{}, now time.Time) (time.Time, time.Time, error) {
+func metricsTimeWindow(args map[string]any, now time.Time) (time.Time, time.Time, error) {
 	end := now
 	if GetStringArg(args, "to") != "" {
 		end = GetTimeArg(args, "to")
@@ -110,7 +110,7 @@ func metricsTimeWindow(args map[string]interface{}, now time.Time) (time.Time, t
 	return start, end, nil
 }
 
-func extractBaseMetricsQueryParams(args map[string]interface{}, q *prometheus.RangeQuery, namespaceInfo *models.Namespace) error {
+func extractBaseMetricsQueryParams(args map[string]any, q *prometheus.RangeQuery, namespaceInfo *models.Namespace) error {
 	q.RateInterval = GetStringOrDefault(args, DefaultRateInterval, "rateInterval")
 
 	if rf := GetStringArg(args, "rateFunc"); rf != "" {

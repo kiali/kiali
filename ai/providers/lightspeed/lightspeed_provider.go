@@ -31,7 +31,7 @@ func (p *LightSpeedProvider) GetName() string {
 	return "LightSpeed"
 }
 
-func (p *LightSpeedProvider) GetToolDefinitions() interface{} {
+func (p *LightSpeedProvider) GetToolDefinitions() any {
 	return nil
 }
 

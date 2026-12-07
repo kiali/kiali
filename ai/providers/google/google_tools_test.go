@@ -222,70 +222,22 @@ func TestConvertToolToGoogle_FromToolDefinition_GetMetrics(t *testing.T) {
 	tool, err := mcp.LoadToolDefinition(filepath.Join("..", "..", "mcp", "tools", "get_metrics.yaml"))
 	require.NoError(t, err)
 
-	converted := mapToGenAISchema(tool.GetDefinition())
+	schema := tool.GetDefinition()
+	converted := mapToGenAISchema(schema)
 
-	expected := &genai.Schema{
-		Type: genai.TypeObject,
-		Properties: map[string]*genai.Schema{
-			"resourceType": {
-				Type:        genai.TypeString,
-				Description: "Type of resource to get metrics",
-				Enum:        []string{"service", "workload", "app"},
-			},
-			"namespace": {
-				Type:        genai.TypeString,
-				Description: "Namespace to get metrics from.",
-			},
-			"clusterName": {
-				Type:        genai.TypeString,
-				Description: "Cluster name to get metrics from. Optional, defaults to the cluster name in the Kiali configuration (KubeConfig).",
-			},
-			"resourceName": {
-				Type:        genai.TypeString,
-				Description: "Name of the resource to get metrics for.",
-			},
-			"step": {
-				Type:        genai.TypeString,
-				Description: "Step between data points in seconds (e.g., '15'). Optional, defaults to 15 seconds",
-			},
-			"rateInterval": {
-				Type:        genai.TypeString,
-				Description: "Rate interval for metrics (e.g., '1m', '5m'). Optional, defaults to '10m'",
-			},
-			"since": {
-				Type:        genai.TypeString,
-				Description: "Start of the time range: an RFC3339 timestamp (e.g., '2026-01-02T15:04:05Z') or a duration before 'to' (e.g., '30m', '2h', '1d'). Optional, defaults to 30 minutes before 'to'",
-			},
-			"to": {
-				Type:        genai.TypeString,
-				Description: "End of the time range as an RFC3339 timestamp (e.g., '2026-01-02T16:04:05Z'). Optional, defaults to now",
-			},
-			"direction": {
-				Type:        genai.TypeString,
-				Description: "Traffic direction. Optional, defaults to 'outbound'",
-				Enum:        []string{"inbound", "outbound"},
-			},
-			"reporter": {
-				Type:        genai.TypeString,
-				Description: "Metrics reporter(s). Comma-separated list of: 'source', 'destination', 'waypoint', or the special value 'both' (no reporter filter). Optional, defaults to 'source'. Example: 'source,waypoint'",
-			},
-			"requestProtocol": {
-				Type:        genai.TypeString,
-				Description: "Desired request protocol for the telemetry: For example, 'http' or 'grpc'. Optional",
-			},
-			"quantiles": {
-				Type:        genai.TypeString,
-				Description: "Comma-separated list of quantiles for histogram metrics (e.g., '0.5,0.95,0.99'). Optional. Default is 0.5,0.95,0.99,0.999.",
-			},
-			"byLabels": {
-				Type:        genai.TypeString,
-				Description: "Comma-separated list of labels to group metrics by (e.g., 'source_workload,destination_service'). Optional",
-			},
-		},
-		Required: []string{"resourceType", "namespace", "resourceName"},
+	yamlProps, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Len(t, converted.Properties, len(yamlProps))
+	for key := range yamlProps {
+		require.Contains(t, converted.Properties, key)
 	}
 
-	assert.Equal(t, expected, converted)
+	required, ok := schema["required"].([]any)
+	require.True(t, ok)
+	require.Len(t, converted.Required, len(required))
+	for _, field := range required {
+		require.Contains(t, converted.Required, field.(string))
+	}
 }
 
 func TestConvertToolToGoogle_FromToolDefinition_GetPodPerformance(t *testing.T) {

@@ -79,16 +79,16 @@ func checkNamespaceExists(ctx context.Context, businessLayer *business.Layer, na
 // It checks "object" first, and if not found, extracts metadata.name from
 // the "data" YAML/JSON payload. If a name is found from data, it is written
 // back into args["object"] so that downstream functions can use it consistently.
-func resolveObjectName(args map[string]interface{}) string {
+func resolveObjectName(args map[string]any) string {
 	if v, ok := args["object"].(string); ok && strings.TrimSpace(v) != "" {
 		return strings.TrimSpace(v)
 	}
 	if data, ok := args["data"].(string); ok && strings.TrimSpace(data) != "" {
 		jsonBytes, err := yaml.YAMLToJSON([]byte(data))
 		if err == nil {
-			var doc map[string]interface{}
+			var doc map[string]any
 			if json.Unmarshal(jsonBytes, &doc) == nil {
-				if meta, ok := doc["metadata"].(map[string]interface{}); ok {
+				if meta, ok := doc["metadata"].(map[string]any); ok {
 					if name, ok := meta["name"].(string); ok && strings.TrimSpace(name) != "" {
 						args["object"] = strings.TrimSpace(name)
 						return strings.TrimSpace(name)
@@ -103,7 +103,7 @@ func resolveObjectName(args map[string]interface{}) string {
 // recoverFromPanic catches panics from the business layer (e.g. nil pointer
 // dereferences when a K8s API call returns nil + error) and converts them into
 // a clean error response instead of crashing.
-func recoverFromPanic(res *interface{}, status *int, kind, object, namespace string) {
+func recoverFromPanic(res *any, status *int, kind, object, namespace string) {
 	if r := recover(); r != nil {
 		*res = fmt.Sprintf("Internal error while processing %s %q in namespace %q: %v", kind, object, namespace, r)
 		*status = http.StatusInternalServerError

@@ -21,7 +21,7 @@ import (
 	"github.com/kiali/kiali/util"
 )
 
-func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(ki *mcputil.KialiInterface, args map[string]any) (any, int) {
 	ctx := ki.Request.Context()
 
 	namespaces, nsErr := ki.BusinessLayer.Namespace.GetNamespaces(ctx)
@@ -285,7 +285,7 @@ func extractCriticalAlerts(cfg meshCommon.Config) []MeshSummaryCriticalAlert {
 	return alerts
 }
 
-func resolveHealthString(healthData interface{}) string {
+func resolveHealthString(healthData any) string {
 	if healthData == nil {
 		return "UNKNOWN"
 	}

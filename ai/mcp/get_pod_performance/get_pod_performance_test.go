@@ -110,7 +110,7 @@ func newKialiInterface(conf *config.Config, clientFactory *kubetest.K8SClientFac
 
 func TestExecute_MissingNamespace_ReturnsBadRequest(t *testing.T) {
 	conf := config.NewConfig()
-	args := map[string]interface{}{
+	args := map[string]any{
 		"podName": "my-pod",
 	}
 
@@ -121,7 +121,7 @@ func TestExecute_MissingNamespace_ReturnsBadRequest(t *testing.T) {
 
 func TestExecute_MissingPodAndWorkload_ReturnsBadRequest(t *testing.T) {
 	conf := config.NewConfig()
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 	}
 
@@ -133,7 +133,7 @@ func TestExecute_MissingPodAndWorkload_ReturnsBadRequest(t *testing.T) {
 func TestExecute_InvalidTimeRange_ReturnsBadRequest(t *testing.T) {
 	conf := config.NewConfig()
 	conf.KubernetesConfig.ClusterName = "Kubernetes"
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 		"timeRange": "invalid-duration",
@@ -169,7 +169,7 @@ func TestExecute_ValidTimeRanges_Accepted(t *testing.T) {
 			mockPrometheusEmpty(promAPI)
 			prom := newPromClient(t, conf, k8s, promAPI)
 
-			args := map[string]interface{}{
+			args := map[string]any{
 				"namespace": "bookinfo",
 				"podName":   "my-pod",
 				"timeRange": tt.timeRange,
@@ -198,7 +198,7 @@ func TestExecute_PodNameOnly_Works(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -223,7 +223,7 @@ func TestExecute_WorkloadNameOnly_FallsBackToPod(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":    "bookinfo",
 		"workloadName": "my-deploy",
 	}
@@ -247,7 +247,7 @@ func TestExecute_BothPodAndWorkload_PodNameTakesPrecedence(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":    "bookinfo",
 		"podName":      "my-pod",
 		"workloadName": "some-workload",
@@ -267,7 +267,7 @@ func TestExecute_BothPodAndWorkload_NonexistentPod_ReturnsError(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
 	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":    "bookinfo",
 		"podName":      "productpage-v1-xyz-abc",
 		"workloadName": "productpage-v1",
@@ -280,63 +280,27 @@ func TestExecute_BothPodAndWorkload_NonexistentPod_ReturnsError(t *testing.T) {
 	assert.Contains(t, msg, "not found")
 }
 
-func TestExecute_ArgKeyAliases_Accepted(t *testing.T) {
-	tests := []struct {
-		name string
-		args map[string]interface{}
-	}{
-		{
-			"pod_name alias",
-			map[string]interface{}{"namespace": "bookinfo", "pod_name": "my-pod"},
-		},
-		{
-			"pod alias",
-			map[string]interface{}{"namespace": "bookinfo", "pod": "my-pod"},
-		},
-		{
-			"workload_name alias",
-			map[string]interface{}{"namespace": "bookinfo", "workload_name": "my-pod"},
-		},
-		{
-			"workload alias",
-			map[string]interface{}{"namespace": "bookinfo", "workload": "my-pod"},
-		},
-		{
-			"cluster_name alias",
-			map[string]interface{}{"namespace": "bookinfo", "podName": "my-pod", "cluster_name": "Kubernetes"},
-		},
-		{
-			"cluster alias",
-			map[string]interface{}{"namespace": "bookinfo", "podName": "my-pod", "cluster": "Kubernetes"},
-		},
-		{
-			"time_range alias",
-			map[string]interface{}{"namespace": "bookinfo", "podName": "my-pod", "time_range": "5m"},
-		},
-		{
-			"duration alias",
-			map[string]interface{}{"namespace": "bookinfo", "podName": "my-pod", "duration": "1h"},
-		},
+func TestExecute_CamelCaseParams_Accepted(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "Kubernetes"
+	config.Set(conf)
+
+	pod := fakePod("my-pod", "bookinfo", containerWithResources("app", "100m", "", "128Mi", ""))
+	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"), pod)
+	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
+
+	promAPI := new(prometheustest.PromAPIMock)
+	mockPrometheusEmpty(promAPI)
+	prom := newPromClient(t, conf, k8s, promAPI)
+
+	args := map[string]any{
+		"namespace":   "bookinfo",
+		"podName":     "my-pod",
+		"clusterName": "Kubernetes",
+		"timeRange":   "5m",
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			conf := config.NewConfig()
-			conf.KubernetesConfig.ClusterName = "Kubernetes"
-			config.Set(conf)
-
-			pod := fakePod("my-pod", "bookinfo", containerWithResources("app", "100m", "", "128Mi", ""))
-			k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"), pod)
-			clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
-
-			promAPI := new(prometheustest.PromAPIMock)
-			mockPrometheusEmpty(promAPI)
-			prom := newPromClient(t, conf, k8s, promAPI)
-
-			_, code := Execute(newKialiInterface(conf, clientFactory, prom), tt.args)
-			assert.Equal(t, http.StatusOK, code, "alias %q should be accepted", tt.name)
-		})
-	}
+	_, code := Execute(newKialiInterface(conf, clientFactory, prom), args)
+	assert.Equal(t, http.StatusOK, code)
 }
 
 func TestExecute_AllParamsSpecified_Works(t *testing.T) {
@@ -352,7 +316,7 @@ func TestExecute_AllParamsSpecified_Works(t *testing.T) {
 	mockPrometheusWithMetrics(promAPI, 0.05, 64*1024*1024)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"podName":     "my-pod",
 		"timeRange":   "1h",
@@ -381,7 +345,7 @@ func TestExecute_QueryTimeRFC3339_Parsed(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 		"queryTime": "2026-03-25T12:30:00Z",
@@ -406,7 +370,7 @@ func TestExecute_ExplicitClusterName_UsedInResponse(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"podName":     "my-pod",
 		"clusterName": "default-cluster",
@@ -437,7 +401,7 @@ func TestExecute_PodWithMetrics_ReturnsOK(t *testing.T) {
 	mockPrometheusWithMetrics(promAPI, 0.05, 64*1024*1024)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -468,7 +432,7 @@ func TestExecute_PodWithRequestsAndLimits_ShowsCorrectValues(t *testing.T) {
 	mockPrometheusWithMetrics(promAPI, 0.05, 64*1024*1024)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -495,7 +459,7 @@ func TestExecute_DefaultTimeRange_Applied(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -520,7 +484,7 @@ func TestExecute_DefaultClusterName_UsesConfig(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -548,7 +512,7 @@ func TestExecute_MultipleContainers_AllReported(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -574,7 +538,7 @@ func TestExecute_ClusterDoesNotExist_ReturnsOKWithFriendlyMessage(t *testing.T) 
 	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
 	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"podName":     "my-pod",
 		"clusterName": "nonexistent-cluster",
@@ -601,7 +565,7 @@ func TestExecute_ClusterExists_DoesNotBlockExecution(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"podName":     "my-pod",
 		"clusterName": "Kubernetes",
@@ -619,7 +583,7 @@ func TestExecute_PodNotFound_ReturnsOKWithFriendlyMessage(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
 	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "nonexistent-pod",
 	}
@@ -640,7 +604,7 @@ func TestExecute_NamespaceDoesNotExist_ReturnsForbiddenWithFriendlyMessage(t *te
 	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "nonexistent-namespace",
 		"podName":   "my-pod",
 	}
@@ -661,7 +625,7 @@ func TestExecute_NamespaceDoesNotExist_WithWorkloadName_ReturnsForbiddenWithFrie
 	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":    "nonexistent-namespace",
 		"workloadName": "my-deployment",
 	}
@@ -687,7 +651,7 @@ func TestExecute_NamespaceExists_DoesNotBlockExecution(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -712,7 +676,7 @@ func TestExecute_NilPrometheus_ReturnsOKWithFriendlyMessage(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"), pod)
 	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -743,7 +707,7 @@ func TestExecute_NoTelemetryData_ReturnsOKWithNoUsageErrors(t *testing.T) {
 	mockPrometheusEmpty(promAPI)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -779,7 +743,7 @@ func TestExecute_OnlyCPUMetricsAvailable_DoesNotPanic(t *testing.T) {
 	}), mock.AnythingOfType("time.Time")).Return(model.Vector{}, nil, nil)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -814,7 +778,7 @@ func TestExecute_OnlyMemoryMetricsAvailable_DoesNotPanic(t *testing.T) {
 	}, nil, nil)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
@@ -844,7 +808,7 @@ func TestExecute_NoRequestsOrLimits_ReturnsOK(t *testing.T) {
 	mockPrometheusWithMetrics(promAPI, 0.1, 128*1024*1024)
 	prom := newPromClient(t, conf, k8s, promAPI)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "bare-pod",
 	}
@@ -872,7 +836,7 @@ func TestExecute_NilPromAPI_DoesNotPanic(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"), pod)
 	clientFactory := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"podName":   "my-pod",
 	}
