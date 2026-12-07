@@ -239,6 +239,13 @@ func (in *WorkloadService) GetGateways(ctx context.Context) (models.Workloads, e
 
 // GetWorkloadList is the API handler to fetch the list of workloads in a given namespace.
 func (in *WorkloadService) GetWorkloadList(ctx context.Context, criteria WorkloadCriteria) (models.WorkloadList, error) {
+	workloadList, _, err := in.GetWorkloadListWithDetails(ctx, criteria)
+	return workloadList, err
+}
+
+// GetWorkloadListWithDetails also returns the models used to build the list so callers can read pod details
+// without fetching each workload again.
+func (in *WorkloadService) GetWorkloadListWithDetails(ctx context.Context, criteria WorkloadCriteria) (models.WorkloadList, models.Workloads, error) {
 	var end observability.EndFunc
 	ctx, end = observability.StartSpan(ctx, "GetWorkloadList",
 		observability.Attribute("package", "business"),
@@ -265,7 +272,7 @@ func (in *WorkloadService) GetWorkloadList(ctx context.Context, criteria Workloa
 	}
 
 	if _, ok := in.userClients[cluster]; !ok {
-		return *workloadList, fmt.Errorf("Cluster [%s] is not found or is not accessible for Kiali", cluster)
+		return *workloadList, nil, fmt.Errorf("Cluster [%s] is not found or is not accessible for Kiali", cluster)
 	}
 
 	// When criteria.Namespace == "", we fetch workloads across all namespaces
@@ -273,7 +280,7 @@ func (in *WorkloadService) GetWorkloadList(ctx context.Context, criteria Workloa
 	// not checking here for access to a single namespace.
 	if criteria.Namespace != "" {
 		if _, err := in.businessLayer.Namespace.GetClusterNamespace(ctx, namespace, cluster); err != nil {
-			return *workloadList, err
+			return *workloadList, nil, err
 		}
 	}
 
@@ -351,7 +358,7 @@ func (in *WorkloadService) GetWorkloadList(ctx context.Context, criteria Workloa
 	wg.Wait()
 	if len(errChan) != 0 {
 		err = <-errChan
-		return *workloadList, err
+		return *workloadList, nil, err
 	}
 
 	// Try to get cached health for this namespace (used if IncludeHealth is true)
@@ -401,7 +408,7 @@ func (in *WorkloadService) GetWorkloadList(ctx context.Context, criteria Workloa
 		}
 	}
 
-	return *workloadList, nil
+	return *workloadList, ws, nil
 }
 
 func filterWorkloadValidations(validations models.IstioValidations) models.IstioValidations {

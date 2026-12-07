@@ -472,11 +472,12 @@ func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace
 	rateInterval := resolveNamespaceRateInterval(ctx, ki.BusinessLayer, ns.Cluster, ns.Name, queryTime)
 
 	var (
-		svcList  *models.ServiceList
-		wlList   models.WorkloadList
-		appList  models.AppList
-		argoResp any
-		argoOK   bool
+		appList                models.AppList
+		argoOK                 bool
+		argoResp               any
+		svcList                *models.ServiceList
+		wlList                 models.WorkloadList
+		workloadDetailProblems []Problem
 	)
 
 	var wg sync.WaitGroup
@@ -504,7 +505,7 @@ func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace
 		defer wg.Done()
 		sem <- struct{}{}
 		defer func() { <-sem }()
-		res, err := ki.BusinessLayer.Workload.GetWorkloadList(ctx, business.WorkloadCriteria{
+		res, workloads, err := ki.BusinessLayer.Workload.GetWorkloadListWithDetails(ctx, business.WorkloadCriteria{
 			Cluster:               ns.Cluster,
 			IncludeHealth:         true,
 			IncludeIstioResources: true,
@@ -517,6 +518,7 @@ func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace
 			return
 		}
 		wlList = res
+		workloadDetailProblems = inspectNamespaceWorkloads(ns.Cluster, ns.Name, controlPlaneVersion, workloads)
 	}()
 	go func() {
 		defer wg.Done()
@@ -570,9 +572,8 @@ func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace
 		argoProblems = problemsFromResourceListWithContext(ns.Cluster, ns.Name, "argoapp", argoResp, ns.InjectionEnabled, ns.IsAmbient)
 	}
 
-	// Deep-inspect unhealthy services for 0 active endpoints and workloads with pods for xDS sync, proxy version drift, and pod lifecycle failures.
+	// Deep-inspect unhealthy services for 0 active endpoints.
 	serviceDetailProblems := inspectNamespaceServices(ki, ns.Cluster, ns.Name, rateInterval, queryTime, svcResult, sem)
-	workloadDetailProblems := inspectNamespaceWorkloads(ki, ns.Cluster, ns.Name, controlPlaneVersion, wlList.Workloads, sem)
 
 	// Avoid duplicating App and Workload problems when an unhealthy workload already explains the App's status.
 	if len(appProblems) > 0 {
@@ -1041,58 +1042,15 @@ func inspectServiceDetail(cluster, namespace string, detail list_or_get_resource
 	return nil
 }
 
-func inspectNamespaceWorkloads(ki *mcputil.KialiInterface, cluster, namespace, controlPlaneVersion string, workloads []models.WorkloadListItem, sem chan struct{}) []Problem {
-	if ki == nil || ki.BusinessLayer == nil || ki.Request == nil || len(workloads) == 0 {
-		return nil
-	}
-	var candidates []models.WorkloadListItem
-	for _, wl := range workloads {
-		if wl.Name == "" || wl.PodCount == 0 {
+func inspectNamespaceWorkloads(cluster, namespace, controlPlaneVersion string, workloads models.Workloads) []Problem {
+	var problems []Problem
+	for _, workload := range workloads {
+		if workload.Name == "" || len(workload.Pods) == 0 {
 			continue
 		}
-		candidates = append(candidates, wl)
+		detail := list_or_get_resources.TransformWorkloadDetail(workload, nil, nil)
+		problems = append(problems, inspectWorkloadDetail(cluster, namespace, controlPlaneVersion, detail)...)
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Name < candidates[j].Name })
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	ctx := ki.Request.Context()
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	var problems []Problem
-	for _, wlItem := range candidates {
-		wg.Add(1)
-		go func(wlItem models.WorkloadListItem) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			gvk := wlItem.WorkloadGVK
-			if gvk.Kind == "" {
-				gvk = schema.GroupVersionKind{Kind: "workload"}
-			}
-			workloadDetails, err := ki.BusinessLayer.Workload.GetWorkload(ctx, business.WorkloadCriteria{
-				Cluster:               cluster,
-				IncludeHealth:         false,
-				IncludeIstioResources: false,
-				IncludeServices:       false,
-				Namespace:             namespace,
-				WorkloadGVK:           gvk,
-				WorkloadName:          wlItem.Name,
-			})
-			if err != nil || workloadDetails == nil {
-				return
-			}
-			detail := list_or_get_resources.TransformWorkloadDetail(workloadDetails, nil, nil)
-			found := inspectWorkloadDetail(cluster, namespace, controlPlaneVersion, detail)
-			if len(found) > 0 {
-				mu.Lock()
-				problems = append(problems, found...)
-				mu.Unlock()
-			}
-		}(wlItem)
-	}
-	wg.Wait()
 	sort.Slice(problems, func(i, j int) bool { return problems[i].ID < problems[j].ID })
 	return problems
 }

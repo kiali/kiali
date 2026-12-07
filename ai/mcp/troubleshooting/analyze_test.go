@@ -297,54 +297,54 @@ func TestProblemsFromResourceListWithContext_SidecarConfigAndArgoSync(t *testing
 	assert.Equal(t, "sync status is OutOfSync", argoProblems[0].Problem)
 }
 
-func TestInspectWorkloadDetail_XDSSyncProxyVersionAndPodLifecycle(t *testing.T) {
-	detail := list_or_get_resources.WorkloadDetailResponse{
-		Istio: list_or_get_resources.WorkloadIstioInfo{
-			IstioSidecar: true,
-			ProxyVersion: "1.28.0",
-			SyncStatus: &list_or_get_resources.SyncStatus{
-				CDS: "SYNCED",
-				EDS: "STALE",
-				LDS: "SYNCED",
-				RDS: "NOT_SENT",
-			},
-		},
-		Pods: []list_or_get_resources.PodInfo{
+func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing.T) {
+	workload := &models.Workload{
+		Pods: models.Pods{
 			{
-				IstioProxy: "NotReady",
-				Name:       "reviews-v1-6f8b9c-crash",
-				Status:     "CrashLoopBackOff",
+				IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
+				Name:            "reviews-v1-6f8b9c-crash",
+				ProxyStatus:     &models.ProxyStatus{CDS: "SYNCED", EDS: "STALE", LDS: "SYNCED", RDS: "NOT_SENT"},
+				Status:          "CrashLoopBackOff",
+			},
+			{
+				IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
+				Name:            "reviews-v1-6f8b9c-unready",
+				Status:          "Running",
 			},
 		},
-		Workload: list_or_get_resources.WorkloadInfo{
-			Kind:      "Deployment",
-			Name:      "reviews-v1",
-			Namespace: "bookinfo",
+		WorkloadListItem: models.WorkloadListItem{
+			IstioSidecar: true,
+			Name:         "reviews-v1",
+			Namespace:    "bookinfo",
+			WorkloadGVK:  schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"},
 		},
 	}
 
-	problems := inspectWorkloadDetail("Kubernetes", "bookinfo", "1.30.5", detail)
-	require.Len(t, problems, 3)
+	problems := inspectNamespaceWorkloads("Kubernetes", "bookinfo", "1.30.5", models.Workloads{workload})
+	require.Len(t, problems, 4)
 
-	assert.Equal(t, "mesh-kubernetes-bookinfo-xds-reviews-v1", problems[0].ID)
-	assert.Equal(t, RuleMeshXDSSync, problems[0].RuleID)
+	assert.Equal(t, "k8s-kubernetes-bookinfo-reviews-v1-reviews-v1-6f8b9c-crash", problems[0].ID)
+	assert.Equal(t, RuleK8sPodLifecycle, problems[0].RuleID)
 	assert.Equal(t, SeverityCritical, problems[0].Severity)
-	assert.Contains(t, problems[0].Problem, "EDS=STALE")
-	assert.Contains(t, problems[0].Problem, "RDS=NOT_SENT")
+	assert.Contains(t, problems[0].Problem, "CrashLoopBackOff")
+	assert.Contains(t, problems[0].SuggestedPrompt, "get_pod_performance")
+	require.NotNil(t, problems[0].Resource)
+	assert.Equal(t, ResourceTypePod, problems[0].Resource.Type)
 
-	assert.Equal(t, "mesh-kubernetes-bookinfo-version-reviews-v1", problems[1].ID)
-	assert.Equal(t, RuleMeshProxyVersion, problems[1].RuleID)
-	assert.Equal(t, SeverityWarning, problems[1].Severity)
-	assert.Contains(t, problems[1].Problem, "1.28.0")
-	assert.Contains(t, problems[1].Problem, "1.30.5")
+	assert.Equal(t, "k8s-kubernetes-bookinfo-reviews-v1-reviews-v1-6f8b9c-unready", problems[1].ID)
+	assert.Equal(t, RuleK8sSidecarNotReady, problems[1].RuleID)
 
-	assert.Equal(t, "k8s-kubernetes-bookinfo-reviews-v1-reviews-v1-6f8b9c-crash", problems[2].ID)
-	assert.Equal(t, RuleK8sPodLifecycle, problems[2].RuleID)
-	assert.Equal(t, SeverityCritical, problems[2].Severity)
-	assert.Contains(t, problems[2].Problem, "CrashLoopBackOff")
-	assert.Contains(t, problems[2].SuggestedPrompt, "get_pod_performance")
-	require.NotNil(t, problems[2].Resource)
-	assert.Equal(t, ResourceTypePod, problems[2].Resource.Type)
+	assert.Equal(t, "mesh-kubernetes-bookinfo-version-reviews-v1", problems[2].ID)
+	assert.Equal(t, RuleMeshProxyVersion, problems[2].RuleID)
+	assert.Equal(t, SeverityWarning, problems[2].Severity)
+	assert.Contains(t, problems[2].Problem, "1.28.0")
+	assert.Contains(t, problems[2].Problem, "1.30.5")
+
+	assert.Equal(t, "mesh-kubernetes-bookinfo-xds-reviews-v1", problems[3].ID)
+	assert.Equal(t, RuleMeshXDSSync, problems[3].RuleID)
+	assert.Equal(t, SeverityCritical, problems[3].Severity)
+	assert.Contains(t, problems[3].Problem, "EDS=STALE")
+	assert.Contains(t, problems[3].Problem, "RDS=NOT_SENT")
 }
 
 func TestInspectServiceDetail_ZeroEndpoints(t *testing.T) {
