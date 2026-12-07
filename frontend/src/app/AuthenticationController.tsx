@@ -40,7 +40,6 @@ import {
   syncReduxAppearanceFromDocument
 } from 'utils/AppearanceUtils';
 import { ChatAIActions } from 'actions/ChatAIActions';
-import { loadTroubleshootingScan } from 'services/AiTroubleshooting';
 import { initializeLanguage, registerSystemLanguageListener } from 'utils/LanguageUtils';
 import type { AIConfig } from 'types/Chatbot';
 
@@ -219,8 +218,6 @@ class AuthenticationControllerComponent extends React.Component<
           enabled: false
         }
       });
-      // Troubleshooting is independent of the AI master switch.
-      void loadTroubleshootingScan(store.dispatch);
       this.applyUIDefaults();
 
       // Notify the user about Prometheus availability.
