@@ -146,7 +146,7 @@ func fakeWorkloadObjects(conf *config.Config) []runtime.Object {
 // this request path warms the per-token cache before the business gate, so
 // the old GET-based gate also passed here. The discriminating C1 proof is
 // TestGetClusterNamespaceCacheWarmthInvariant and the AppDetails /
-// IstioConfigList / NamespaceValidationSummary tests below.
+// IstioConfigList tests below.
 func TestWorkloadDetailsListAuthorizedColdCache(t *testing.T) {
 	conf := config.NewConfig()
 	mockClock()
@@ -222,21 +222,6 @@ func TestNamespaceTlsListAuthorizedColdCache(t *testing.T) {
 		NamespaceTls(deps.conf, deps.kialiCache, deps.cfm, deps.prom, deps.cpm, deps.traceLoader, deps.grafanaSvc, deps.discovery))
 
 	resp, err := http.Get(ts.URL + "/api/namespaces/Namespace/tls")
-	require.NoError(t, err)
-	actual, _ := io.ReadAll(resp.Body)
-
-	assert.Equal(t, http.StatusOK, resp.StatusCode, string(actual))
-}
-
-// TestNamespaceValidationSummaryListAuthorizedColdCache: the validation
-// summary is gated per cluster through the fixed primitive.
-func TestNamespaceValidationSummaryListAuthorizedColdCache(t *testing.T) {
-	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("Namespace"))
-	deps := setupBusinessGatedDeps(t, k8s, "Namespace", []string{"Namespace"})
-	ts := serveGatedHandler(t, deps, "/api/namespaces/{namespace}/validations",
-		NamespaceValidationSummary(deps.conf, deps.kialiCache, deps.cfm, deps.prom, deps.cpm, deps.traceLoader, deps.grafanaSvc, deps.discovery))
-
-	resp, err := http.Get(ts.URL + "/api/namespaces/Namespace/validations")
 	require.NoError(t, err)
 	actual, _ := io.ReadAll(resp.Body)
 
@@ -443,70 +428,6 @@ func TestIstioConfigDetailsInaccessibleNamespace(t *testing.T) {
 	require.NoError(err)
 	actual, _ := io.ReadAll(resp.Body)
 
-	assert.Equal(http.StatusForbidden, resp.StatusCode, string(actual))
-}
-
-// TestNamespaceValidationSummaryMultiCluster pins the multi-cluster branch:
-// summaries are merged from the clusters where the namespace is in the
-// user's accessible set (the cluster parameter is ignored, as before), and a
-// namespace accessible nowhere is a 403 rather than an empty 200.
-func TestNamespaceValidationSummaryMultiCluster(t *testing.T) {
-	assert := assert.New(t)
-	require := require.New(t)
-
-	conf := config.NewConfig()
-	conf.KubernetesConfig.ClusterName = "hub"
-	conf.ExternalServices.Istio.IstioAPIEnabled = false
-	conf.ExternalServices.CustomDashboards.Enabled = false
-	// Save and restore the globals this mutates, like the deps helpers do.
-	previousConf := config.Get()
-	config.Set(conf)
-	t.Cleanup(func() { config.Set(previousConf) })
-	previousClock := util.Clock
-	util.Clock = util.RealClock{}
-	t.Cleanup(func() { util.Clock = previousClock })
-
-	// Two clusters, each with the namespace. The user can see bookinfo on
-	// spoke only (their hub LIST excludes it).
-	hubUser := newRestrictedNamespaceClient(
-		kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo")),
-		"bookinfo", []string{"other"},
-	)
-	spokeUser := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
-	spokeUser.CacheKey = "spoke-user"
-	userClients := map[string]kubernetes.UserClientInterface{"hub": hubUser, "spoke": spokeUser}
-
-	saClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
-		"hub":   kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo")),
-		"spoke": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo")),
-	})
-
-	cf := kubetest.NewFakeClientFactory(conf, userClients)
-	kialiCache := cache.NewTestingCacheWithFactory(t, cf, *conf)
-	discovery := istio.NewDiscovery(saClients, kialiCache, conf)
-	require.Len(discovery.Clusters(), 2, "the test needs a multi-cluster discovery")
-
-	prom, err := prometheus.NewClient(*conf, spokeUser.GetToken())
-	require.NoError(err)
-	grafanaSvc, err := grafana.NewService(conf, kubetest.NewFakeK8sClient())
-	require.NoError(err)
-
-	handler := WithFakeAuthInfo(conf, NamespaceValidationSummary(conf, kialiCache, cf, prom, &business.FakeControlPlaneMonitor{}, func() tracing.ClientInterface { return nil }, grafanaSvc, discovery))
-	mr := mux.NewRouter()
-	mr.HandleFunc("/api/namespaces/{namespace}/validations", handler)
-	ts := httptest.NewServer(mr)
-	t.Cleanup(ts.Close)
-
-	// Accessible on spoke only: merged (here empty) summary, 200.
-	resp, err := http.Get(ts.URL + "/api/namespaces/bookinfo/validations")
-	require.NoError(err)
-	actual, _ := io.ReadAll(resp.Body)
-	assert.Equal(http.StatusOK, resp.StatusCode, string(actual))
-
-	// Accessible nowhere: 403, not an empty 200.
-	resp, err = http.Get(ts.URL + "/api/namespaces/victim-ns/validations")
-	require.NoError(err)
-	actual, _ = io.ReadAll(resp.Body)
 	assert.Equal(http.StatusForbidden, resp.StatusCode, string(actual))
 }
 

@@ -416,7 +416,7 @@ func IstioConfigPermissions(
 		}
 
 		if !business.Mesh.IsValidCluster(cluster) {
-			RespondWithError(w, http.StatusBadRequest, "Cluster [%s] does not exist "+cluster)
+			RespondWithError(w, http.StatusBadRequest, "Cluster ["+cluster+"] does not exist")
 			return
 		}
 
@@ -456,6 +456,16 @@ func IstioConfigValidationSummary(
 		business, err := getLayer(r, conf, kialiCache, clientFactory, cpm, prom, traceClientLoader, grafana, discovery)
 		if err != nil {
 			RespondWithError(w, http.StatusInternalServerError, "Services initialization error: "+err.Error())
+			return
+		}
+
+		// A clusterName naming no cluster Kiali knows is a client error, the
+		// same guard the Istio config permissions endpoint applies — not the
+		// 403 "namespace not accessible" the unvalidated param produced when
+		// it reached the namespace gate. Cluster names are not secret: any
+		// authenticated caller can list them via /api/config.
+		if !business.Mesh.IsValidCluster(cluster) {
+			RespondWithError(w, http.StatusBadRequest, "Cluster ["+cluster+"] does not exist")
 			return
 		}
 

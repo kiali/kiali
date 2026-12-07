@@ -1,5 +1,5 @@
 import { delay, http, HttpResponse } from 'msw';
-import { Namespace } from '../../types/Namespace';
+import type { Namespace } from '../../types/Namespace';
 import {
   getAllNamespaces,
   getNamespaceHealthStatus,
@@ -79,14 +79,6 @@ export const namespaceHandlers = [
     }
 
     return HttpResponse.json({ error: `Namespace ${namespace} not found` }, { status: 404 });
-  }),
-
-  // Get namespace validations
-  http.get('*/api/namespaces/:namespace/validations', () => {
-    return HttpResponse.json({
-      objectCount: 0,
-      checks: []
-    });
   }),
 
   // Get namespace TLS

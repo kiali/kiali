@@ -74,7 +74,6 @@ var gatedRoutes = map[string]string{
 	"WorkloadDashboard":            "handler gate (canonical check)",
 	"CustomDashboard":              "handler gate (canonical check)",
 	"ZtunnelDashboard":             "cross-cluster gate (CheckNamespaceAccessAllClusters)",
-	"NamespaceValidationSummary":   "per-cluster gate through the fixed primitive",
 	"ConfigValidationSummary":      "per-namespace gate through GetValidationsForNamespace",
 	"NamespaceInfo":                "canonical check",
 	"NamespaceTls":                 "accessible set + business gate",
