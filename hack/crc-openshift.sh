@@ -996,7 +996,7 @@ fi
 
 # Download the crc tool if we do not have it yet
 if [ -f "${CRC_EXE_PATH}" ]; then
-  _existingVersion=$(${CRC_EXE_PATH} version 2>/dev/null | head -n 1 | sed ${SEDOPTIONS} "s/^C.*: \([A-Za-z0-9.]*\)[A-Za-z0-9.-]*+[a-z0-9]*$/\1/")
+  _existingVersion=$(${CRC_EXE_PATH} version 2>/dev/null | head -n 1 | sed ${SEDOPTIONS} -E "s/^C.*: ([A-Za-z0-9.]*)[A-Za-z0-9.-]*[+][a-z0-9]*$/\1/")
   _crc_major_minor_patch_version="$(echo -n ${CRC_DOWNLOAD_VERSION} | sed -E 's/([0-9]+.[0-9]+.[0-9]+).*/\1/')"
   if [ "${_existingVersion}" != "${CRC_DOWNLOAD_VERSION}" ] && [ "${_existingVersion}" != "${_crc_major_minor_patch_version}" ]; then
     infomsg "===== WARNING ====="
