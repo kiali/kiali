@@ -75,19 +75,42 @@ type trafficEdgeInput struct {
 // Results stay in the same order as namespaces. Resource types inside a namespace are also fetched together.
 func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealthyNamespace, controlPlaneVersion string, sem chan struct{}) [][]Problem {
 	results := make([][]Problem, len(namespaces))
-	if ki == nil || len(namespaces) == 0 {
+	if ki == nil || ki.Request == nil || ki.BusinessLayer == nil || len(namespaces) == 0 {
 		return results
 	}
 	if sem == nil {
 		sem = make(chan struct{}, troubleshootingLookupParallelism)
 	}
+	ctx := ki.Request.Context()
+	argoListers := make(map[string]func() list_or_get_resources.ArgoCDApplicationLister)
 	var wg sync.WaitGroup
 	for i, ns := range namespaces {
+		cluster := ns.Cluster
+		if cluster == "" {
+			cluster = ki.Conf.KubernetesConfig.ClusterName
+		}
+		argoLister := argoListers[cluster]
+		if argoLister == nil {
+			argoLister = sync.OnceValue(func() list_or_get_resources.ArgoCDApplicationLister {
+				if ki.ClientFactory == nil {
+					return nil
+				}
+				select {
+				case <-ctx.Done():
+					return nil
+				case sem <- struct{}{}:
+					defer func() { <-sem }()
+				}
+				return list_or_get_resources.NewArgoCDApplicationLister(ctx, ki.ClientFactory, cluster)
+			})
+			argoListers[cluster] = argoLister
+		}
+
 		wg.Add(1)
-		go func(i int, ns unhealthyNamespace) {
+		go func() {
 			defer wg.Done()
-			results[i] = analyzeNamespaceResources(ki, ns, controlPlaneVersion, sem)
-		}(i, ns)
+			results[i] = analyzeNamespaceResources(ki, ns, controlPlaneVersion, sem, argoLister)
+		}()
 	}
 	wg.Wait()
 	return results
@@ -460,12 +483,15 @@ func istioProblemsFromTargets(cluster string, multiCluster bool, targets []istio
 	return append(critical, warnings...)
 }
 
-func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace, controlPlaneVersion string, sem chan struct{}) []Problem {
-	if ki == nil || ns.Name == "" || ki.BusinessLayer == nil || ki.Request == nil {
+func analyzeNamespaceResources(
+	ki *mcputil.KialiInterface,
+	ns unhealthyNamespace,
+	controlPlaneVersion string,
+	sem chan struct{},
+	argoLister func() list_or_get_resources.ArgoCDApplicationLister,
+) []Problem {
+	if ns.Name == "" {
 		return nil
-	}
-	if sem == nil {
-		sem = make(chan struct{}, troubleshootingLookupParallelism)
 	}
 	ctx := ki.Request.Context()
 	queryTime := util.Clock.Now()
@@ -473,8 +499,7 @@ func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace
 
 	var (
 		appList                models.AppList
-		argoOK                 bool
-		argoResp               any
+		argoApps               list_or_get_resources.ArgoCDAppListResponse
 		svcList                *models.ServiceList
 		wlList                 models.WorkloadList
 		workloadDetailProblems []Problem
@@ -540,9 +565,17 @@ func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace
 	}()
 	go func() {
 		defer wg.Done()
-		sem <- struct{}{}
-		defer func() { <-sem }()
-		argoResp, argoOK = fetchResourceList(ki, ns.Cluster, ns.Name, "argoapp")
+		listApps := argoLister()
+		if listApps == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		}
+		argoApps = listApps(ns.Name)
 	}()
 	wg.Wait()
 
@@ -567,10 +600,7 @@ func analyzeNamespaceResources(ki *mcputil.KialiInterface, ns unhealthyNamespace
 	svcProblems := problemsFromResourceListWithContext(ns.Cluster, ns.Name, "service", svcResult, ns.InjectionEnabled, ns.IsAmbient)
 	wlProblems := problemsFromResourceListWithContext(ns.Cluster, ns.Name, "workload", wlResult, ns.InjectionEnabled, ns.IsAmbient)
 	appProblems := problemsFromResourceListWithContext(ns.Cluster, ns.Name, "app", appResult, ns.InjectionEnabled, ns.IsAmbient)
-	var argoProblems []Problem
-	if argoOK {
-		argoProblems = problemsFromResourceListWithContext(ns.Cluster, ns.Name, "argoapp", argoResp, ns.InjectionEnabled, ns.IsAmbient)
-	}
+	argoProblems := problemsFromResourceList(ns.Cluster, ns.Name, ResourceTypeArgoApp, argoApps)
 
 	// Deep-inspect unhealthy services for 0 active endpoints.
 	serviceDetailProblems := inspectNamespaceServices(ki, ns.Cluster, ns.Name, rateInterval, queryTime, svcResult, sem)
@@ -609,22 +639,6 @@ func sortProblemsBySeverity(problems []Problem) {
 	sort.SliceStable(problems, func(i, j int) bool {
 		return (problems[i].Severity == SeverityCritical) && (problems[j].Severity != SeverityCritical)
 	})
-}
-
-func fetchResourceList(ki *mcputil.KialiInterface, cluster, namespace, resourceType string) (any, bool) {
-	args := map[string]any{
-		"namespace":    namespace,
-		"resourceType": resourceType,
-	}
-	if cluster != "" {
-		args["clusterName"] = cluster
-	}
-	result, code := list_or_get_resources.Execute(ki, args)
-	if code != http.StatusOK {
-		log.Debugf("troubleshooting: list_or_get_resources %s in namespace %s returned %d: %v", resourceType, namespace, code, result)
-		return nil, false
-	}
-	return result, true
 }
 
 type namedHealth struct {

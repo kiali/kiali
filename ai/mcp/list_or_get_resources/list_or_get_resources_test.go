@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +15,9 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	meta_v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8sclient "k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	restfake "k8s.io/client-go/rest/fake"
 	"k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/kiali/kiali/ai/mcputil"
@@ -21,6 +26,7 @@ import (
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/grafana"
 	"github.com/kiali/kiali/istio"
+	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/kubernetes/kubetest"
 	"github.com/kiali/kiali/perses"
 	"github.com/kiali/kiali/prometheus/prometheustest"
@@ -393,6 +399,103 @@ func TestRecoverFromPanic_NoPanic(t *testing.T) {
 // ---------------------------------------------------------------------------
 // 6. ArgoCD Application tests
 // ---------------------------------------------------------------------------
+
+type argoCDTestClient struct {
+	*kubetest.FakeK8sClient
+	client k8sclient.Interface
+}
+
+func (c *argoCDTestClient) Kube() k8sclient.Interface {
+	return c.client
+}
+
+func TestArgoCDApplicationLister(t *testing.T) {
+	const (
+		discoveryPath = "/apis/argoproj.io/v1alpha1"
+		appList       = `{"apiVersion":"argoproj.io/v1alpha1","kind":"ApplicationList","items":[{"metadata":{"name":"bookinfo"},"status":{"sync":{"status":"OutOfSync"}}}]}`
+	)
+	tests := []struct {
+		name            string
+		discoveryStatus int
+		discoveryBody   string
+		expectLists     bool
+	}{
+		{
+			name:            "API serves applications",
+			discoveryStatus: http.StatusOK,
+			discoveryBody:   `{"resources":[{"name":"applications","namespaced":true}]}`,
+			expectLists:     true,
+		},
+		{
+			name:            "API group absent",
+			discoveryStatus: http.StatusNotFound,
+			discoveryBody:   `{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"NotFound","code":404}`,
+		},
+		{
+			name:            "application resource absent",
+			discoveryStatus: http.StatusOK,
+			discoveryBody:   `{"resources":[{"name":"appprojects","namespaced":true}]}`,
+		},
+		{
+			name:            "discovery denied but listing permitted",
+			discoveryStatus: http.StatusForbidden,
+			discoveryBody:   `{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"Forbidden","code":403}`,
+			expectLists:     true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requested []string
+			cfg := &rest.Config{
+				Host: "https://kubernetes.example",
+				Transport: restfake.CreateHTTPClient(func(r *http.Request) (*http.Response, error) {
+					requested = append(requested, r.URL.Path)
+					status, body := tt.discoveryStatus, tt.discoveryBody
+					switch r.URL.Path {
+					case discoveryPath:
+					case discoveryPath + "/namespaces/bookinfo/applications", discoveryPath + "/namespaces/reviews/applications":
+						status, body = http.StatusOK, appList
+					default:
+						t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+						status, body = http.StatusNotFound, ""
+					}
+					return &http.Response{
+						StatusCode: status,
+						Header:     http.Header{"Content-Type": {"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				}).Transport,
+			}
+			client, err := k8sclient.NewForConfig(cfg)
+			require.NoError(t, err)
+			saClient := &argoCDTestClient{FakeK8sClient: kubetest.NewFakeK8sClient(), client: client}
+			saClient.KubeClusterInfo.ClientConfig = cfg
+			cluster := t.Name()
+			t.Cleanup(func() { dynamicClientCache.Delete(cluster) })
+			factory := kubetest.NewFakeClientFactory(config.NewConfig(), map[string]kubernetes.UserClientInterface{cluster: saClient})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			list := NewArgoCDApplicationLister(ctx, factory, cluster)
+			expected := []string{discoveryPath}
+			if tt.expectLists {
+				require.NotNil(t, list)
+				for _, ns := range []string{"bookinfo", "reviews"} {
+					apps := list(ns).Applications
+					require.Len(t, apps, 1)
+					assert.Equal(t, "OutOfSync", apps[0].SyncStatus)
+					expected = append(expected, discoveryPath+"/namespaces/"+ns+"/applications")
+				}
+				assert.Empty(t, list("").Applications)
+				cancel()
+				assert.Empty(t, list("bookinfo").Applications)
+			} else {
+				require.Nil(t, list)
+			}
+			assert.Equal(t, expected, requested)
+		})
+	}
+}
 
 func TestExecute_ApplicationList(t *testing.T) {
 	util.Clock = util.RealClock{}

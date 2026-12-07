@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -72,9 +73,53 @@ func getArgoCDAppDetail(ctx context.Context, dynClient dynamic.Interface, name, 
 	return TransformArgoCDAppDetail(result.Object, cluster), http.StatusOK
 }
 
-func listArgoCDApps(ctx context.Context, dynClient dynamic.Interface, namespaces []string, cluster string) (interface{}, int) {
+// ArgoCDApplicationLister lists applications in a namespace already authorized by the caller.
+type ArgoCDApplicationLister func(namespace string) ArgoCDAppListResponse
+
+// NewArgoCDApplicationLister checks discovery before any namespace reads. Callers can reuse
+// the lister for the rest of the scan. A nil lister means no application reads can proceed.
+func NewArgoCDApplicationLister(ctx context.Context, factory kubernetes.ClientFactory, cluster string) ArgoCDApplicationLister {
+	if ctx.Err() != nil {
+		return nil
+	}
+	saClient := factory.GetSAClient(cluster)
+	if saClient == nil {
+		return nil
+	}
+
+	resources, err := kubernetes.ServerResourcesForGroupVersion(ctx, saClient.Kube().Discovery(), argoCDApplicationGVR.GroupVersion().String())
+	if ctx.Err() != nil || k8serrors.IsNotFound(err) {
+		return nil
+	}
+	if err == nil && !slices.ContainsFunc(resources.APIResources, func(resource metav1.APIResource) bool {
+		return resource.Name == argoCDApplicationGVR.Resource
+	}) {
+		return nil
+	}
+	// Discovery can fail even when namespace-scoped listing is allowed.
+	if err != nil {
+		log.Debugf("ArgoCD Application discovery in cluster %q failed; trying namespace-scoped lists: %v", cluster, err)
+	}
+
+	client, err := getOrCreateDynamicClient(factory, cluster)
+	if err != nil {
+		log.Debugf("Could not create ArgoCD Application client for cluster %q: %v", cluster, err)
+		return nil
+	}
+	return func(namespace string) ArgoCDAppListResponse {
+		return listArgoCDApps(ctx, client, []string{namespace}, cluster)
+	}
+}
+
+func listArgoCDApps(ctx context.Context, dynClient dynamic.Interface, namespaces []string, cluster string) ArgoCDAppListResponse {
 	var allItems []interface{}
 	for _, ns := range namespaces {
+		if ctx.Err() != nil {
+			break
+		}
+		if ns == "" {
+			continue
+		}
 		result, err := dynClient.Resource(argoCDApplicationGVR).Namespace(ns).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			if k8serrors.IsForbidden(err) || k8serrors.IsNotFound(err) {
@@ -87,16 +132,17 @@ func listArgoCDApps(ctx context.Context, dynClient dynamic.Interface, namespaces
 			allItems = append(allItems, result.Items[i].Object)
 		}
 	}
-	return TransformArgoCDAppListFromItems(allItems, cluster), http.StatusOK
+	return TransformArgoCDAppListFromItems(allItems, cluster)
 }
 
 func executeArgoCDApplication(kialiInterface *mcputil.KialiInterface, namespaces, resourceName, clusterName string) (interface{}, int) {
+	ctx := kialiInterface.Request.Context()
 	nsSlice := parseNamespaceCSV(namespaces)
 
 	if len(nsSlice) > 0 {
 		saClient := kialiInterface.ClientFactory.GetSAClient(clusterName)
 		if saClient != nil {
-			valid, invalid := validateNamespacesViaK8s(context.Background(), saClient, nsSlice)
+			valid, invalid := validateNamespacesViaK8s(ctx, saClient, nsSlice)
 			if len(invalid) > 0 && len(valid) == 0 {
 				return fmt.Sprintf("Namespace(s) %s not found or not accessible. Cannot retrieve application resources.", strings.Join(invalid, ", ")), http.StatusOK
 			}
@@ -110,8 +156,6 @@ func executeArgoCDApplication(kialiInterface *mcputil.KialiInterface, namespaces
 			"Please ensure ArgoCD is installed and the Kiali service account has permission to read Application CRDs.", http.StatusOK
 	}
 
-	ctx := kialiInterface.Request.Context()
-
 	if resourceName != "" {
 		if len(nsSlice) != 1 {
 			return "Exactly one namespace is required when getting a specific application by name.", http.StatusOK
@@ -124,8 +168,7 @@ func executeArgoCDApplication(kialiInterface *mcputil.KialiInterface, namespaces
 		resp, _ := listArgoCDAppsAllNamespaces(ctx, dynClient, clusterName)
 		return resp, http.StatusOK
 	}
-	resp, _ := listArgoCDApps(ctx, dynClient, nsSlice, clusterName)
-	return resp, http.StatusOK
+	return listArgoCDApps(ctx, dynClient, nsSlice, clusterName), http.StatusOK
 }
 
 func validateNamespacesViaK8s(ctx context.Context, k8sClient kubernetes.ClientInterface, namespaces []string) (valid, invalid []string) {
