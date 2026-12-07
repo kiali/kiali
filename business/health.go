@@ -191,10 +191,11 @@ func (in *HealthService) GetWorkloadHealth(ctx context.Context, namespace, clust
 func (in *HealthService) GetNamespaceHealth(ctx context.Context, nss []string, cluster string, healthTypes []string, rateInterval string) (models.ClustersNamespaceHealth, string, error) {
 	healthCachedHeader := "false"
 	result := models.ClustersNamespaceHealth{
-		AppHealth:       map[string]*models.NamespaceAppHealth{},
-		NamespaceHealth: map[string]*models.NamespaceHealthAggregate{},
-		ServiceHealth:   map[string]*models.NamespaceServiceHealth{},
-		WorkloadHealth:  map[string]*models.NamespaceWorkloadHealth{},
+		AppHealth:             map[string]*models.NamespaceAppHealth{},
+		NamespaceHealth:       map[string]*models.NamespaceHealthAggregate{},
+		ServiceHealth:         map[string]*models.NamespaceServiceHealth{},
+		UnavailableNamespaces: map[string]bool{},
+		WorkloadHealth:        map[string]*models.NamespaceWorkloadHealth{},
 	}
 	healthCacheEnabled := in.conf.KialiInternal.HealthCache.Enabled
 	if healthCacheEnabled {
@@ -208,6 +209,7 @@ func (in *HealthService) GetNamespaceHealth(ctx context.Context, nss []string, c
 			cachedData, found := in.kialiCache.GetHealth(cluster, ns, metricType)
 			if !found {
 				allFromCache = false
+				result.UnavailableNamespaces[ns] = true
 				log.Debugf("health cache miss for cluster=%s namespace=%s, returning unknown status", cluster, ns)
 				for _, ht := range healthTypes {
 					switch ht {
@@ -256,6 +258,7 @@ func (in *HealthService) GetNamespaceHealth(ctx context.Context, nss []string, c
 					health, err := in.GetNamespaceAppHealth(ctx, criteria)
 					if err != nil {
 						log.Warningf("Error computing app health for namespace %s: %v", ns, err)
+						result.UnavailableNamespaces[ns] = true
 						result.AppHealth[ns] = &models.NamespaceAppHealth{}
 					} else {
 						result.AppHealth[ns] = &health
@@ -264,6 +267,7 @@ func (in *HealthService) GetNamespaceHealth(ctx context.Context, nss []string, c
 					health, err := in.GetNamespaceServiceHealth(ctx, criteria)
 					if err != nil {
 						log.Warningf("Error computing service health for namespace %s: %v", ns, err)
+						result.UnavailableNamespaces[ns] = true
 						result.ServiceHealth[ns] = &models.NamespaceServiceHealth{}
 					} else {
 						result.ServiceHealth[ns] = &health
@@ -272,6 +276,7 @@ func (in *HealthService) GetNamespaceHealth(ctx context.Context, nss []string, c
 					health, err := in.GetNamespaceWorkloadHealth(ctx, criteria)
 					if err != nil {
 						log.Warningf("Error computing workload health for namespace %s: %v", ns, err)
+						result.UnavailableNamespaces[ns] = true
 						result.WorkloadHealth[ns] = &models.NamespaceWorkloadHealth{}
 					} else {
 						result.WorkloadHealth[ns] = &health

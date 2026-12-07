@@ -18,7 +18,6 @@ import (
 	meshApi "github.com/kiali/kiali/mesh/api"
 	meshCommon "github.com/kiali/kiali/mesh/config/common"
 	"github.com/kiali/kiali/models"
-	"github.com/kiali/kiali/util"
 )
 
 func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
@@ -55,7 +54,7 @@ func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface
 	if !hasAccessibleControlPlane(summary) {
 		return "No accessible control plane data found for this token. Cannot retrieve mesh status.", http.StatusForbidden
 	}
-	enrichNamespaceHealth(ctx, ki.BusinessLayer, summary.Components.DataPlane.MonitoredNamespaces)
+	enrichNamespaceHealth(ctx, &ki.BusinessLayer.Health, summary.Components.DataPlane.MonitoredNamespaces, string(ki.Conf.HealthConfig.Compute.Duration))
 
 	return summary, http.StatusOK
 }
@@ -346,43 +345,39 @@ func containsIgnoreCase(s, substr string) bool {
 	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
 
-const defaultRateInterval = "10m"
-
-func enrichNamespaceHealth(ctx context.Context, biz *business.Layer, namespaces []MeshSummaryMonitoredNamespace) {
+func enrichNamespaceHealth(ctx context.Context, healthService *business.HealthService, namespaces []MeshSummaryMonitoredNamespace, duration string) {
+	// Namespace names are unique within a cluster, so query each cluster separately.
+	byCluster := make(map[string][]*MeshSummaryMonitoredNamespace)
 	for i := range namespaces {
 		ns := &namespaces[i]
-		criteria := business.NamespaceHealthCriteria{
-			Cluster:        ns.Cluster,
-			IncludeMetrics: true,
-			Namespace:      ns.Name,
-			QueryTime:      util.Clock.Now(),
-			RateInterval:   defaultRateInterval,
+		ns.Health = "UNKNOWN"
+		byCluster[ns.Cluster] = append(byCluster[ns.Cluster], ns)
+	}
+
+	healthTypes := []string{"app", "service", "workload"}
+	for cluster, monitored := range byCluster {
+		names := make([]string, 0, len(monitored))
+		for _, ns := range monitored {
+			names = append(names, ns.Name)
 		}
 
-		worst := "HEALTHY"
-
-		appHealth, err := biz.Health.GetNamespaceAppHealth(ctx, criteria)
+		health, _, err := healthService.GetNamespaceHealth(ctx, names, cluster, healthTypes, duration)
 		if err != nil {
-			ns.Health = "UNKNOWN"
 			continue
 		}
-		worst = mergeStatus(worst, computeHealthFromApps(appHealth))
 
-		svcHealth, err := biz.Health.GetNamespaceServiceHealth(ctx, criteria)
-		if err != nil {
-			ns.Health = "UNKNOWN"
-			continue
+		for _, ns := range monitored {
+			apps := health.AppHealth[ns.Name]
+			services := health.ServiceHealth[ns.Name]
+			workloads := health.WorkloadHealth[ns.Name]
+			if health.UnavailableNamespaces[ns.Name] ||
+				apps == nil || *apps == nil || services == nil || *services == nil || workloads == nil || *workloads == nil {
+				continue
+			}
+
+			worst := mergeStatus(computeHealthFromApps(*apps), computeHealthFromServices(*services))
+			ns.Health = mergeStatus(worst, computeHealthFromWorkloads(*workloads))
 		}
-		worst = mergeStatus(worst, computeHealthFromServices(svcHealth))
-
-		wlHealth, err := biz.Health.GetNamespaceWorkloadHealth(ctx, criteria)
-		if err != nil {
-			ns.Health = "UNKNOWN"
-			continue
-		}
-		worst = mergeStatus(worst, computeHealthFromWorkloads(wlHealth))
-
-		ns.Health = worst
 	}
 }
 

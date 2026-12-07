@@ -8,10 +8,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kiali/kiali/business"
+	"github.com/kiali/kiali/cache"
+	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/mesh"
 	meshCommon "github.com/kiali/kiali/mesh/config/common"
 	"github.com/kiali/kiali/models"
+	"github.com/kiali/kiali/prometheus/internalmetrics"
 )
 
 func makeNode(id, infraType, infraName, cluster, namespace, version string, health interface{}, infraData interface{}) *meshCommon.NodeWrapper {
@@ -300,6 +304,75 @@ func TestWorstHealth(t *testing.T) {
 	assert.Equal(t, kubernetes.ComponentHealthy, worstHealth(kubernetes.ComponentHealthy, kubernetes.ComponentHealthy))
 	assert.Equal(t, kubernetes.ComponentUnhealthy, worstHealth(kubernetes.ComponentHealthy, kubernetes.ComponentUnhealthy))
 	assert.Equal(t, kubernetes.ComponentUnreachable, worstHealth(kubernetes.ComponentUnreachable, kubernetes.ComponentUnhealthy))
+}
+
+type namespaceHealthCache struct {
+	cache.KialiCache
+	entries map[string]*models.CachedHealthData
+	lookups []string
+}
+
+func (c *namespaceHealthCache) GetHealth(cluster, namespace string, _ internalmetrics.HealthType) (*models.CachedHealthData, bool) {
+	key := models.HealthCacheKey(cluster, namespace)
+	c.lookups = append(c.lookups, key)
+	data, found := c.entries[key]
+	return data, found
+}
+
+func TestEnrichNamespaceHealthUsesClusterScopedCache(t *testing.T) {
+	conf := config.NewConfig()
+	conf.KialiInternal.HealthCache.Enabled = true
+	conf.HealthConfig.Compute.Duration = "10m"
+	cachedHealth := &namespaceHealthCache{
+		entries: map[string]*models.CachedHealthData{
+			models.HealthCacheKey("east", "bookinfo"): {
+				AppHealth: models.NamespaceAppHealth{
+					"productpage": {WorkloadStatuses: []*models.WorkloadStatus{{DesiredReplicas: 2, AvailableReplicas: 1}}},
+				},
+				ServiceHealth:  models.NamespaceServiceHealth{},
+				WorkloadHealth: models.NamespaceWorkloadHealth{},
+			},
+			models.HealthCacheKey("west", "bookinfo"): {
+				AppHealth:     models.NamespaceAppHealth{},
+				ServiceHealth: models.NamespaceServiceHealth{},
+				WorkloadHealth: models.NamespaceWorkloadHealth{
+					"productpage": {WorkloadStatus: &models.WorkloadStatus{DesiredReplicas: 1}},
+				},
+			},
+			models.HealthCacheKey("east", "empty"): {
+				AppHealth:      models.NamespaceAppHealth{},
+				ServiceHealth:  models.NamespaceServiceHealth{},
+				WorkloadHealth: models.NamespaceWorkloadHealth{},
+			},
+			models.HealthCacheKey("east", "incomplete"): {
+				ServiceHealth:  models.NamespaceServiceHealth{},
+				WorkloadHealth: models.NamespaceWorkloadHealth{},
+			},
+		},
+	}
+	healthService := business.NewHealthService(nil, conf, cachedHealth, nil, nil)
+	namespaces := []MeshSummaryMonitoredNamespace{
+		{Cluster: "east", Name: "bookinfo"},
+		{Cluster: "west", Name: "bookinfo"},
+		{Cluster: "east", Name: "empty"},
+		{Cluster: "east", Name: "new"},
+		{Cluster: "east", Name: "incomplete"},
+	}
+
+	enrichNamespaceHealth(t.Context(), &healthService, namespaces, string(conf.HealthConfig.Compute.Duration))
+
+	assert.Equal(t, "DEGRADED", namespaces[0].Health)
+	assert.Equal(t, "UNHEALTHY", namespaces[1].Health)
+	assert.Equal(t, "HEALTHY", namespaces[2].Health)
+	assert.Equal(t, "UNKNOWN", namespaces[3].Health)
+	assert.Equal(t, "UNKNOWN", namespaces[4].Health)
+	assert.ElementsMatch(t, []string{
+		models.HealthCacheKey("east", "bookinfo"),
+		models.HealthCacheKey("west", "bookinfo"),
+		models.HealthCacheKey("east", "empty"),
+		models.HealthCacheKey("east", "new"),
+		models.HealthCacheKey("east", "incomplete"),
+	}, cachedHealth.lookups)
 }
 
 func TestComputeHealthFromApps_Healthy(t *testing.T) {
