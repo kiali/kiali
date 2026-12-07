@@ -447,6 +447,27 @@ func TestMultipleHostsPassing(t *testing.T) {
 	emptyValidationTest(t, vals)
 }
 
+func TestOneVirtualServiceWithSeveralHostForms(t *testing.T) {
+	// Knative writes the same service under all three host forms; they
+	// normalize to one host and must not make the VirtualService conflict with
+	// itself.
+	vss := []*networking_v1.VirtualService{
+		buildVirtualServiceMultipleHosts("virtual-1", []string{
+			"reviews.bookinfo",
+			"reviews.bookinfo.svc",
+			"reviews.bookinfo.svc.cluster.local",
+		}),
+	}
+
+	vals := SingleHostChecker{
+		IdentityDomain:  "svc.cluster.local",
+		Namespaces:      []string{"bookinfo"},
+		VirtualServices: vss,
+	}.Check()
+
+	emptyValidationTest(t, vals)
+}
+
 func buildVirtualService(name, host string) *networking_v1.VirtualService {
 	return buildVirtualServiceMultipleHosts(name, []string{host})
 }
