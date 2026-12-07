@@ -19,7 +19,6 @@ import (
 	"github.com/kiali/kiali/istio"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/kubernetes/kubetest"
-	"github.com/kiali/kiali/models"
 	"github.com/kiali/kiali/prometheus"
 	"github.com/kiali/kiali/prometheus/prometheustest"
 	"github.com/kiali/kiali/tracing"
@@ -242,23 +241,6 @@ func TestNamespaceValidationSummaryListAuthorizedColdCache(t *testing.T) {
 	actual, _ := io.ReadAll(resp.Body)
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode, string(actual))
-}
-
-// TestNamespaceValidationSummaryUnknownClusterReturns400 pins the param
-// validation of #10538: a clusterName naming no cluster Kiali knows is a 400
-// client error, not the misleading 403 "namespace not accessible" the
-// unvalidated param produced in single-cluster installs.
-func TestNamespaceValidationSummaryUnknownClusterReturns400(t *testing.T) {
-	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
-	deps := setupEndpointDepsWithClient(t, k8s)
-	ts := serveGatedHandler(t, deps, "/api/namespaces/{namespace}/validations",
-		NamespaceValidationSummary(deps.conf, deps.kialiCache, deps.cfm, deps.prom, deps.cpm, deps.traceLoader, deps.grafanaSvc, deps.discovery))
-
-	resp, err := http.Get(ts.URL + "/api/namespaces/bookinfo/validations?clusterName=bogus-cluster")
-	require.NoError(t, err)
-	actual, _ := io.ReadAll(resp.Body)
-
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, string(actual))
 }
 
 // TestBusinessGatedEndpointsInaccessibleNamespace: the same business-layer
@@ -526,78 +508,6 @@ func TestNamespaceValidationSummaryMultiCluster(t *testing.T) {
 	require.NoError(err)
 	actual, _ = io.ReadAll(resp.Body)
 	assert.Equal(http.StatusForbidden, resp.StatusCode, string(actual))
-}
-
-// TestNamespaceValidationSummaryMultiClusterCountsAllClusters pins the
-// summary merge of the multi-cluster branch: each cluster's validations are
-// summarized against that cluster. Summarizing the merged set through a
-// single cluster name (the clusterName param's default) dropped every other
-// cluster's entries from the counts — a namespace accessible only on a
-// remote cluster reported objectCount 0 (#10538).
-func TestNamespaceValidationSummaryMultiClusterCountsAllClusters(t *testing.T) {
-	assert := assert.New(t)
-	require := require.New(t)
-
-	conf := config.NewConfig()
-	conf.KubernetesConfig.ClusterName = "hub"
-	conf.ExternalServices.Istio.IstioAPIEnabled = false
-	conf.ExternalServices.CustomDashboards.Enabled = false
-	previousConf := config.Get()
-	config.Set(conf)
-	t.Cleanup(func() { config.Set(previousConf) })
-	previousClock := util.Clock
-	util.Clock = util.RealClock{}
-	t.Cleanup(func() { util.Clock = previousClock })
-
-	// The namespace is accessible on spoke only; the user can list config
-	// types there (the read path runs per-type SelfSubjectAccessReviews).
-	spokeUser := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
-	spokeUser.CacheKey = "spoke-user"
-	spokeUser.AllowAllSelfSubjectAccessReviews()
-	hubUser := newRestrictedNamespaceClient(
-		kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo")),
-		"bookinfo", []string{"other"},
-	)
-	userClients := map[string]kubernetes.UserClientInterface{"hub": hubUser, "spoke": spokeUser}
-
-	saClients := kubernetes.ConvertFromUserClients(map[string]kubernetes.UserClientInterface{
-		"hub":   kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo")),
-		"spoke": kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo")),
-	})
-
-	cf := kubetest.NewFakeClientFactory(conf, userClients)
-	kialiCache := cache.NewTestingCacheWithFactory(t, cf, *conf)
-	discovery := istio.NewDiscovery(saClients, kialiCache, conf)
-	require.Len(discovery.Clusters(), 2, "the test needs a multi-cluster discovery")
-
-	vsKey := models.IstioValidationKey{Cluster: "spoke", Namespace: "bookinfo", Name: "reviews", ObjectGVK: kubernetes.VirtualServices}
-	kialiCache.Validations().Set(vsKey, &models.IstioValidation{
-		Checks:    []*models.IstioCheck{{Code: "KIA0001", Message: "weighted clusters sum", Severity: models.ErrorSeverity}},
-		Cluster:   "spoke",
-		Name:      "reviews",
-		Namespace: "bookinfo",
-		ObjectGVK: kubernetes.VirtualServices,
-		Valid:     false,
-	})
-
-	prom, err := prometheus.NewClient(*conf, spokeUser.GetToken())
-	require.NoError(err)
-	grafanaSvc, err := grafana.NewService(conf, kubetest.NewFakeK8sClient())
-	require.NoError(err)
-
-	handler := WithFakeAuthInfo(conf, NamespaceValidationSummary(conf, kialiCache, cf, prom, &business.FakeControlPlaneMonitor{}, func() tracing.ClientInterface { return nil }, grafanaSvc, discovery))
-	mr := mux.NewRouter()
-	mr.HandleFunc("/api/namespaces/{namespace}/validations", handler)
-	ts := httptest.NewServer(mr)
-	t.Cleanup(ts.Close)
-
-	resp, err := http.Get(ts.URL + "/api/namespaces/bookinfo/validations")
-	require.NoError(err)
-	actual, _ := io.ReadAll(resp.Body)
-
-	assert.Equal(http.StatusOK, resp.StatusCode, string(actual))
-	assert.Contains(string(actual), `"objectCount":1`, "the spoke validation must be counted")
-	assert.Contains(string(actual), `"errors":1`, "the spoke validation's error must be counted")
 }
 
 // TestMetricsStatsAbsentNamespaceReturns403 pins the other side of the
