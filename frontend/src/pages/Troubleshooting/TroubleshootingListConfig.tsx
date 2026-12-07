@@ -119,54 +119,59 @@ const FindingResource = ({ item }: { item: TroubleshootingListItem }): React.JSX
   );
 };
 
-const FindingDetails = ({ problem }: { problem: TroubleshootingProblem }): React.JSX.Element => {
-  const detailsLabel = t('Problem details');
+const FindingDetailsBody = ({ problem }: { problem: TroubleshootingProblem }): React.JSX.Element => {
   const impact = isRedundantProblemImpact(problem) ? undefined : problem.impact;
   const checks = problem.checks ?? [];
 
   return (
+    <div className={problemDetailsBodyStyle}>
+      <p>{problem.problem}</p>
+      {impact && (
+        <div>
+          <h3>{t('Impact')}</h3>
+          <p>{impact}</p>
+        </div>
+      )}
+      {checks.length > 0 && (
+        <div>
+          <h3>{t('Validation checks')}</h3>
+          <ul>
+            {checks.map(check => (
+              <li data-test="ai-troubleshooting-check" key={`${check.code}-${check.path ?? ''}-${check.message}`}>
+                <p>{check.message}</p>
+                <p className={problemDetailsMetadataStyle}>
+                  <code>{check.code}</code>
+                  {check.path && (
+                    <>
+                      {' · '}
+                      <code>{check.path}</code>
+                    </>
+                  )}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const FindingDetailsRule = ({ ruleId }: { ruleId: string }): React.JSX.Element => (
+  <p className={problemDetailsMetadataStyle}>
+    <strong>{t('Rule')}</strong> {getRuleDisplayLabel(ruleId)}
+  </p>
+);
+
+const FindingDetails = ({ problem }: { problem: TroubleshootingProblem }): React.JSX.Element => {
+  const detailsLabel = t('Problem details');
+
+  return (
     <Popover
       aria-label={detailsLabel}
-      bodyContent={
-        <div className={problemDetailsBodyStyle}>
-          <p>{problem.problem}</p>
-          {impact && (
-            <div>
-              <h3>{t('Impact')}</h3>
-              <p>{impact}</p>
-            </div>
-          )}
-          {checks.length > 0 && (
-            <div>
-              <h3>{t('Validation checks')}</h3>
-              <ul>
-                {checks.map(check => (
-                  <li data-test="ai-troubleshooting-check" key={`${check.code}-${check.path ?? ''}-${check.message}`}>
-                    <p>{check.message}</p>
-                    <p className={problemDetailsMetadataStyle}>
-                      <code>{check.code}</code>
-                      {check.path && (
-                        <>
-                          {' · '}
-                          <code>{check.path}</code>
-                        </>
-                      )}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      }
+      bodyContent={<FindingDetailsBody problem={problem} />}
       closeBtnAriaLabel={t('Close')}
-      footerContent={
-        problem.ruleId ? (
-          <p className={problemDetailsMetadataStyle}>
-            <strong>{t('Rule')}</strong> {getRuleDisplayLabel(problem.ruleId)}
-          </p>
-        ) : undefined
-      }
+      footerContent={problem.ruleId ? <FindingDetailsRule ruleId={problem.ruleId} /> : undefined}
       hasAutoWidth
       headerComponent="h2"
       headerContent={detailsLabel}

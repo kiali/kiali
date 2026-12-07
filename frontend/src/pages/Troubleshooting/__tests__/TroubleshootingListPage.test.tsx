@@ -360,7 +360,7 @@ describe('TroubleshootingListPage', () => {
     expect(details.queryByRole('heading', { name: 'Validation checks' })).not.toBeInTheDocument();
   });
 
-  it('shows validation messages above their code and optional path', async () => {
+  it('builds validation details on open and shows messages above their code and optional path', async () => {
     const problem = {
       ...sampleProblems[0],
       checks: [
@@ -369,13 +369,16 @@ describe('TroubleshootingListPage', () => {
       ],
       ruleId: 'istio-validation-failed'
     };
+    const mapChecks = rstest.spyOn(problem.checks, 'map');
     (API.getAITroubleshooting as Mock).mockResolvedValue({ data: [problem] });
 
     renderListPage();
     await screen.findByText(problem.title);
-    fireEvent.click(screen.getByRole('button', { name: 'Problem details' }));
+    expect(mapChecks).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Problem details' }));
     const details = within(await screen.findByRole('dialog', { name: 'Problem details' }));
+    expect(mapChecks).toHaveBeenCalled();
     expect(details.getByRole('heading', { name: 'Validation checks' })).toBeInTheDocument();
     expect(details.queryByRole('heading', { name: 'Impact' })).not.toBeInTheDocument();
     const [subsetCheck, hostCheck] = details.getAllByRole('listitem');
