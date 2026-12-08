@@ -1,7 +1,13 @@
 import { test, expect } from '../../fixtures/kialiFixtures';
 import { getAuthStrategy } from '../../utils/auth-strategy';
-import { playwrightCredentials, submitOpenShiftLoginForm, loginOpenShift } from '../../utils/openshift-auth';
-import { smokeAndCoreCaching } from '../../utils/suite-tags';
+import {
+  clusterCredentials,
+  completeOpenShiftLoginForm,
+  loginOpenShift,
+  playwrightCredentials,
+  submitOpenShiftLoginForm
+} from '../../utils/openshift-auth';
+import { multiClusterOnly, smokeAndCoreCaching } from '../../utils/suite-tags';
 
 /**
  * Login smoke tests need a clean browser context (no storageState from auth.setup).
@@ -95,6 +101,30 @@ test.describe('Kiali login', () => {
 
     await expect(page.getByText('Openshift authentication failed.')).toBeVisible({ timeout: 60_000 });
     await expect(page).toHaveURL(/openshift_error/, { timeout: 60_000 });
+  });
+
+  test('Login to two different openshift clusters', multiClusterOnly, async ({ page }) => {
+    const strategy = await getAuthStrategy(page);
+    test.skip(strategy !== 'openshift', 'Two-cluster login requires openshift auth (primary-remote CI is anonymous)');
+
+    await loginOpenShift(page, playwrightCredentials());
+    await expect(page).toHaveURL(/overview/, { timeout: 60_000 });
+
+    const dropdown = page.getByTestId('user-dropdown');
+    await dropdown.click();
+    for (const cluster of ['east', 'west']) {
+      await expect(dropdown.getByText(cluster).first()).toBeVisible();
+    }
+
+    if ((await dropdown.getAttribute('aria-expanded')) === 'false') {
+      await dropdown.click();
+    }
+    await dropdown.getByText('Login to west').click();
+
+    // Cluster switch lands on the west cluster's IdP page; submit the form
+    // without navigating, or the OAuth flow restarts on the east cluster.
+    await completeOpenShiftLoginForm(page, clusterCredentials('west'));
+    await expect(page).toHaveURL(/overview/, { timeout: 120_000 });
   });
 
   test('An expiring session should show a pop up to renew', smokeAndCoreCaching, async ({ page }) => {

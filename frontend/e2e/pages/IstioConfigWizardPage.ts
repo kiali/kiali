@@ -30,6 +30,22 @@ export class IstioConfigWizardPage extends BasePage {
     await expect(this.page.locator(`input[id="${id}"]`)).toHaveAttribute('aria-invalid', 'false');
   }
 
+  /** Gateway address input in IPAddress mode (K8sGateway wizard). */
+  async checkIpAddressValidation(id: string): Promise<void> {
+    await this.page.locator(`input[id="${id}"]`).fill('invalid');
+    await expect(this.page.locator(`input[id="${id}"]`)).toHaveAttribute('aria-invalid', 'true');
+    await this.page.locator(`input[id="${id}"]`).fill('192.168.1.1');
+    await expect(this.page.locator(`input[id="${id}"]`)).toHaveAttribute('aria-invalid', 'false');
+  }
+
+  /** Gateway address input in Hostname mode (K8sGateway wizard). */
+  async checkHostnameAddressValidation(id: string): Promise<void> {
+    await this.page.locator(`input[id="${id}"]`).fill('bookinfo-istio-system');
+    await expect(this.page.locator(`input[id="${id}"]`)).toHaveAttribute('aria-invalid', 'true');
+    await this.page.locator(`input[id="${id}"]`).fill('example.com');
+    await expect(this.page.locator(`input[id="${id}"]`)).toHaveAttribute('aria-invalid', 'false');
+  }
+
   async addServerToServerList(): Promise<void> {
     await this.page.locator('button[name="addServer"]').click();
   }
