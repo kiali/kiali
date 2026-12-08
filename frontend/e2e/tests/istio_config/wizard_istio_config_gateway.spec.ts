@@ -52,23 +52,29 @@ test.describe('Istio Config wizard: K8s Gateway API', () => {
   test('Create a K8s Gateway with an address', core2, async ({ istioConfigPage, istioConfigWizardPage }) => {
     const addressGatewayName = 'k8sgwaddress';
     deleteK8sGateway(addressGatewayName, namespace);
-    await istioConfigPage.clickCreateIstioConfigAction('K8sGateway');
-    await istioConfigWizardPage.expectConfigWizard('Create K8sGateway');
-    await istioConfigWizardPage.addListener();
-    await istioConfigWizardPage.typesInInput('name', addressGatewayName);
-    await istioConfigWizardPage.typesInInput('addName_0', 'default');
-    await istioConfigWizardPage.typesInInput('addHostname_0', 'website.com');
-    await istioConfigWizardPage.typesInInput('addPort_0', '8080');
-    await istioConfigWizardPage.addHostname();
-    await istioConfigWizardPage.checkIpAddressValidation('addValue_0');
-    await istioConfigWizardPage.chooseModeFromSelect('Hostname', 'addType_0');
-    await istioConfigWizardPage.checkHostnameAddressValidation('addValue_0');
-    await istioConfigWizardPage.chooseModeFromSelect('IPAddress', 'addType_0');
-    await istioConfigWizardPage.typesInInput('addValue_0', '192.168.1.1');
-    await istioConfigWizardPage.previewConfiguration();
-    await istioConfigWizardPage.expectPreviewContains('192.168.1.1');
-    await istioConfigWizardPage.createIstioConfig();
-    await istioConfigPage.expectObjectListed('K8sGateway', addressGatewayName, namespace);
+    try {
+      await istioConfigPage.clickCreateIstioConfigAction('K8sGateway');
+      await istioConfigWizardPage.expectConfigWizard('Create K8sGateway');
+      await istioConfigWizardPage.addListener();
+      await istioConfigWizardPage.typesInInput('name', addressGatewayName);
+      await istioConfigWizardPage.typesInInput('addName_0', 'default');
+      await istioConfigWizardPage.typesInInput('addHostname_0', 'website.com');
+      await istioConfigWizardPage.typesInInput('addPort_0', '8080');
+      await istioConfigWizardPage.addHostname();
+      await istioConfigWizardPage.checkIpAddressValidation('addValue_0');
+      await istioConfigWizardPage.chooseModeFromSelect('Hostname', 'addType_0');
+      await istioConfigWizardPage.checkHostnameAddressValidation('addValue_0');
+      await istioConfigWizardPage.chooseModeFromSelect('IPAddress', 'addType_0');
+      await istioConfigWizardPage.typesInInput('addValue_0', '192.168.1.1');
+      await istioConfigWizardPage.previewConfiguration();
+      await istioConfigWizardPage.expectPreviewContains('192.168.1.1');
+      await istioConfigWizardPage.createIstioConfig();
+      await istioConfigPage.expectObjectListed('K8sGateway', addressGatewayName, namespace);
+    } finally {
+      // The gateway is unique to this scenario; remove it on success and failure
+      // alike, while this test still holds the bookinfo routing lock.
+      deleteK8sGateway(addressGatewayName, namespace);
+    }
   });
 
   test('Create a K8s Gateway HTTPS scenario', core2, async ({ istioConfigPage, istioConfigWizardPage }) => {
