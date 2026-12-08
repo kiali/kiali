@@ -211,8 +211,9 @@ Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.
   Done: scripts moved to `hack/istio/demos/`.
 - [ ] `token` auth in `auth.setup.ts` (KinD/Jenkins token CI).
 - [ ] OSSMC tranche (`sidebar_navigation`, `@skip-ossmc` run strategy under kiosk, plugin sync).
-- [ ] Playwright smoke GitHub workflow (`integration-tests-frontend-playwright.yml`) — no
+- [x] Playwright smoke GitHub workflow (`integration-tests-frontend-playwright.yml`) — no
   `combined-report.xml` artifact upload (other Playwright workflows have JUnit).
+  Done: `junit-frontend-playwright-smoke-report` artifact added.
 - [ ] React fiber reads in `graphTopology.ts` / `meshTopology.ts` (TODO #9712).
 ## CI / pipelines
 
@@ -265,7 +266,7 @@ Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.
 ## Action items
 - [ ] Port or permanently defer **Login to two different openshift clusters** with tracked issue
 - [x] Relocate `hack/istio/cypress/` demo hook scripts used by `e2e/utils/demoApps.ts`
-- [ ] Upload JUnit from Playwright smoke workflow (`integration-tests-frontend-playwright.yml`)
+- [x] Upload JUnit from Playwright smoke workflow (`integration-tests-frontend-playwright.yml`)
 - [ ] Replace remaining React fiber reads in `graphTopology.ts` with `data-test` / DOM attributes
   (PR #10220 TODO)
 - [ ] Extract the duplicated React-fiber boilerplate (`getReactFiber` / `getComponentName` /

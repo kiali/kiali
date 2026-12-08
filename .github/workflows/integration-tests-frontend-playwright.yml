@@ -88,6 +88,14 @@ jobs:
     - name: Run Playwright smoke integration tests
       run: hack/run-integration-tests.sh --test-suite playwright-smoke $(if [ -n "${{ inputs.istio_version }}" ]; then echo "--istio-version ${{ inputs.istio_version }}"; fi) $(if [ -n "${{ inputs.sail_operator_git_ref }}" ]; then echo "--sail-operator-git-ref ${{ inputs.sail_operator_git_ref }}"; fi) $(if [ -n "${{ inputs.sail }}" ]; then echo "--sail ${{ inputs.sail }}"; fi)
 
+    - name: Upload test results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: junit-frontend-playwright-smoke-report
+        path: frontend/playwright/results/combined-report.xml
+        if-no-files-found: warn
+
     - name: Get debug info when integration tests fail
       if: failure()
       run: |
