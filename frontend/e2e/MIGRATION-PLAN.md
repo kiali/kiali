@@ -269,11 +269,12 @@ Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.
 - [x] Upload JUnit from Playwright smoke workflow (`integration-tests-frontend-playwright.yml`)
 - [ ] Replace remaining React fiber reads in `graphTopology.ts` with `data-test` / DOM attributes
   (PR #10220 TODO)
-- [ ] Extract the duplicated React-fiber boilerplate (`getReactFiber` / `getComponentName` /
+- [x] Extract the duplicated React-fiber boilerplate (`getReactFiber` / `getComponentName` /
   `getStateFromFiber`, ~120 lines in `graphTopology.ts` and `meshTopology.ts`) into a shared
-  `utils/reactFiber.ts`. **Deferred**: `page.evaluate()` only accepts one serializable argument,
-  so the helpers cannot be passed in — a `page.addInitScript()`-attached `window.__kialiFiber`
-  (or similar) is needed; bundle with the DOM-hook migration above so it is written once.
+  `utils/reactFiber.ts`. Done via `ensureReactFiberHelpers()`: a self-contained `page.evaluate`
+  callback installs `window.__kialiFiber` (idempotent, per-document — no `addInitScript` timing
+  constraints), and the topology callbacks read it as a global. The fiber walk itself remains
+  (TODO #9712 DOM hooks).
 - [ ] Implement `token` auth strategy in `auth.setup.ts` (`openid` done for external-kiali)
 - [ ] Create `cleanup` fixture (`cleanup.trackNamespace()`) for demo mutation teardown (PR #10195
   pattern)
