@@ -207,7 +207,8 @@ Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.
 
 ### Infra / cutover blockers (not missing `.feature` ports)
 
-- [ ] `demoApps.ts` still shells out to `hack/istio/cypress/*.sh` — relocate before Cypress removal.
+- [x] `demoApps.ts` still shells out to `hack/istio/cypress/*.sh` — relocate before Cypress removal.
+  Done: scripts moved to `hack/istio/demos/`.
 - [ ] `token` auth in `auth.setup.ts` (KinD/Jenkins token CI).
 - [ ] OSSMC tranche (`sidebar_navigation`, `@skip-ossmc` run strategy under kiosk, plugin sync).
 - [ ] Playwright smoke GitHub workflow (`integration-tests-frontend-playwright.yml`) — no
@@ -263,7 +264,7 @@ Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.
 
 ## Action items
 - [ ] Port or permanently defer **Login to two different openshift clusters** with tracked issue
-- [ ] Relocate `hack/istio/cypress/` demo hook scripts used by `e2e/utils/demoApps.ts`
+- [x] Relocate `hack/istio/cypress/` demo hook scripts used by `e2e/utils/demoApps.ts`
 - [ ] Upload JUnit from Playwright smoke workflow (`integration-tests-frontend-playwright.yml`)
 - [ ] Replace remaining React fiber reads in `graphTopology.ts` with `data-test` / DOM attributes
   (PR #10220 TODO)

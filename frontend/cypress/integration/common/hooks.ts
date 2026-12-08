@@ -32,7 +32,7 @@ const install_demoapp = (demoapp: string): void => {
     deletion = '--delete';
   }
 
-  cy.exec(`../hack/istio/cypress/${demoapp}-status.sh`, { failOnNonZeroExit: false, timeout: 120000 }).then(result => {
+  cy.exec(`../hack/istio/demos/${demoapp}-status.sh`, { failOnNonZeroExit: false, timeout: 120000 }).then(result => {
     cy.log(result.stdout);
 
     if (result.exitCode === 0) {
@@ -41,7 +41,7 @@ const install_demoapp = (demoapp: string): void => {
       cy.log(`${demoapp} demo app is either broken or not present. Installing now.`);
       cy.log(`Detecting pod architecture.`);
 
-      cy.exec('../hack/istio/cypress/get-node-architecture.sh', { failOnNonZeroExit: false }).then(result => {
+      cy.exec('../hack/istio/demos/get-node-architecture.sh', { failOnNonZeroExit: false }).then(result => {
         if (result.exitCode === 0) {
           const arch: string = result.stdout;
           cy.log(`Installing apps on ${arch} architecture.`);
