@@ -24,6 +24,7 @@ import (
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/graph"
+	graphAPI "github.com/kiali/kiali/graph/api"
 	graphCommon "github.com/kiali/kiali/graph/config/common"
 	"github.com/kiali/kiali/handlers/authentication"
 	"github.com/kiali/kiali/kubernetes"
@@ -961,11 +962,7 @@ func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 	promAPI := &prometheustest.PromAPIMock{}
-	promAPI.On("Query", mock.Anything, mock.MatchedBy(func(query string) bool {
-		return strings.Contains(query, "istio_requests_total{") &&
-			strings.Contains(query, `source_workload_namespace="bookinfo"`) &&
-			strings.Contains(query, "grpc_response_status,response_flags")
-	}), mock.Anything).Return(model.Vector{{
+	requests := model.Vector{{
 		Metric: model.Metric{
 			"destination_canonical_revision": "v1",
 			"destination_canonical_service":  "reviews",
@@ -985,7 +982,18 @@ func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
 			"source_workload_namespace":      "bookinfo",
 		},
 		Value: 1,
-	}})
+	}}
+	promAPI.On("Query", mock.Anything, mock.MatchedBy(func(query string) bool {
+		return strings.Contains(query, "istio_requests_total{") &&
+			strings.Contains(query, `source_workload_namespace="bookinfo"`) &&
+			strings.Contains(query, "grpc_response_status,response_flags")
+	}), mock.Anything).Return(requests)
+	policyMetric := requests[0].Metric.Clone()
+	policyMetric["source_principal"] = "unknown"
+	policyMetric["destination_principal"] = "unknown"
+	promAPI.On("Query", mock.Anything, mock.MatchedBy(func(query string) bool {
+		return strings.Contains(query, "connection_security_policy") && strings.Contains(query, `source_workload_namespace="bookinfo"`)
+	}), mock.Anything).Return(model.Vector{{Metric: policyMetric, Value: 1}})
 	promAPI.On("Query", mock.Anything, mock.Anything, mock.Anything).Return(model.Vector{})
 	prom := &prometheustest.PromClientMock{}
 	prom.On("API").Return(promAPI)
@@ -1034,8 +1042,28 @@ func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
 	require.Equal(t, queryCount+histogramQueries, withLatency)
 
 	conf.KialiInternal.Troubleshooting.GraphTraffic.CacheTimeout = 0
-	scan()
+	policyMetric["connection_security_policy"] = "none"
+	plaintext = scan()
+	require.Len(t, plaintext, 1)
+	require.Equal(t, RuleSecurityPlaintextEdge, plaintext[0].RuleID)
+	assert.Contains(t, plaintext[0].Target, "productpage")
+	assert.Contains(t, plaintext[0].Target, "reviews")
 	promAPI.AssertNumberOfCalls(t, "Query", queryCount+2*withLatency)
+
+	// A regular graph request reports the same measured plaintext on the productpage → reviews edge.
+	graphReq := httptest.NewRequest(http.MethodGet, "/api/namespaces/graph?namespaces=bookinfo&graphType=versionedApp&appenders=securityPolicy", nil).WithContext(ki.Request.Context())
+	graphOpts := graph.NewOptions(graphReq, businessLayer, conf)
+	code, payload, _ := graphAPI.GraphNamespaces(graphReq.Context(), businessLayer, prom, graphOpts)
+	require.Equal(t, http.StatusOK, code)
+	edges := payload.(graphCommon.Config).Elements.Edges
+	require.Len(t, edges, 1)
+	assert.Equal(t, "0", edges[0].Data.IsMTLS)
+
+	for _, label := range []model.LabelName{"source_principal", "destination_principal"} {
+		delete(policyMetric, label)
+		require.Empty(t, scan(), "a policy sample missing %s must be skipped", label)
+		policyMetric[label] = "unknown"
+	}
 }
 
 func TestTrafficGraphProblems_RecoversFromNewOptionsPanic(t *testing.T) {

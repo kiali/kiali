@@ -85,12 +85,13 @@ const columns = (isMultiCluster: boolean): SortableTh[] => {
 };
 
 const LockIcon = (props: { mTLS?: number }): React.ReactElement => {
-  const msg = props.mTLS ? t('{{percent}} % of mTLS traffic', { percent: props.mTLS }) : t('mTLS is disabled');
+  const hasMTLS = Number(props.mTLS) > 0;
+  const msg = hasMTLS ? t('{{percent}} % of mTLS traffic', { percent: props.mTLS }) : t('mTLS is disabled');
 
   return (
     <Tooltip position={TooltipPosition.top} content={msg}>
       <>
-        {props.mTLS ? (
+        {hasMTLS ? (
           <KialiIcon.MtlsLock className={lockIconStyle} />
         ) : (
           <KialiIcon.MtlsUnlock className={lockIconStyle} />
