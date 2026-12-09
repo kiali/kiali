@@ -72,6 +72,19 @@ func namespaceFindings(namespaceProblem Problem, critical, warnings []Problem) [
 	return problems
 }
 
+// partitionFindingsBySeverity splits deep-scan findings so warning-only causes
+// do not suppress the namespace-level aggregate (see namespaceFindings).
+func partitionFindingsBySeverity(findings []Problem) (critical, warnings []Problem) {
+	for _, p := range findings {
+		if p.Severity == SeverityCritical {
+			critical = append(critical, p)
+			continue
+		}
+		warnings = append(warnings, p)
+	}
+	return critical, warnings
+}
+
 // unhealthyNamespace is one data-plane namespace whose services, workloads, apps, and Argo apps are listed together.
 type unhealthyNamespace struct {
 	Cluster          string

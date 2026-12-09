@@ -274,7 +274,8 @@ func dataPlaneProblems(
 			Namespace: ns.Name,
 			Type:      ResourceTypeNamespace,
 		}
-		problems = append(problems, namespaceFindings(nsProb, found[i], nil)...)
+		critical, warnings := partitionFindingsBySeverity(found[i])
+		problems = append(problems, namespaceFindings(nsProb, critical, warnings)...)
 	}
 	problems = append(problems, buildZtunnelProblems(dp.Ztunnel, cluster, multiCluster, seenTargets)...)
 	return problems

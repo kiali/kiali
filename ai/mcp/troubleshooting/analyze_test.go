@@ -195,6 +195,57 @@ func TestNamespaceFindings(t *testing.T) {
 	assert.Equal(t, SeverityWarning, warningsOnly[1].Severity)
 }
 
+func TestPartitionFindingsBySeverity_KeepsNamespaceWhenOnlyWarnings(t *testing.T) {
+	namespaceProb := newProblemWithSeverity(
+		"dp-kubernetes-bookinfo-ns",
+		CategoryDataPlane,
+		RuleDataPlaneNamespaceUnhealthy,
+		`Namespace "bookinfo" is DEGRADED`,
+		"Namespace: bookinfo",
+		"health is DEGRADED",
+		"namespace is degraded",
+		SeverityWarning,
+	)
+	warning := newProblemWithSeverity(
+		"dp-kubernetes-bookinfo-workload-ratings-v1-proxy",
+		CategoryDataPlane,
+		RuleMeshProxyVersion,
+		"Proxy version differs from control plane",
+		"Workload: bookinfo/ratings-v1",
+		"proxy version mismatch",
+		"proxy may be outdated",
+		SeverityWarning,
+	)
+	critical := newProblem(
+		"dp-kubernetes-bookinfo-workload-ratings-v1",
+		CategoryDataPlane,
+		RuleDataPlaneResourceUnhealthy,
+		"Workload is Unhealthy",
+		"Workload: bookinfo/ratings-v1",
+		"health is Unhealthy",
+		"workload is not healthy",
+	)
+
+	// Mixed findings must be split — stuffing warnings into the critical slot
+	// would suppress the namespace DEGRADED aggregate.
+	crit, warns := partitionFindingsBySeverity([]Problem{warning})
+	assert.Empty(t, crit)
+	require.Len(t, warns, 1)
+	kept := namespaceFindings(namespaceProb, crit, warns)
+	require.Len(t, kept, 2)
+	assert.Equal(t, namespaceProb.ID, kept[0].ID)
+	assert.Equal(t, warning.ID, kept[1].ID)
+
+	crit, warns = partitionFindingsBySeverity([]Problem{critical, warning})
+	require.Len(t, crit, 1)
+	require.Len(t, warns, 1)
+	replaced := namespaceFindings(namespaceProb, crit, warns)
+	require.Len(t, replaced, 2)
+	assert.Equal(t, critical.ID, replaced[0].ID)
+	assert.Equal(t, warning.ID, replaced[1].ID)
+	assert.NotEqual(t, namespaceProb.ID, replaced[0].ID)
+}
+
 func TestIstioProblemsFromTargets(t *testing.T) {
 	targets := []istioObjectTarget{
 		{Group: "networking.istio.io", Kind: "DestinationRule", Name: "details", Namespace: "bookinfo", Version: "v1"},
