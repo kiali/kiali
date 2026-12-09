@@ -26,7 +26,7 @@ func Execute(ki *mcputil.KialiInterface, args map[string]any) (any, int) {
 		}
 	}
 
-	result, code := get_mesh_status.Execute(ki, args)
+	result, code := get_mesh_status.ForTroubleshooting(ki, clusterName, namespace)
 	if code != http.StatusOK {
 		return result, code
 	}
