@@ -100,7 +100,7 @@ type namespaceMetadata struct {
 
 type trafficEdgeInput struct {
 	Health          string
-	MTLS            bool
+	MTLS            *bool // nil = no security-policy telemetry (unknown); false = known non-100% mTLS
 	Protocol        string
 	ResponseTimeMs  int
 	Source          string
@@ -109,6 +109,16 @@ type trafficEdgeInput struct {
 	Target          string
 	TargetCluster   string
 	TargetNamespace string
+}
+
+// mtlsFromGraphPercent maps graph edge isMTLS percentages to a tri-state pointer.
+// Empty/omitted means SecurityPolicyAppender had no connection_security_policy data.
+func mtlsFromGraphPercent(isMTLS string) *bool {
+	if strings.TrimSpace(isMTLS) == "" {
+		return nil
+	}
+	v := isMTLS == "100"
+	return &v
 }
 
 // analyzeMonitoredNamespaces lists unhealthy or misconfigured resources for each namespace in parallel.
@@ -1584,7 +1594,7 @@ func trafficEdgesFromGraph(cfg graphCommon.Config) []trafficEdgeInput {
 		}
 		edges = append(edges, trafficEdgeInput{
 			Health:          e.HealthStatus,
-			MTLS:            e.IsMTLS == "100",
+			MTLS:            mtlsFromGraphPercent(e.IsMTLS),
 			Protocol:        e.Traffic.Protocol,
 			ResponseTimeMs:  responseTime,
 			Source:          sourceName,
@@ -1794,8 +1804,8 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 			trafficProblems = append(trafficProblems, p)
 		}
 
-		// 4. Plaintext traffic between internal mesh nodes
-		if !edge.MTLS && !strings.EqualFold(edge.Source, "unknown") && !strings.EqualFold(edge.Target, "unknown") {
+		// 4. Plaintext traffic between internal mesh nodes (only when mTLS telemetry is present).
+		if edge.MTLS != nil && !*edge.MTLS && !strings.EqualFold(edge.Source, "unknown") && !strings.EqualFold(edge.Target, "unknown") {
 			p := newProblemWithSeverity(
 				securityPlaintextEdgeID(clusterID, edgeScope, edge.Source, edge.Target, targetClusterID, edge.TargetNamespace),
 				CategorySecurity,

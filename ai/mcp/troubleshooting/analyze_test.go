@@ -563,6 +563,8 @@ func TestProblemsFromAmbientAnalysis(t *testing.T) {
 	assert.Equal(t, "extensions.istio.io", problems[1].IstioObject.Group)
 }
 
+func boolPtr(v bool) *bool { return &v }
+
 func TestProblemsFromTrafficGraph(t *testing.T) {
 	graphResp := get_mesh_traffic_graph.CompactGraphResponse{
 		Errors: map[string]string{
@@ -571,7 +573,7 @@ func TestProblemsFromTrafficGraph(t *testing.T) {
 		Traffic: []get_mesh_traffic_graph.CompactEdge{
 			{
 				Health:         "Failure",
-				MTLS:           false,
+				MTLS:           boolPtr(false),
 				Protocol:       "http",
 				ResponseTimeMs: 240,
 				Source:         "productpage (v1)",
@@ -580,7 +582,7 @@ func TestProblemsFromTrafficGraph(t *testing.T) {
 			},
 			{
 				Health:         "Healthy",
-				MTLS:           true,
+				MTLS:           boolPtr(true),
 				Protocol:       "http",
 				ResponseTimeMs: 1450,
 				Source:         "reviews (v3)",
@@ -588,14 +590,14 @@ func TestProblemsFromTrafficGraph(t *testing.T) {
 			},
 			{
 				Health:   "Healthy",
-				MTLS:     false,
+				MTLS:     boolPtr(false),
 				Protocol: "tcp",
 				Source:   "ratings (v1)",
 				Target:   "BlackHoleCluster",
 			},
 			{
 				Health:   "Healthy",
-				MTLS:     false,
+				MTLS:     boolPtr(false),
 				Protocol: "http",
 				Source:   "details (v1)",
 				Target:   "PassthroughCluster",
@@ -646,7 +648,7 @@ func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
 	edges := []trafficEdgeInput{
 		{
 			Health:          "Failure",
-			MTLS:            false,
+			MTLS:            boolPtr(false),
 			Protocol:        "http",
 			Source:          "productpage (v1)",
 			SourceCluster:   "Kubernetes",
@@ -677,7 +679,7 @@ func TestProblemsFromTrafficEdges_SeparatesSameNamesAcrossClusters(t *testing.T)
 	}
 	edge := func(source, target string) *graphCommon.EdgeWrapper {
 		return &graphCommon.EdgeWrapper{
-			Data: &graphCommon.EdgeData{HealthStatus: "Failure", Source: source, Target: target},
+			Data: &graphCommon.EdgeData{HealthStatus: "Failure", IsMTLS: "0", Source: source, Target: target},
 		}
 	}
 	cfg := graphCommon.Config{Elements: graphCommon.Elements{
@@ -726,6 +728,7 @@ func TestProblemsFromTrafficEdges_SeparatesSameNamesAcrossClusters(t *testing.T)
 func TestProblemsFromTrafficEdges_SeparatesEndpointNamespaces(t *testing.T) {
 	payments := trafficEdgeInput{
 		Health:          "Failure",
+		MTLS:            boolPtr(false),
 		Source:          "frontend",
 		SourceCluster:   "east",
 		SourceNamespace: "prod",
@@ -767,7 +770,7 @@ func TestProblemsFromTrafficEdges_SeparatesEndpointNamespaces(t *testing.T) {
 func TestProblemsFromTrafficEdges_UsesDestinationWhenSourceClusterIsUnknown(t *testing.T) {
 	edges := []trafficEdgeInput{{
 		Health:          "Failure",
-		MTLS:            true,
+		MTLS:            boolPtr(true),
 		Source:          "productpage",
 		SourceCluster:   graph.Unknown,
 		SourceNamespace: "frontend",
@@ -780,6 +783,34 @@ func TestProblemsFromTrafficEdges_UsesDestinationWhenSourceClusterIsUnknown(t *t
 	require.Len(t, traffic, 1)
 	assert.Equal(t, "west", traffic[0].Cluster)
 	assert.Equal(t, "bookinfo", traffic[0].Namespace)
+}
+
+func TestProblemsFromTrafficEdges_UnknownMTLSIsNotPlaintext(t *testing.T) {
+	edges := []trafficEdgeInput{
+		{
+			Health:          "Healthy",
+			MTLS:            nil, // no security-policy telemetry
+			Protocol:        "http",
+			Source:          "productpage (v1)",
+			SourceNamespace: "bookinfo",
+			Target:          "reviews (v2)",
+			TargetNamespace: "bookinfo",
+		},
+		{
+			Health:          "Healthy",
+			MTLS:            boolPtr(false),
+			Protocol:        "http",
+			Source:          "reviews (v2)",
+			SourceNamespace: "bookinfo",
+			Target:          "ratings (v1)",
+			TargetNamespace: "bookinfo",
+		},
+	}
+	_, plaintext, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, 0, edges, nil)
+	require.Len(t, plaintext, 1)
+	assert.Equal(t, RuleSecurityPlaintextEdge, plaintext[0].RuleID)
+	assert.Contains(t, plaintext[0].Target, "reviews (v2)")
+	assert.Contains(t, plaintext[0].Target, "ratings (v1)")
 }
 
 func TestBuildZtunnelProblems_IncludesUnreadyPods(t *testing.T) {
@@ -979,9 +1010,9 @@ func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
 	promAPI.AssertNumberOfCalls(t, "Query", 0)
 
 	conf.KialiInternal.Troubleshooting.GraphTraffic.Enabled = true
+	// Request metrics without connection_security_policy leave IsMTLS unset → unknown, not plaintext.
 	plaintext := scan()
-	require.Len(t, plaintext, 1)
-	assert.Equal(t, RuleSecurityPlaintextEdge, plaintext[0].RuleID)
+	require.Empty(t, plaintext)
 	queryCount := len(promAPI.Calls)
 	require.Positive(t, queryCount)
 	for _, query := range promAPI.Calls {
@@ -1046,7 +1077,7 @@ func TestMultiClusterIDs_IncludeClusterName(t *testing.T) {
 	edges := []trafficEdgeInput{
 		{
 			Health:          "Failure",
-			MTLS:            false,
+			MTLS:            boolPtr(false),
 			Protocol:        "http",
 			Source:          "productpage (v1)",
 			SourceNamespace: "bookinfo",

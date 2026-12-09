@@ -4,9 +4,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	graphCommon "github.com/kiali/kiali/graph/config/common"
 )
+
+// mtlsFromGraphPercent maps graph edge isMTLS percentages to a tri-state pointer.
+// Empty/omitted means SecurityPolicyAppender had no connection_security_policy data.
+func mtlsFromGraphPercent(isMTLS string) *bool {
+	if strings.TrimSpace(isMTLS) == "" {
+		return nil
+	}
+	v := isMTLS == "100"
+	return &v
+}
 
 func TransformGraph(graphRaw json.RawMessage, graphType string, namespaces []string, healthSummary *MeshHealthSummary, errors map[string]string) CompactGraphResponse {
 	resp := CompactGraphResponse{
@@ -58,11 +69,6 @@ func TransformGraph(graphRaw json.RawMessage, graphType string, namespaces []str
 			protocol = e.Traffic.Protocol
 		}
 
-		mtls := false
-		if e.IsMTLS == "100" {
-			mtls = true
-		}
-
 		responseTime := 0
 		if e.ResponseTime != "" {
 			if v, err := strconv.Atoi(e.ResponseTime); err == nil {
@@ -72,7 +78,7 @@ func TransformGraph(graphRaw json.RawMessage, graphType string, namespaces []str
 
 		resp.Traffic = append(resp.Traffic, CompactEdge{
 			Health:         e.HealthStatus,
-			MTLS:           mtls,
+			MTLS:           mtlsFromGraphPercent(e.IsMTLS),
 			Protocol:       protocol,
 			ResponseTimeMs: responseTime,
 			Source:         sourceName,
