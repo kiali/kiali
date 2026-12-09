@@ -58,7 +58,7 @@ test.describe('AI chatbot toggle and theme', () => {
       await aiChatbotPage.expectToggleVisible();
 
       await aiChatbotPage.toggle().hover();
-      await expect(page.locator('.pf-v6-c-tooltip__content')).toContainText('Chatbot is not allowed for this user');
+      await expect(page.getByRole('tooltip')).toContainText('Chatbot is not allowed for this user');
 
       await aiChatbotPage.clickToggle();
       await aiChatbotPage.expectClosed();

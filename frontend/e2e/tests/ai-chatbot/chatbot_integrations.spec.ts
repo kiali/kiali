@@ -63,11 +63,11 @@ test.describe('AI chatbot integrations with Troubleshooting and Notifications', 
 
   test('The notification drawer closes when the AI chatbot opens', aiChatbotOnly, async ({ page, aiChatbotPage }) => {
     await page.getByTestId('notifications-badge').first().click();
-    const drawer = page.locator('.pf-v6-c-page__drawer > .pf-v6-c-drawer');
-    await expect(drawer).toHaveClass(/pf-m-expanded/);
+    const notificationsHeading = page.getByRole('heading', { name: 'Notifications', exact: true });
+    await expect(notificationsHeading).toBeVisible();
 
     await aiChatbotPage.clickToggle();
     await aiChatbotPage.expectOpen();
-    await expect(drawer).not.toHaveClass(/pf-m-expanded/);
+    await expect(notificationsHeading).toHaveCount(0);
   });
 });

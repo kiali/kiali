@@ -72,9 +72,9 @@ export class AiChatbotPage extends BasePage {
   }
 
   async clickToggle(): Promise<void> {
-    const drawerExpanded = await this.page.locator('.pf-v6-c-page__drawer > .pf-v6-c-drawer.pf-m-expanded').count();
-    if (drawerExpanded > 0) {
-      // Notification drawer covers the fixed toggle button; dispatch DOM click to test mutual exclusion.
+    // Notification drawer covers the fixed toggle; dispatch a DOM click when it is open.
+    const notificationsOpen = await this.page.getByRole('heading', { name: 'Notifications', exact: true }).isVisible();
+    if (notificationsOpen) {
       await this.toggle().dispatchEvent('click');
     } else {
       await this.toggle().click();
@@ -103,21 +103,20 @@ export class AiChatbotPage extends BasePage {
   }
 
   async ensureLightTheme(): Promise<void> {
-    const html = this.page.locator('html');
-    if (await html.evaluate(el => el.classList.contains('pf-v6-theme-dark'))) {
+    if ((await this.getBySel('ai-chatbot-toggle-icon-dark').count()) > 0) {
       await this.setColorSchemeViaPreferences('Light');
     }
-    await expect(html).not.toHaveClass(/pf-v6-theme-dark/);
+    await this.expectLightThemeToggleIcon();
   }
 
   // The masthead theme toggle buttons were replaced by the Preferences modal
   // (user dropdown -> Preferences -> Color scheme).
   private async setColorSchemeViaPreferences(colorScheme: 'Dark' | 'Light'): Promise<void> {
-    await this.page.locator('[data-test="user-dropdown"]').getByRole('button').click();
+    await this.page.getByTestId('user-dropdown').getByRole('button').click();
     await this.getBySel('preferences').click();
     const modal = this.getBySel('preferences-modal');
     await expect(modal).toBeVisible();
-    await modal.locator('[data-test="color-scheme-select"]').click();
+    await modal.getByTestId('color-scheme-select').click();
     // Options carry a description, so match on the label fragment rather than the full accessible name.
     await this.page.getByRole('option', { name: colorScheme }).click();
     await this.getBySel('preferences-close').click();
@@ -126,12 +125,12 @@ export class AiChatbotPage extends BasePage {
 
   async switchToDarkTheme(): Promise<void> {
     await this.setColorSchemeViaPreferences('Dark');
-    await expect(this.page.locator('html')).toHaveClass(/pf-v6-theme-dark/);
+    await this.expectDarkThemeToggleIcon();
   }
 
   async switchToLightTheme(): Promise<void> {
     await this.setColorSchemeViaPreferences('Light');
-    await expect(this.page.locator('html')).not.toHaveClass(/pf-v6-theme-dark/);
+    await this.expectLightThemeToggleIcon();
   }
 
   async expectLightThemeToggleIcon(): Promise<void> {
@@ -153,13 +152,8 @@ export class AiChatbotPage extends BasePage {
   }
 
   async expectResizableInlineDrawer(): Promise<void> {
-    const drawerPanel = this.getBySel('ai-chatbot-drawer');
-    const drawer = drawerPanel.locator(
-      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " pf-v6-c-drawer ")][1]'
-    );
-    await expect(drawer).toHaveClass(/pf-m-inline/);
-    await expect(drawer).toHaveClass(/pf-m-expanded/);
-    await expect(drawerPanel.locator('.pf-v6-c-drawer__splitter')).toBeAttached();
+    await expect(this.getBySel('ai-chatbot-drawer')).toBeVisible();
+    await expect(this.page.getByRole('separator', { name: 'Resize' })).toBeAttached();
   }
 
   async sendMessage(
@@ -286,12 +280,7 @@ export class AiChatbotPage extends BasePage {
   async selectSecondProvider(providerName = SECOND_PROVIDER_NAME): Promise<void> {
     await this.openAiSettings();
     await this.aiSettingsMenu().getByTestId('chatbot-model-selector').click();
-    await this.page
-      .locator('.pf-v6-c-menu__group')
-      .filter({ has: this.page.locator('.pf-v6-c-menu__group-title', { hasText: providerName }) })
-      .locator('button.pf-v6-c-menu__item')
-      .first()
-      .click();
+    await this.page.getByRole('group', { name: providerName }).getByRole('option').first().click();
   }
 
   async expectHeaderShowsProvider(providerName: string): Promise<void> {
@@ -305,15 +294,15 @@ export class AiChatbotPage extends BasePage {
   async expectRunningToolLabel(toolName: string): Promise<void> {
     const card = this.toolResponseCard(toolName);
     await expect(card).toBeVisible();
-    await expect(card).toContainText(toolName);
-    await expect(card.locator('.pf-v6-c-spinner')).toBeVisible();
+    await expect(card).toContainText(`Running ${toolName}`);
   }
 
   async expectCompletedToolLabel(toolName: string): Promise<void> {
     const card = this.toolResponseCard(toolName);
     await expect(card).toBeVisible();
     await expect(card).toContainText(toolName);
-    await expect(card.locator('.pf-v6-c-spinner')).toHaveCount(0);
+    await expect(card).not.toContainText(`Running ${toolName}`);
+    await expect(card).toContainText('Completed');
   }
 
   async expectErrorToolLabel(toolName: string): Promise<void> {
@@ -414,19 +403,20 @@ export class AiChatbotPage extends BasePage {
   }
 
   async expectDangerErrorAlert(): Promise<void> {
-    await expect(this.chatbotVisible().locator('.pf-v6-c-alert.pf-m-danger')).toBeVisible();
+    // PF Alert titles render as headings (not role="alert").
+    await expect(this.chatbotVisible().getByRole('heading', { name: 'Error querying Kiali AI' })).toBeVisible();
   }
 
   async expectTroubleshootModeSwitchVisible(): Promise<void> {
-    await expect(this.chatbotVisible().locator('label[for="chatbot-troubleshoot-mode"]')).toBeVisible();
-    await expect(this.chatbotVisible()).toContainText('Troubleshoot mode');
+    await expect(this.troubleshootModeSwitch()).toBeVisible();
+    await expect(this.chatbotVisible().getByText('Troubleshoot mode')).toBeVisible();
   }
 
   async selectInteractionMode(mode: 'ask' | 'troubleshoot'): Promise<void> {
     const wantTroubleshoot = mode === 'troubleshoot';
     const sw = this.troubleshootModeSwitch();
     if ((await sw.isChecked()) !== wantTroubleshoot) {
-      await this.chatbotVisible().locator('label[for="chatbot-troubleshoot-mode"]').click();
+      await this.chatbotVisible().getByText('Troubleshoot mode').click();
     }
     await this.expectInteractionMode(mode);
   }
