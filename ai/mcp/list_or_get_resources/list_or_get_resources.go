@@ -14,11 +14,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/business"
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
+	"github.com/kiali/kiali/handlers/authentication"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/log"
 	"github.com/kiali/kiali/models"
@@ -33,10 +35,10 @@ var argoCDApplicationGVR = schema.GroupVersionResource{
 	Version:  "v1alpha1",
 }
 
-var dynamicClientCache sync.Map // map[clusterName]dynamic.Interface
+var saDynamicClientCache sync.Map // map[clusterName]dynamic.Interface
 
-func getOrCreateDynamicClient(clientFactory kubernetes.ClientFactory, clusterName string) (dynamic.Interface, error) {
-	if cached, ok := dynamicClientCache.Load(clusterName); ok {
+func getOrCreateSADynamicClient(clientFactory kubernetes.ClientFactory, clusterName string) (dynamic.Interface, error) {
+	if cached, ok := saDynamicClientCache.Load(clusterName); ok {
 		return cached.(dynamic.Interface), nil
 	}
 
@@ -44,22 +46,25 @@ func getOrCreateDynamicClient(clientFactory kubernetes.ClientFactory, clusterNam
 	if saClient == nil {
 		return nil, fmt.Errorf("no SA client available for cluster %q", clusterName)
 	}
-	restConfig := saClient.ClusterInfo().ClientConfig
-	if restConfig == nil {
-		return nil, fmt.Errorf("no REST config available for cluster %q", clusterName)
+	client, err := newArgoCDDynamicClient(saClient)
+	if err != nil {
+		return nil, err
+	}
+	actual, _ := saDynamicClientCache.LoadOrStore(clusterName, client)
+	return actual.(dynamic.Interface), nil
+}
+
+func newArgoCDDynamicClient(client kubernetes.ClientInterface) (dynamic.Interface, error) {
+	cluster := client.ClusterInfo()
+	if cluster.ClientConfig == nil {
+		return nil, fmt.Errorf("no REST config available for cluster %q", cluster.Name)
 	}
 	// Copy the shared config and apply the live-call request timeout: this dynamic client
 	// serves per-request reads, and the shared config never carries the timeout (it also
 	// feeds the informers, where a timeout would kill watches).
-	timeoutConfig := rest.CopyConfig(restConfig)
+	timeoutConfig := rest.CopyConfig(cluster.ClientConfig)
 	kubernetes.ApplyRequestTimeout(timeoutConfig, config.Get())
-	client, err := dynamic.NewForConfig(timeoutConfig)
-	if err != nil {
-		return nil, err
-	}
-
-	actual, _ := dynamicClientCache.LoadOrStore(clusterName, client)
-	return actual.(dynamic.Interface), nil
+	return dynamic.NewForConfig(timeoutConfig)
 }
 
 func getArgoCDAppDetail(ctx context.Context, dynClient dynamic.Interface, name, namespace, cluster string) (interface{}, int) {
@@ -73,21 +78,23 @@ func getArgoCDAppDetail(ctx context.Context, dynClient dynamic.Interface, name, 
 	return TransformArgoCDAppDetail(result.Object, cluster), http.StatusOK
 }
 
-// ArgoCDApplicationLister lists applications in a namespace already authorized by the caller.
+// ArgoCDApplicationLister lists applications visible to the user in one monitored namespace.
 type ArgoCDApplicationLister func(namespace string) ArgoCDAppListResponse
 
-// NewArgoCDApplicationLister checks discovery before any namespace reads. Callers can reuse
-// the lister for the rest of the scan. A nil lister means no application reads can proceed.
+// NewArgoCDApplicationLister checks discovery once and reuses the caller's cluster
+// credentials for all namespace lists in this scan.
 func NewArgoCDApplicationLister(ctx context.Context, factory kubernetes.ClientFactory, cluster string) ArgoCDApplicationLister {
-	if ctx.Err() != nil {
+	authInfos, _ := authentication.GetAuthInfoContext(ctx).(map[string]*api.AuthInfo)
+	authInfo := authInfos[cluster]
+	if ctx.Err() != nil || authInfo == nil {
 		return nil
 	}
-	saClient := factory.GetSAClient(cluster)
-	if saClient == nil {
+	userClient, err := factory.GetClient(authInfo, cluster)
+	if err != nil || userClient == nil {
 		return nil
 	}
 
-	resources, err := kubernetes.ServerResourcesForGroupVersion(ctx, saClient.Kube().Discovery(), argoCDApplicationGVR.GroupVersion().String())
+	resources, err := kubernetes.ServerResourcesForGroupVersion(ctx, userClient.Kube().Discovery(), argoCDApplicationGVR.GroupVersion().String())
 	if ctx.Err() != nil || k8serrors.IsNotFound(err) {
 		return nil
 	}
@@ -101,7 +108,7 @@ func NewArgoCDApplicationLister(ctx context.Context, factory kubernetes.ClientFa
 		log.Debugf("ArgoCD Application discovery in cluster %q failed; trying namespace-scoped lists: %v", cluster, err)
 	}
 
-	client, err := getOrCreateDynamicClient(factory, cluster)
+	client, err := newArgoCDDynamicClient(userClient)
 	if err != nil {
 		log.Debugf("Could not create ArgoCD Application client for cluster %q: %v", cluster, err)
 		return nil
@@ -150,7 +157,7 @@ func executeArgoCDApplication(kialiInterface *mcputil.KialiInterface, namespaces
 		}
 	}
 
-	dynClient, dynErr := getOrCreateDynamicClient(kialiInterface.ClientFactory, clusterName)
+	dynClient, dynErr := getOrCreateSADynamicClient(kialiInterface.ClientFactory, clusterName)
 	if dynErr != nil {
 		return "ArgoCD Application resources could not be queried. " +
 			"Please ensure ArgoCD is installed and the Kiali service account has permission to read Application CRDs.", http.StatusOK
