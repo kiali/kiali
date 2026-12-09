@@ -22,12 +22,16 @@ const workload = 'sleep';
 test.describe('Sidecar injection', () => {
   test.describe.configure({ mode: 'serial' });
   // workloads_health.spec.ts (same core-2 project, workers=2) also scales this deployment.
-  useBookinfoRoutingLockPerTest();
+  // Read-only preconditions run before the lock so a hung API call cannot
+  // starve the lock for other workers.
+  useBookinfoRoutingLockPerTest(async request => {
+    ensureDemoApp('sleep');
+    test.skip(!(await isIstioInjectionUiEnabled(request)), 'Sidecar injection UI is disabled in Kiali config');
+  });
 
   test.describe('Namespace sidecar injection', () => {
-    test.beforeEach(async ({ page, request }) => {
-      ensureDemoApp('sleep');
-      test.skip(!(await isIstioInjectionUiEnabled(request)), 'Sidecar injection UI is disabled in Kiali config');
+    // Mutating setup; runs after the lock is acquired.
+    test.beforeEach(async ({ page }) => {
       await clearNamespaceInjection(page, namespace);
     });
 
@@ -92,11 +96,6 @@ test.describe('Sidecar injection', () => {
   });
 
   test.describe('Workload sidecar injection', () => {
-    test.beforeEach(async ({ request }) => {
-      ensureDemoApp('sleep');
-      test.skip(!(await isIstioInjectionUiEnabled(request)), 'Sidecar injection UI is disabled in Kiali config');
-    });
-
     test(
       'Override the default policy for automatic sidecar injection by enabling it in a workload',
       core2,
