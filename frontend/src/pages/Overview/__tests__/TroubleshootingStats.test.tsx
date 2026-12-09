@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Mock } from '@rstest/core';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
@@ -59,10 +59,8 @@ describe('TroubleshootingStats', () => {
     invalidateTroubleshootingScans();
   });
 
-  it('loads troubleshooting scan on mount and refreshes on refreshTick', async () => {
-    (API.getAITroubleshooting as Mock)
-      .mockResolvedValueOnce({ data: [makeProblem('svc-1', 'critical')] })
-      .mockResolvedValueOnce({ data: [makeProblem('svc-1', 'critical'), makeProblem('svc-2', 'warning')] });
+  it('loads troubleshooting scan on mount and ignores Overview refresh ticks', async () => {
+    (API.getAITroubleshooting as Mock).mockResolvedValue({ data: [makeProblem('svc-1', 'critical')] });
 
     const store = createStore(testReducer);
     render(
@@ -77,13 +75,32 @@ describe('TroubleshootingStats', () => {
     expect(screen.queryByTestId('overview-troubleshooting-warning')).not.toBeInTheDocument();
     expect(API.getAITroubleshooting).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      triggerRefresh();
-    });
+    triggerRefresh();
 
     await waitFor(() => {
-      expect(API.getAITroubleshooting).toHaveBeenCalledTimes(2);
+      expect(API.getAITroubleshooting).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('reloads the scan from the error Try again control', async () => {
+    (API.getAITroubleshooting as Mock)
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ data: [makeProblem('svc-1', 'critical'), makeProblem('svc-2', 'warning')] });
+
+    const store = createStore(testReducer);
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <TroubleshootingStats />
+        </MemoryRouter>
+      </Provider>
+    );
+
+    expect(await screen.findByText('Troubleshooting problems could not be loaded')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+
+    expect(await screen.findByTestId('overview-troubleshooting-critical')).toHaveTextContent('1');
     expect(await screen.findByTestId('overview-troubleshooting-warning')).toHaveTextContent('1');
+    expect(API.getAITroubleshooting).toHaveBeenCalledTimes(2);
   });
 });
