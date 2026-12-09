@@ -11,14 +11,12 @@ import {
 import { TroubleshootingLink } from 'pages/Troubleshooting/TroubleshootingLink';
 import { loadTroubleshootingScan } from 'services/AiTroubleshooting';
 import { t } from 'utils/I18nUtils';
-import { isOSSMC, OSSM_CONSOLE } from 'utils/NavigationUtils';
 import { OverviewCardErrorState, OverviewCardLoadingState } from './OverviewCardState';
 import { cardBodyStyle, cardStyle, iconStyle, linkStyle, statItemStyle, statsContainerStyle } from './OverviewStyles';
 import { classes } from 'typestyle';
 import { kialiStyle } from 'styles/StyleUtils';
 
-const troubleshootingHref = (): string =>
-  isOSSMC() ? `/${OSSM_CONSOLE}/${Paths.TROUBLESHOOTING}` : `/${Paths.TROUBLESHOOTING}`;
+const troubleshootingHref = (): string => `/${Paths.TROUBLESHOOTING}`;
 
 // Icon-only healthy state: match the ~36px digit line box of other cards, no left digit offset.
 const healthyOnlyStyle = kialiStyle({

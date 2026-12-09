@@ -2,7 +2,7 @@ import { serverConfig, setServerConfig } from 'config/ServerConfig';
 import type { TroubleshootingProblem } from 'types/Chatbot';
 import { parseTroubleshootingTarget } from '../partitionTroubleshooting';
 import type { TroubleshootingResourceLink } from '../troubleshootingResourceLink';
-import { getTroubleshootingResourceLink, toOssmcConsoleUrl } from '../troubleshootingResourceLink';
+import { getTroubleshootingResourceLink } from '../troubleshootingResourceLink';
 
 const time = { duration: 300, refresh: 60000 };
 
@@ -17,11 +17,11 @@ const makeProblem = (overrides: Partial<TroubleshootingProblem>): Troubleshootin
   ...overrides
 });
 
-const linkFor = (problem: TroubleshootingProblem, isOssmc = false): TroubleshootingResourceLink | undefined =>
-  getTroubleshootingResourceLink(problem, parseTroubleshootingTarget(problem), { ...time, isOssmc });
+const linkFor = (problem: TroubleshootingProblem): TroubleshootingResourceLink | undefined =>
+  getTroubleshootingResourceLink(problem, parseTroubleshootingTarget(problem), time);
 
 describe('getTroubleshootingResourceLink', () => {
-  it('returns an Istio object config link for Kiali and OSSMC', () => {
+  it('returns an Istio object config link', () => {
     const problem = makeProblem({
       category: 'istio_objects',
       id: 'istio-bookinfo-gateway-bookinfo-gateway',
@@ -51,11 +51,6 @@ describe('getTroubleshootingResourceLink', () => {
       label: 'View IstioObject',
       to: '/namespaces/bookinfo/istio/networking.istio.io/v1/Gateway/bookinfo-gateway'
     });
-    expect(linkFor(problem, true)).toEqual({
-      dataTest: 'ai-troubleshooting-view-resource',
-      label: 'View IstioObject',
-      to: '/k8s/ns/bookinfo/networking.istio.io~v1~Gateway/bookinfo-gateway/ossmconsole'
-    });
   });
 
   it('returns workload, service, application, namespace, pod, and observability mesh links', () => {
@@ -79,13 +74,12 @@ describe('getTroubleshootingResourceLink', () => {
           namespace: 'bookinfo',
           resource: { kind: 'Deployment', name: 'details-v1', namespace: 'bookinfo', type: 'workload' },
           target: 'Workload (Deployment): bookinfo/details-v1'
-        }),
-        true
+        })
       )
     ).toEqual({
       dataTest: 'ai-troubleshooting-view-resource',
       label: 'View Workload',
-      to: '/k8s/ns/bookinfo/deployments/details-v1/ossmconsole'
+      to: '/namespaces/bookinfo/workloads/details-v1?type=Deployment&duration=300&refresh=60000'
     });
 
     expect(
@@ -106,21 +100,6 @@ describe('getTroubleshootingResourceLink', () => {
       linkFor(
         makeProblem({
           namespace: 'bookinfo',
-          resource: { kind: 'Service', name: 'details', namespace: 'bookinfo', type: 'service' },
-          target: 'Service: bookinfo/details'
-        }),
-        true
-      )
-    ).toEqual({
-      dataTest: 'ai-troubleshooting-view-resource',
-      label: 'View Service',
-      to: '/k8s/ns/bookinfo/services/details/ossmconsole'
-    });
-
-    expect(
-      linkFor(
-        makeProblem({
-          namespace: 'bookinfo',
           resource: { kind: 'Application', name: 'details', namespace: 'bookinfo', type: 'app' },
           target: 'Application: bookinfo/details'
         })
@@ -129,21 +108,6 @@ describe('getTroubleshootingResourceLink', () => {
       dataTest: 'ai-troubleshooting-view-resource',
       label: 'View Application',
       to: '/namespaces/bookinfo/applications/details?duration=300&refresh=60000'
-    });
-
-    expect(
-      linkFor(
-        makeProblem({
-          namespace: 'bookinfo',
-          resource: { kind: 'Application', name: 'details', namespace: 'bookinfo', type: 'app' },
-          target: 'Application: bookinfo/details'
-        }),
-        true
-      )
-    ).toEqual({
-      dataTest: 'ai-troubleshooting-view-resource',
-      label: 'View Application',
-      to: '/ossmconsole/applications/bookinfo/details?duration=300&refresh=60000'
     });
 
     expect(
@@ -164,30 +128,14 @@ describe('getTroubleshootingResourceLink', () => {
       linkFor(
         makeProblem({
           namespace: 'bookinfo',
-          resource: { kind: 'Namespace', name: 'bookinfo', namespace: 'bookinfo', type: 'namespace' },
-          target: 'Namespace: bookinfo'
-        }),
-        true
-      )
-    ).toEqual({
-      dataTest: 'ai-troubleshooting-view-resource',
-      label: 'View Namespace',
-      to: '/k8s/cluster/projects/bookinfo/ossmconsole'
-    });
-
-    expect(
-      linkFor(
-        makeProblem({
-          namespace: 'bookinfo',
           resource: { kind: 'Pod', name: 'reviews-v2-pod', namespace: 'bookinfo', type: 'pod' },
           target: 'Pod: bookinfo/reviews-v2-pod'
-        }),
-        true
+        })
       )
     ).toEqual({
       dataTest: 'ai-troubleshooting-view-resource',
       label: 'View Pod',
-      to: '/k8s/ns/bookinfo/pods/reviews-v2-pod/ossmconsole'
+      to: '/namespaces/bookinfo/workloads/reviews-v2-pod?type=Pod&duration=300&refresh=60000'
     });
 
     expect(
@@ -210,13 +158,12 @@ describe('getTroubleshootingResourceLink', () => {
           category: 'observability_stack',
           resource: { kind: 'ObservabilityComponent', name: 'Grafana', type: 'observability' },
           target: 'Grafana'
-        }),
-        true
+        })
       )
     ).toEqual({
       dataTest: 'ai-troubleshooting-view-mesh',
       label: 'View Mesh',
-      to: '/ossmconsole/mesh?meshKiali=true&meshLayout=dagre&duration=300&refresh=60000'
+      to: '/mesh?meshKiali=true&meshLayout=dagre&duration=300&refresh=60000'
     });
   });
 
@@ -256,12 +203,10 @@ describe('multicluster troubleshooting resource links', () => {
   });
 
   const remoteResources: Array<{
-    consolePath: string;
     overrides: Partial<TroubleshootingProblem>;
     standalonePath: string;
   }> = [
     {
-      consolePath: '/k8s/ns/bookinfo/networking.istio.io~v1~Gateway/gateway/ossmconsole',
       overrides: {
         istioObject: {
           group: 'networking.istio.io',
@@ -274,35 +219,30 @@ describe('multicluster troubleshooting resource links', () => {
       standalonePath: '/namespaces/bookinfo/istio/networking.istio.io/v1/Gateway/gateway'
     },
     {
-      consolePath: '/k8s/ns/bookinfo/deployments/reviews-v2/ossmconsole',
       overrides: {
         resource: { kind: 'Deployment', name: 'reviews-v2', namespace: 'bookinfo', type: 'workload' }
       },
       standalonePath: '/namespaces/bookinfo/workloads/reviews-v2'
     },
     {
-      consolePath: '/k8s/ns/bookinfo/pods/reviews-v2-pod/ossmconsole',
       overrides: {
         resource: { kind: 'Pod', name: 'reviews-v2-pod', namespace: 'bookinfo', type: 'pod' }
       },
       standalonePath: '/namespaces/bookinfo/workloads/reviews-v2-pod'
     },
     {
-      consolePath: '/k8s/ns/bookinfo/services/reviews/ossmconsole',
       overrides: {
         resource: { kind: 'Service', name: 'reviews', namespace: 'bookinfo', type: 'service' }
       },
       standalonePath: '/namespaces/bookinfo/services/reviews'
     },
     {
-      consolePath: '/ossmconsole/applications/bookinfo/reviews',
       overrides: {
         resource: { kind: 'Application', name: 'reviews', namespace: 'bookinfo', type: 'app' }
       },
       standalonePath: '/namespaces/bookinfo/applications/reviews'
     },
     {
-      consolePath: '/k8s/cluster/projects/bookinfo/ossmconsole',
       overrides: {
         resource: { kind: 'Namespace', name: 'bookinfo', namespace: 'bookinfo', type: 'namespace' }
       },
@@ -310,28 +250,11 @@ describe('multicluster troubleshooting resource links', () => {
     }
   ];
 
-  it.each(remoteResources)(
-    'keeps the finding cluster for $standalonePath',
-    ({ consolePath, overrides, standalonePath }) => {
-      const problem = makeProblem({ ...overrides, cluster: 'west' });
-      const standaloneUrl = new URL(linkFor(problem)?.to ?? '/', 'http://localhost');
-      const consoleUrl = new URL(linkFor(problem, true)?.to ?? '/', 'http://localhost');
+  it.each(remoteResources)('keeps the finding cluster for $standalonePath', ({ overrides, standalonePath }) => {
+    const problem = makeProblem({ ...overrides, cluster: 'west' });
+    const standaloneUrl = new URL(linkFor(problem)?.to ?? '/', 'http://localhost');
 
-      expect(standaloneUrl.pathname).toBe(standalonePath);
-      expect(standaloneUrl.searchParams.get('clusterName')).toBe('west');
-      expect(consoleUrl.pathname).toBe(consolePath);
-      expect(consoleUrl.searchParams.get('clusterName')).toBe('west');
-    }
-  );
-});
-
-describe('toOssmcConsoleUrl', () => {
-  it('maps overview and graph/namespaces paths', () => {
-    expect(toOssmcConsoleUrl('/overview?refresh=60000&duration=300')).toBe(
-      '/ossmconsole/overview?refresh=60000&duration=300'
-    );
-    expect(toOssmcConsoleUrl('/graph/namespaces?namespaces=bookinfo&duration=300')).toBe(
-      '/ossmconsole/graph?namespaces=bookinfo&duration=300'
-    );
+    expect(standaloneUrl.pathname).toBe(standalonePath);
+    expect(standaloneUrl.searchParams.get('clusterName')).toBe('west');
   });
 });

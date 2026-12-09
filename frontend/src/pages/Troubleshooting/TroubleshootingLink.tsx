@@ -1,7 +1,5 @@
 import * as React from 'react';
-import { Link } from 'react-router';
 import { KialiLink } from 'components/Link/KialiLink';
-import { isOSSMC } from 'utils/NavigationUtils';
 
 type TroubleshootingLinkProps = {
   children: React.ReactNode;
@@ -11,20 +9,11 @@ type TroubleshootingLinkProps = {
 
 /**
  * Resource links on the troubleshooting page.
- * OSSMC already has Console paths, so skip kiosk postMessage and use the Console router.
+ * Uses KialiLink so OSSMC parent kiosk mode receives Kiali paths and rewrites them
+ * with plugin `resolveConsoleUrl` (same as other in-app links).
  */
-export const TroubleshootingLink: React.FC<TroubleshootingLinkProps> = ({ children, dataTest, to }) => {
-  if (isOSSMC()) {
-    return (
-      <Link data-test={dataTest} to={to}>
-        {children}
-      </Link>
-    );
-  }
-
-  return (
-    <KialiLink dataTest={dataTest} to={to}>
-      {children}
-    </KialiLink>
-  );
-};
+export const TroubleshootingLink: React.FC<TroubleshootingLinkProps> = ({ children, dataTest, to }) => (
+  <KialiLink dataTest={dataTest} to={to}>
+    {children}
+  </KialiLink>
+);
