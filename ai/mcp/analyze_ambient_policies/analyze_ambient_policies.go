@@ -207,6 +207,7 @@ func analyzeNamespace(ctx context.Context, kialiInterface *mcputil.KialiInterfac
 			Summary:         fmt.Sprintf("Error: failed to get Istio configs: %v", err),
 		}
 	}
+	kialiInterface.BusinessLayer.IstioConfig.FilterByUserListRBAC(ctx, clusterName, istioConfigs)
 
 	// Analyze all config types
 	analyzedPolicies := make([]AnalyzedPolicy, 0)
