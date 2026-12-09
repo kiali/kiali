@@ -207,6 +207,17 @@ export async function mockTroubleshootingScan(
   });
 }
 
+/** Rewrites `/api/config` so Overview/nav honor `troubleshootingEnabled`. */
+export async function mockTroubleshootingEnabled(page: Page, enabled: boolean): Promise<void> {
+  await page.unroute('**/api/config');
+  await page.route('**/api/config', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.troubleshootingEnabled = enabled;
+    await route.fulfill({ response, json: body });
+  });
+}
+
 export type AiUsageApiCapture = {
   clusterRequests: Array<{ limit?: string; request?: string; window?: string }>;
   userRequests: Array<{ request?: string }>;

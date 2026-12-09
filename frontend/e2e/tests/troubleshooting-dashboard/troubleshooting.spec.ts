@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from '../../fixtures/kialiFixtures';
-import { mockAiDashboardApis, mockTroubleshootingScan } from '../../utils/aiChatbotHelpers';
+import { mockAiDashboardApis, mockTroubleshootingEnabled, mockTroubleshootingScan } from '../../utils/aiChatbotHelpers';
 import { expectPathname, gotoConsolePage } from '../../utils/navigation';
 import { troubleshootingDashboardOnly } from '../../utils/suite-tags';
 
@@ -147,6 +147,30 @@ test.describe('Kiali Troubleshooting Dashboard', () => {
 
       await page.getByTestId('overview-troubleshooting-view-link').click();
       await expectPathname(page, /\/(console|ossmconsole)\/troubleshooting$/);
+    }
+  );
+
+  test(
+    'Overview top-row card spans shrink when Troubleshooting is enabled',
+    troubleshootingDashboardOnly,
+    async ({ page, overviewPage }) => {
+      await mockTroubleshootingEnabled(page, true);
+      await overviewPage.open();
+
+      await expect(page.locator('#troubleshooting')).toBeVisible();
+      await overviewPage.expectTopRowSpansWithTroubleshooting();
+    }
+  );
+
+  test(
+    'Overview top-row card spans restore when Troubleshooting is disabled',
+    troubleshootingDashboardOnly,
+    async ({ page, overviewPage }) => {
+      await mockTroubleshootingEnabled(page, false);
+      await overviewPage.open();
+
+      await expect(page.locator('#troubleshooting')).toHaveCount(0);
+      await overviewPage.expectTopRowSpansWithoutTroubleshooting();
     }
   );
 

@@ -58,6 +58,44 @@ export class OverviewPage extends BasePage {
     return this.getBySel('apps-card');
   }
 
+  private istioConfigsCard(): Locator {
+    return this.getBySel('istio-configs-card');
+  }
+
+  private troubleshootingCard(): Locator {
+    return this.getBySel('overview-troubleshooting-card');
+  }
+
+  private gridItemFor(card: Locator): Locator {
+    return card.locator(
+      'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " pf-v6-l-grid__item ")][1]'
+    );
+  }
+
+  private async expectGridSpan(card: Locator, span: number): Promise<void> {
+    const gridItem = this.gridItemFor(card);
+    await expect(gridItem).toBeVisible();
+    const className = (await gridItem.getAttribute('class')) ?? '';
+    expect(className.split(/\s+/)).toContain(`pf-m-${span}-col`);
+  }
+
+  async expectTopRowSpansWithTroubleshooting(): Promise<void> {
+    await expect(this.troubleshootingCard()).toBeVisible();
+    await this.expectGridSpan(this.clustersCard(), 2);
+    await this.expectGridSpan(this.controlPlanesCard(), 2);
+    await this.expectGridSpan(this.dataPlanesCard(), 4);
+    await this.expectGridSpan(this.istioConfigsCard(), 2);
+    await this.expectGridSpan(this.troubleshootingCard(), 2);
+  }
+
+  async expectTopRowSpansWithoutTroubleshooting(): Promise<void> {
+    await expect(this.troubleshootingCard()).toHaveCount(0);
+    await this.expectGridSpan(this.clustersCard(), 2);
+    await this.expectGridSpan(this.controlPlanesCard(), 2);
+    await this.expectGridSpan(this.dataPlanesCard(), 5);
+    await this.expectGridSpan(this.istioConfigsCard(), 3);
+  }
+
   async waitForServiceInsightsApis(): Promise<void> {
     await Promise.all([
       this.page.waitForResponse(

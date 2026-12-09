@@ -142,7 +142,7 @@ export const IstioConfigStats: React.FC = () => {
   };
 
   return (
-    <Card className={cardStyle}>
+    <Card className={cardStyle} data-test="istio-configs-card">
       <CardHeader>
         <CardTitle>
           {t('Istio configs')}

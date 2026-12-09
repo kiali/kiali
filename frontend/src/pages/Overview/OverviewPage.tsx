@@ -33,6 +33,7 @@ const secondRowItemStyle = kialiStyle({
 
 export const OverviewPage: React.FC = () => {
   const loaded = useManualRefreshState();
+  const troubleshootingEnabled = serverConfig.troubleshootingEnabled !== false;
 
   return (
     <div className={overviewPageStyle}>
@@ -58,15 +59,15 @@ export const OverviewPage: React.FC = () => {
               <ControlPlaneStats />
             </GridItem>
 
-            <GridItem span={4}>
+            <GridItem span={troubleshootingEnabled ? 4 : 5}>
               <DataPlaneStats />
             </GridItem>
 
-            <GridItem span={2}>
+            <GridItem span={troubleshootingEnabled ? 2 : 3}>
               <IstioConfigStats />
             </GridItem>
 
-            {serverConfig.troubleshootingEnabled !== false && (
+            {troubleshootingEnabled && (
               <GridItem span={2}>
                 <TroubleshootingStats />
               </GridItem>
