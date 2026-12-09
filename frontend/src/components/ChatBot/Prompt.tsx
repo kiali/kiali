@@ -52,6 +52,8 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
 
   const [streamController, setStreamController] = React.useState(() => new AbortController());
   const isStreaming = !!chatHistory.last()?.get('isStreaming');
+  // Mode-crossing InteractAI drafts must not delete the backend conversation until send.
+  const deferredConversationRestartRef = React.useRef(false);
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const promptTextareaMaxHeightPx = React.useMemo(() => {
@@ -142,16 +144,9 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
     [chatContext, dispatch, query, syncMessageBarTextareaLayout]
   );
 
-  // A mode change cannot continue the previous backend conversation.
-  const restartConversationForMode = React.useCallback(
-    (mode: ChatInteractionMode): boolean => {
-      if (mode === interactionMode) {
-        return false;
-      }
-      if (chatHistory.size === 0) {
-        dispatch(ChatAIActions.setInteractionMode({ interactionMode: mode }));
-        return false;
-      }
+  // Wipe local history and delete the backend conversation for a mode boundary.
+  const wipeConversationForMode = React.useCallback(
+    (mode: ChatInteractionMode): void => {
       streamController.abort();
       if (conversationID !== '') {
         API.deleteChatConversations(conversationID).catch(() => {});
@@ -167,10 +162,26 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
           }
         })
       );
+    },
+    [conversationID, dispatch, streamController]
+  );
+
+  // A mode change cannot continue the previous backend conversation.
+  const restartConversationForMode = React.useCallback(
+    (mode: ChatInteractionMode): boolean => {
+      deferredConversationRestartRef.current = false;
+      if (mode === interactionMode) {
+        return false;
+      }
+      if (chatHistory.size === 0) {
+        dispatch(ChatAIActions.setInteractionMode({ interactionMode: mode }));
+        return false;
+      }
+      wipeConversationForMode(mode);
       dispatch(ChatAIActions.setInteractionMode({ interactionMode: mode }));
       return true;
     },
-    [chatHistory.size, conversationID, dispatch, interactionMode, streamController]
+    [chatHistory.size, dispatch, interactionMode, wipeConversationForMode]
   );
 
   const submitQuery = React.useCallback(
@@ -191,7 +202,12 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
       if (options?.interactionMode && options.interactionMode !== interactionMode) {
         dispatch(ChatAIActions.setInteractionMode({ interactionMode: options.interactionMode }));
       }
-      const requestConversationId = options?.conversationId !== undefined ? options.conversationId : conversationID;
+      let requestConversationId = options?.conversationId !== undefined ? options.conversationId : conversationID;
+      if (deferredConversationRestartRef.current) {
+        deferredConversationRestartRef.current = false;
+        wipeConversationForMode(mode);
+        requestConversationId = '';
+      }
       // Keep the investigation prompt out of the visible transcript when launched from confirm.
       if (!options?.hideUser) {
         dispatch(
@@ -471,7 +487,8 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
       pageContext,
       scrollIntoView,
       selectedModel,
-      selectedProvider
+      selectedProvider,
+      wipeConversationForMode
     ]
   );
 
@@ -491,6 +508,20 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
     }
     const { forceSend, hideUser, interactionMode: requestedMode, intro, reuseEntryId, text } = pendingPrompt;
     dispatch(ChatAIActions.clearPendingPrompt());
+
+    // Draft-only prompts: switch the mode selector and prefill the input, but keep the
+    // current conversation until the user actually sends (or cancels by closing).
+    if (reviewPromptBeforeSend && !forceSend && !intro) {
+      if (requestedMode !== undefined && requestedMode !== interactionMode) {
+        dispatch(ChatAIActions.setInteractionMode({ interactionMode: requestedMode }));
+        if (chatHistory.size > 0 || conversationID !== '') {
+          deferredConversationRestartRef.current = true;
+        }
+      }
+      dispatch(ChatAIActions.setQuery(text));
+      return;
+    }
+
     const restarted = requestedMode !== undefined && restartConversationForMode(requestedMode);
     // Troubleshoot intros ask for confirmation before launching the investigation.
     if (intro) {
@@ -514,17 +545,22 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
       );
       return;
     }
-    if (reviewPromptBeforeSend && !forceSend) {
-      dispatch(ChatAIActions.setQuery(text));
-      return;
-    }
     submitQuery(text, {
       conversationId: restarted ? '' : undefined,
       hideUser: Boolean(hideUser),
       interactionMode: requestedMode,
       reuseEntryId
     });
-  }, [dispatch, pendingPrompt, restartConversationForMode, reviewPromptBeforeSend, submitQuery]);
+  }, [
+    chatHistory.size,
+    conversationID,
+    dispatch,
+    interactionMode,
+    pendingPrompt,
+    restartConversationForMode,
+    reviewPromptBeforeSend,
+    submitQuery
+  ]);
 
   const streamingResponseID: string | undefined = isStreaming ? (chatHistory.last()?.get('id') as string) : undefined;
 

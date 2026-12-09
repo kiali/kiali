@@ -325,6 +325,57 @@ describe('Prompt error handling', () => {
     });
   });
 
+  it('does not delete the conversation when a mode-crossing prompt is only drafted for review', async () => {
+    (API.deleteChatConversations as Mock).mockResolvedValue({});
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: null
+    });
+
+    store.dispatch(ChatAIActions.setReviewPromptBeforeSend({ reviewPromptBeforeSend: true }));
+    store.dispatch(ChatAIActions.setChatHistoryAdd({ entry: { who: 'user', text: 'earlier question' } }));
+    store.dispatch(ChatAIActions.setConversationID({ id: 'old-conversation' }));
+    store.dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
+    const { getByTestId } = renderPrompt();
+
+    await act(async () => {
+      store.dispatch(
+        ChatAIActions.setPendingPrompt({
+          interactionMode: 'ask',
+          text: 'Why is productpage failing?'
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(store.getState().ai.chat.query).toBe('Why is productpage failing?');
+      expect(store.getState().ai.chat.interactionMode).toBe('ask');
+      expect(store.getState().ai.chat.conversationID).toBe('old-conversation');
+      expect(store.getState().ai.chat.chatHistory.some(entry => entry?.get('text') === 'earlier question')).toBe(true);
+      expect(API.deleteChatConversations).not.toHaveBeenCalled();
+      expect(API.postChatAI).not.toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      fireEvent.click(getByTestId('mock-send-button'));
+    });
+
+    await waitFor(() => {
+      expect(API.deleteChatConversations).toHaveBeenCalledWith('old-conversation');
+      expect(store.getState().ai.chat.conversationID).toBe('');
+      expect(API.postChatAI).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({
+          conversation_id: '',
+          interaction_mode: 'ask',
+          query: expect.stringContaining('Why is productpage failing?')
+        }),
+        expect.anything()
+      );
+    });
+  });
+
   it('explains a troubleshooting prompt with a bot confirm message and waits for Yes before sending', async () => {
     (API.postChatAI as Mock).mockResolvedValue({
       status: 200,
