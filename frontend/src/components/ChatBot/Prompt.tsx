@@ -460,26 +460,30 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
             }
           }
         }
-        // Notify dashboard components so they can refresh token usage stats.
-        dispatchAIResponseReceived();
       };
-      streamResponse().catch(streamError => {
-        if (streamError.name !== 'AbortError') {
-          dispatch(
-            ChatAIActions.setChatHistoryUpdateById({
-              id: chatEntryID,
-              entry: {
-                ...troubleshootErrorDeepThinking(responseText),
-                error: getFetchErrorMessage(streamError),
-                isStreaming: false,
-                isTruncated: false,
-                who: 'ai'
-              }
-            })
-          );
-        }
-        scrollIntoView();
-      });
+      streamResponse()
+        .catch(streamError => {
+          if (streamError.name !== 'AbortError') {
+            dispatch(
+              ChatAIActions.setChatHistoryUpdateById({
+                id: chatEntryID,
+                entry: {
+                  ...troubleshootErrorDeepThinking(responseText),
+                  error: getFetchErrorMessage(streamError),
+                  isStreaming: false,
+                  isTruncated: false,
+                  who: 'ai'
+                }
+              })
+            );
+          }
+          scrollIntoView();
+        })
+        .finally(() => {
+          // Completed, failed, and user-aborted streams can all bill partial tokens.
+          // Refresh AI Usage so aborted chats are included in request_count.
+          dispatchAIResponseReceived();
+        });
       // Clear prompt input and return focus to it
       dispatch(ChatAIActions.setQuery(''));
       dispatch(ChatAIActions.setChatContext(''));

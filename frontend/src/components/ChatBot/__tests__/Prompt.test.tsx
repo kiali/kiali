@@ -193,6 +193,9 @@ describe('Prompt error handling', () => {
     abortError.name = 'AbortError';
     (API.postChatAI as Mock).mockRejectedValue(abortError);
 
+    const usageRefresh = rstest.fn();
+    window.addEventListener('kiali:ai-response-received', usageRefresh);
+
     store.dispatch(ChatAIActions.setQuery('Cancel me'));
 
     const { getByTestId } = renderPrompt();
@@ -207,6 +210,12 @@ describe('Prompt error handling', () => {
       const lastEntry = store.getState().ai.chat.chatHistory.last() as ImmutableMap<string, unknown> | undefined;
       expect(lastEntry?.get('error')).toBeUndefined();
     });
+
+    // Aborted streams still bill partial tokens; refresh usage so request_count includes them.
+    await waitFor(() => {
+      expect(usageRefresh).toHaveBeenCalled();
+    });
+    window.removeEventListener('kiali:ai-response-received', usageRefresh);
   });
 
   it('sends a prompt requested from outside the chatbot', async () => {
