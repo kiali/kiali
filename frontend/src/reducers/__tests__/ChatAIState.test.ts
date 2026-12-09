@@ -22,6 +22,35 @@ const makeAiEntry = (id: string, overrides: Record<string, unknown> = {}): Immut
   });
 
 describe('ChatAiStateReducer', () => {
+  it.each([LoginActions.logoutSuccess(), LoginActions.sessionExpired()])(
+    'clears the investigation on $type and preserves browser preferences',
+    action => {
+      const state = ChatAiStateReducer(
+        {
+          ...INITIAL_CHAT_AI_STATE,
+          allowed: true,
+          alwaysNavigate: false,
+          chatContext: 'previous workload health',
+          chatHistory: ImmutableList([makeAiEntry('investigation')]),
+          conversationID: 'previous-conversation',
+          enabled: true,
+          interactionMode: 'troubleshoot',
+          openTool: ImmutableMap({ chatEntryIndex: 0, id: 'tool-1' }),
+          query: 'unfinished draft',
+          resourceHealth: { namespace: 'bookinfo', resourceKind: 'workload', resourceName: 'reviews' },
+          reviewPromptBeforeSend: false
+        },
+        ChatAIActions.setPendingPrompt('investigate reviews')
+      );
+
+      expect(ChatAiStateReducer(state, action)).toEqual({
+        ...INITIAL_CHAT_AI_STATE,
+        alwaysNavigate: false,
+        reviewPromptBeforeSend: false
+      });
+    }
+  );
+
   describe('setChatHistoryUpdateTool', () => {
     it('merges tool_result into an existing tool without discarding the tool name', () => {
       const entryId = 'entry-1';

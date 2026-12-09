@@ -4,6 +4,7 @@ import type { Map as ImmutableMap } from 'immutable';
 import { Provider } from 'react-redux';
 import { store } from 'store/ConfigStore';
 import { ChatAIActions } from 'actions/ChatAIActions';
+import { LoginActions } from 'actions/LoginActions';
 import { Prompt } from '../Prompt';
 import * as API from 'services/Api';
 
@@ -216,6 +217,41 @@ describe('Prompt error handling', () => {
       expect(usageRefresh).toHaveBeenCalled();
     });
     window.removeEventListener('kiali:ai-response-received', usageRefresh);
+  });
+
+  it('discards a late stream event after logout even when the drawer was already closed', async () => {
+    let finishRead!: (chunk: { done: boolean; value: Uint8Array }) => void;
+    const read = rstest
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finishRead = resolve;
+          })
+      )
+      .mockResolvedValue({ done: true });
+    const postChat = API.postChatAI as Mock;
+    postChat.mockResolvedValue({ status: 200, body: { getReader: () => ({ read }) } });
+    store.dispatch(ChatAIActions.setQuery('Investigate reviews'));
+    const { getByTestId, unmount } = renderPrompt();
+    fireEvent.click(getByTestId('mock-send-button'));
+    await waitFor(() => expect(read).toHaveBeenCalled());
+
+    const signal = postChat.mock.calls[0][3] as AbortSignal;
+    unmount();
+    expect(signal.aborted).toBe(false);
+    store.dispatch(LoginActions.logoutSuccess());
+    expect(signal.aborted).toBe(true);
+    store.dispatch(LoginActions.loginSuccess({ username: 'next-user', expiresOn: '2099-01-01' }));
+    store.dispatch(ChatAIActions.setConversationID({ id: 'new-conversation' }));
+    await act(async () => {
+      finishRead({
+        done: false,
+        value: new TextEncoder().encode('data: {"event":"start","data":{"conversation_id":"old-conversation"}}\n')
+      });
+    });
+    expect(store.getState().ai.chat.conversationID).toBe('new-conversation');
+    expect(store.getState().ai.chat.chatHistory.size).toBe(0);
   });
 
   it('sends a prompt requested from outside the chatbot', async () => {
