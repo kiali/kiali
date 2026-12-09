@@ -62,7 +62,7 @@ function mapProcessArch(): string {
 
 /** Resolve worker-node arch for demo image selection. Retries under API load; falls back to process.arch. */
 function getNodeArchitecture(): string {
-  const script = path.join(HACK_ISTIO, 'cypress/get-node-architecture.sh');
+  const script = path.join(HACK_ISTIO, 'demos/get-node-architecture.sh');
   const deadline = Date.now() + 60_000;
   let lastErr: unknown;
 
@@ -146,7 +146,7 @@ function installDemoApp(demoapp: DemoApp): void {
  */
 export function ensureDemoApp(demoapp: DemoApp): void {
   const config = DEMO_APP_CONFIG[demoapp];
-  const statusScript = path.join(HACK_ISTIO, 'cypress', config.statusScript);
+  const statusScript = path.join(HACK_ISTIO, 'demos', config.statusScript);
   try {
     execSync(statusScript, { cwd: REPO_ROOT, stdio: 'inherit', timeout: 120000 });
   } catch {

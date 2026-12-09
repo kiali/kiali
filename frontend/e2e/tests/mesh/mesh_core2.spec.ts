@@ -24,6 +24,13 @@ test.describe('Mesh page core-2', () => {
     await meshPage.expectInfraNodesHiddenByDefault(['kiali', 'grafana', 'metricStore', 'traceStore', 'perses']);
   });
 
+  test('User enables kiali', core2, async ({ meshPage }) => {
+    await meshPage.open();
+    await meshPage.enableKialiInfraDiscovery();
+    await meshPage.selectMeshNodeByLabel('kiali');
+    await meshPage.expectNodeSidePanel('kiali');
+  });
+
   test('Grafana Infra unreachable', core2, async ({ meshPage }) => {
     test.setTimeout(180_000);
     test.skip(!hasGrafanaDeployment(), 'Grafana deployment is not installed in istio-system');

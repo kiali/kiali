@@ -41,6 +41,18 @@ export async function submitOpenShiftLoginForm(
   { authProvider, password, username }: OpenShiftLoginOptions
 ): Promise<void> {
   await page.goto('/');
+  await completeOpenShiftLoginForm(page, { authProvider, password, username });
+}
+
+/**
+ * Fill and submit the OpenShift login form on whatever page is currently open —
+ * for re-logins already sitting on an IdP page (e.g. cluster switch in the
+ * profile dropdown), where navigating to '/' would restart the flow.
+ */
+export async function completeOpenShiftLoginForm(
+  page: Page,
+  { authProvider, password, username }: OpenShiftLoginOptions
+): Promise<void> {
   await clickAuthProviderIfPresent(page, authProvider);
   await page.locator('#inputUsername').waitFor({ state: 'visible', timeout: 60_000 });
   await page.locator('#inputUsername').fill(username);
@@ -68,6 +80,23 @@ export function playwrightCredentials(): {
   return {
     username: process.env.PLAYWRIGHT_USERNAME ?? process.env.USERNAME ?? 'jenkins',
     password: process.env.PLAYWRIGHT_PASSWD ?? process.env.PASSWD ?? '',
+    authProvider: process.env.PLAYWRIGHT_AUTH_PROVIDER ?? process.env.AUTH_PROVIDER ?? ''
+  };
+}
+
+/**
+ * Credentials for a specific cluster's IdP (e.g. WEST_USERNAME / WEST_PASSWD),
+ * used when switching clusters in the profile dropdown forces a re-login.
+ */
+export function clusterCredentials(cluster: string): {
+  authProvider: string;
+  password: string;
+  username: string;
+} {
+  const upper = cluster.toUpperCase();
+  return {
+    username: process.env[`PLAYWRIGHT_${upper}_USERNAME`] ?? process.env[`${upper}_USERNAME`] ?? 'jenkins',
+    password: process.env[`PLAYWRIGHT_${upper}_PASSWD`] ?? process.env[`${upper}_PASSWD`] ?? '',
     authProvider: process.env.PLAYWRIGHT_AUTH_PROVIDER ?? process.env.AUTH_PROVIDER ?? ''
   };
 }

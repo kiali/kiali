@@ -1,7 +1,14 @@
 import { test, expect } from '../../fixtures/kialiFixtures';
 import { getAuthStrategy } from '../../utils/auth-strategy';
-import { playwrightCredentials, submitOpenShiftLoginForm, loginOpenShift } from '../../utils/openshift-auth';
-import { smokeAndCoreCaching } from '../../utils/suite-tags';
+import { kialiUrl } from '../../utils/kialiUrl';
+import {
+  clusterCredentials,
+  completeOpenShiftLoginForm,
+  loginOpenShift,
+  playwrightCredentials,
+  submitOpenShiftLoginForm
+} from '../../utils/openshift-auth';
+import { multiClusterOnly, smokeAndCoreCaching } from '../../utils/suite-tags';
 
 /**
  * Login smoke tests need a clean browser context (no storageState from auth.setup).
@@ -95,6 +102,33 @@ test.describe('Kiali login', () => {
 
     await expect(page.getByText('Openshift authentication failed.')).toBeVisible({ timeout: 60_000 });
     await expect(page).toHaveURL(/openshift_error/, { timeout: 60_000 });
+  });
+
+  test('Login to two different openshift clusters', multiClusterOnly, async ({ page }) => {
+    const strategy = await getAuthStrategy(page);
+    test.skip(strategy !== 'openshift', 'Two-cluster login requires openshift auth (primary-remote CI is anonymous)');
+
+    await loginOpenShift(page, playwrightCredentials());
+    await expect(page).toHaveURL(/overview/, { timeout: 60_000 });
+
+    // PF6 renders the open dropdown menu in a portal under document.body,
+    // outside the user-dropdown toolbar wrapper, so scope the cluster lookups
+    // to the open menu instead of the toggle's wrapper.
+    await page.getByTestId('user-dropdown').getByRole('button').click();
+    const menu = page.locator('[role="menu"]');
+    await expect(menu.getByText('east', { exact: true })).toBeVisible();
+    await expect(menu.getByText('Login to west')).toBeVisible();
+    await menu.getByText('Login to west').click();
+
+    // Cluster switch lands on the west cluster's IdP page; submit the form
+    // without navigating, or the OAuth flow restarts on the east cluster.
+    await completeOpenShiftLoginForm(page, clusterCredentials('west'));
+    await expect(page).toHaveURL(/overview/, { timeout: 120_000 });
+
+    // A failed west OAuth callback still routes to /overview (the error page
+    // renders under the same URL), so verify the session itself picked up west.
+    const info = await (await page.request.get(kialiUrl('/api/auth/info'))).json();
+    expect(Object.keys(info.sessionInfo.clusterInfo ?? {})).toEqual(expect.arrayContaining(['east', 'west']));
   });
 
   test('An expiring session should show a pop up to renew', smokeAndCoreCaching, async ({ page }) => {

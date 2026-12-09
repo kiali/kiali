@@ -101,9 +101,11 @@ remains as the historical record.
   and 90-minute CI timeouts).
 - [x] OpenShift **code-exchange failure** ported in `kiali_login.spec.ts` (skipped when
   `getAuthStrategy` ≠ `openshift`).
-- [ ] **Deferred (still Cypress-only):** `kiali_login.feature` — "Login to two different openshift
-  clusters" (`@openshift` + `@multi-cluster`). Needs two live OCP clusters; KinD cannot run it.
-  Track when OSSMC/OCP multicluster e2e exists.
+- [x] **"Login to two different openshift clusters"** ported to `kiali_login.spec.ts`
+  (`@multi-cluster`, skipped unless `getAuthStrategy` is `openshift`). Primary-remote KinD CI runs
+  anonymous auth, so like the Cypress original it only executes against an openshift-auth
+  multicluster (e.g. OCP east/west); west-cluster credentials come from `WEST_USERNAME` /
+  `WEST_PASSWD` via `clusterCredentials()`.
 
 ## Phase 0 — Infrastructure
 
@@ -170,48 +172,54 @@ Recount after `95c0f0975` (offline must-gather / #10565 parity) and `a4d1f1b6d` 
 `SAIL_ARG`). Cypress counts are Gherkin scenario tag instances (feature-level tags included);
 Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.ts` project grep.
 
+Recount 2026-12-08 (after the core-2 ports and the two-cluster login port): the earlier
+Playwright columns were undercounted — several "audit optional" deltas had already closed.
+
 | Suite / filter | Cypress tags | Playwright project tests | Notes |
 |----------------|-------------|---------------------------|-------|
 | `@smoke` | 33 | 34 | OK |
-| `@core-1` | 122 | 116 | −6; see port-fidelity bugs below |
-| `@core-2` | 41 | 39 | −2; audit optional |
+| `@core-1` | 122 | 147 | +25; Playwright splits some Gherkin scenarios into finer tests |
+| `@core-2` | 41 | 41 | OK after porting "User enables kiali" and "K8s Gateway with an address" |
 | `@core-caching` | 162 | 164 | OK |
 | `@crd-validation` + `@perses` | 30 | 30 | OK |
 | `@ambient` | 9 | 9 | OK |
-| `@waypoint` | 38 | 37 | −1; audit optional |
+| `@waypoint` | 38 | 38 | OK |
 | `@waypoint-tracing` | 13 | 13 | OK |
 | `@ambient-multi-primary` | 7 | 7 | OK |
-| `@waypoint-multicluster` | 5 | 4 | −1; audit optional |
-| `@multi-cluster` not `@multi-primary` | ~85* | 81 + 2 mutations | OK |
+| `@waypoint-multicluster` | 5 | 5 | OK |
+| `@multi-cluster` not `@multi-primary` | ~85* | 82 + 2 mutations | OK; two-cluster login adds 1 (openshift-gated) |
 | `@multi-primary` | 23 | 23 | OK |
 | `@multi-mesh` | 4 | 4 | OK |
 | `@external-kiali` | 2 | 2 | OK |
 | `@tracing` | 9 | 9 | OK |
 | `@offline` | 146 | 139 | Dual-tag model; not 1:1 instance count |
-| `@ai-chatbot` | 43 | 41 | −2; audit optional |
+| `@ai-chatbot` | 43 | 41 | OK; Cypress feature file has an exact duplicated scenario pair (161/185) |
 
 \*Cypress `cypress:run:multi-cluster` uses `@multi-cluster and not @multi-primary`.
 
 ### Gherkin scenarios not migrated (kiali repo)
 
-- [ ] `kiali_login.feature` — **Login to two different openshift clusters** (only remaining
-  exclusive gap for standalone Kiali).
+- None. The last exclusive gap — `kiali_login.feature` **Login to two different openshift
+  clusters** — was ported (skip-gated; runs only on openshift-auth multicluster). The core-2
+  deltas closed too: **User enables kiali** (mesh) and **Create a K8s Gateway with an address**
+  (IPAddress mode + validation + preview assertion) are ported.
 
 ### Port fidelity bugs (ported but wrong / vacuous — fix before cutover)
 
-- [ ] `GraphPage.expectNamespaceDropdownSorted` — queries `label` under the closed MenuToggle;
-  Cypress opens the list and compares checkbox `value`s (`table.ts`). Currently often
-  `expect([]).toEqual([])`. Affects `graph_toolbar.spec.ts` (core-1 + offline).
-- [ ] `graph_toolbar.spec.ts` — "Graph alpha namespace with query params" uses `duration=300` /
-  "Last 5m"; Cypress uses `120` / "Last 2m" (`graph_toolbar.feature`).
+- [x] `GraphPage.expectNamespaceDropdownSorted` — opened the list and compared checkbox
+  `value`s like Cypress (`GraphPage.ts`); stale checkbox, verified fixed.
+- [x] `graph_toolbar.spec.ts` — "Graph alpha namespace with query params" uses `120` /
+  "Last 2m" like Cypress; stale checkbox, verified fixed.
 
 ### Infra / cutover blockers (not missing `.feature` ports)
 
-- [ ] `demoApps.ts` still shells out to `hack/istio/cypress/*.sh` — relocate before Cypress removal.
+- [x] `demoApps.ts` still shells out to `hack/istio/cypress/*.sh` — relocate before Cypress removal.
+  Done: scripts moved to `hack/istio/demos/`.
 - [ ] `token` auth in `auth.setup.ts` (KinD/Jenkins token CI).
 - [ ] OSSMC tranche (`sidebar_navigation`, `@skip-ossmc` run strategy under kiosk, plugin sync).
-- [ ] Playwright smoke GitHub workflow (`integration-tests-frontend-playwright.yml`) — no
+- [x] Playwright smoke GitHub workflow (`integration-tests-frontend-playwright.yml`) — no
   `combined-report.xml` artifact upload (other Playwright workflows have JUnit).
+  Done: `junit-frontend-playwright-smoke-report` artifact added.
 - [ ] React fiber reads in `graphTopology.ts` / `meshTopology.ts` (TODO #9712).
 ## CI / pipelines
 
@@ -262,16 +270,18 @@ Playwright counts are `test('…', <suite-tags export>)` per `playwright.config.
   or DOM hooks should graph components expose? (raised by hhovsepy, acknowledged by jshaughn)
 
 ## Action items
-- [ ] Port or permanently defer **Login to two different openshift clusters** with tracked issue
-- [ ] Relocate `hack/istio/cypress/` demo hook scripts used by `e2e/utils/demoApps.ts`
-- [ ] Upload JUnit from Playwright smoke workflow (`integration-tests-frontend-playwright.yml`)
+- [x] Port or permanently defer **Login to two different openshift clusters** with tracked issue
+  Ported, skip-gated on openshift auth.
+- [x] Relocate `hack/istio/cypress/` demo hook scripts used by `e2e/utils/demoApps.ts`
+- [x] Upload JUnit from Playwright smoke workflow (`integration-tests-frontend-playwright.yml`)
 - [ ] Replace remaining React fiber reads in `graphTopology.ts` with `data-test` / DOM attributes
   (PR #10220 TODO)
-- [ ] Extract the duplicated React-fiber boilerplate (`getReactFiber` / `getComponentName` /
+- [x] Extract the duplicated React-fiber boilerplate (`getReactFiber` / `getComponentName` /
   `getStateFromFiber`, ~120 lines in `graphTopology.ts` and `meshTopology.ts`) into a shared
-  `utils/reactFiber.ts`. **Deferred**: `page.evaluate()` only accepts one serializable argument,
-  so the helpers cannot be passed in — a `page.addInitScript()`-attached `window.__kialiFiber`
-  (or similar) is needed; bundle with the DOM-hook migration above so it is written once.
+  `utils/reactFiber.ts`. Done via `ensureReactFiberHelpers()`: a self-contained `page.evaluate`
+  callback installs `window.__kialiFiber` (idempotent, per-document — no `addInitScript` timing
+  constraints), and the topology callbacks read it as a global. The fiber walk itself remains
+  (TODO #9712 DOM hooks).
 - [ ] Implement `token` auth strategy in `auth.setup.ts` (`openid` done for external-kiali)
 - [ ] Create `cleanup` fixture (`cleanup.trackNamespace()`) for demo mutation teardown (PR #10195
   pattern)
