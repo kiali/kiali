@@ -8,6 +8,7 @@ import "strings"
 //
 // kind is a short prefix: cp, dp, mesh, k8s, istio, sec, traffic, obs, conn.
 // Parts are lowercased and separators (space, /, :, arrows) become "-". Empty parts are dropped.
+// Traffic findings include the destination cluster and namespace when they differ from the source.
 //
 //	cp-{cluster}-{namespace}-{name}             one control plane node
 //	cp-{cluster}-status / cp-status             control plane status with no node
@@ -129,20 +130,31 @@ func securityNamespaceMTLSID(cluster, namespace string) string {
 	return slug("sec", "mtls", cluster, namespace)
 }
 
-func securityPlaintextEdgeID(cluster, namespace, from, to string) string {
-	return slug("sec", "plaintext", cluster, namespace, from, to)
+func securityPlaintextEdgeID(cluster, namespace, from, to, destinationCluster, destinationNamespace string) string {
+	return trafficFindingID(slug("sec", "plaintext", cluster, namespace, from, to), namespace, destinationCluster, destinationNamespace)
 }
 
-func trafficEdgeID(cluster, namespace, from, to string) string {
-	return slug("traffic", "edge", cluster, namespace, from, to)
+func trafficEdgeID(cluster, namespace, from, to, destinationCluster, destinationNamespace string) string {
+	return trafficFindingID(slug("traffic", "edge", cluster, namespace, from, to), namespace, destinationCluster, destinationNamespace)
 }
 
-func trafficLatencyID(cluster, namespace, from, to string) string {
-	return slug("traffic", "latency", cluster, namespace, from, to)
+func trafficLatencyID(cluster, namespace, from, to, destinationCluster, destinationNamespace string) string {
+	return trafficFindingID(slug("traffic", "latency", cluster, namespace, from, to), namespace, destinationCluster, destinationNamespace)
 }
 
-func trafficEgressID(cluster, namespace, from, target string) string {
-	return slug("traffic", "egress", cluster, namespace, from, target)
+func trafficEgressID(cluster, namespace, from, target, destinationCluster, destinationNamespace string) string {
+	return trafficFindingID(slug("traffic", "egress", cluster, namespace, from, target), namespace, destinationCluster, destinationNamespace)
+}
+
+func trafficFindingID(id, sourceNamespace, destinationCluster, destinationNamespace string) string {
+	// Separate destination qualifiers from the hyphenated endpoint names.
+	if destinationCluster != "" {
+		id += "~" + slug(destinationCluster)
+	}
+	if destinationNamespace != "" && destinationNamespace != sourceNamespace {
+		id += "~ns~" + slug(destinationNamespace)
+	}
+	return id
 }
 
 func observabilityComponentID(name string) string {

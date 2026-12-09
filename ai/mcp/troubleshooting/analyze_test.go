@@ -23,6 +23,8 @@ import (
 	"github.com/kiali/kiali/business"
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
+	"github.com/kiali/kiali/graph"
+	graphCommon "github.com/kiali/kiali/graph/config/common"
 	"github.com/kiali/kiali/handlers/authentication"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/kubernetes/kubetest"
@@ -596,13 +598,16 @@ func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
 			MTLS:            false,
 			Protocol:        "http",
 			Source:          "productpage (v1)",
+			SourceCluster:   "Kubernetes",
 			SourceNamespace: "bookinfo",
 			Target:          "reviews (v2)",
+			TargetCluster:   "Kubernetes",
 			TargetNamespace: "bookinfo",
 		},
 	}
 	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, 1000, edges, nil)
 	require.Len(t, traffic, 1)
+	assert.Equal(t, "traffic-edge-bookinfo-productpage-v1-reviews-v2", traffic[0].ID)
 	assert.Equal(t, "bookinfo", traffic[0].Namespace)
 	assert.Equal(t, "Kubernetes", traffic[0].Cluster)
 	require.NotNil(t, traffic[0].Resource)
@@ -613,8 +618,121 @@ func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
 	assert.Equal(t, "bookinfo", plaintext[0].Namespace)
 }
 
+func TestProblemsFromTrafficEdges_SeparatesSameNamesAcrossClusters(t *testing.T) {
+	node := func(id, cluster, app string) *graphCommon.NodeWrapper {
+		return &graphCommon.NodeWrapper{
+			Data: &graphCommon.NodeData{App: app, Cluster: cluster, ID: id, Namespace: "bookinfo"},
+		}
+	}
+	edge := func(source, target string) *graphCommon.EdgeWrapper {
+		return &graphCommon.EdgeWrapper{
+			Data: &graphCommon.EdgeData{HealthStatus: "Failure", Source: source, Target: target},
+		}
+	}
+	cfg := graphCommon.Config{Elements: graphCommon.Elements{
+		Nodes: []*graphCommon.NodeWrapper{
+			node("east-productpage", "east", "productpage"),
+			node("east-reviews", "east", "reviews"),
+			node("east-reviews-west", "east", "reviews-west"),
+			node("west-productpage", "west", "productpage"),
+			node("west-reviews", "west", "reviews"),
+		},
+		Edges: []*graphCommon.EdgeWrapper{
+			edge("east-productpage", "east-reviews"),
+			edge("west-productpage", "west-reviews"),
+			edge("east-productpage", "west-reviews"),
+			edge("west-productpage", "east-reviews"),
+			edge("east-productpage", "east-reviews-west"),
+			edge("east-productpage", "east-reviews"),
+		},
+	}}
+
+	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "east", true, 0, trafficEdgesFromGraph(cfg), nil)
+	require.Len(t, traffic, 5)
+	require.Len(t, plaintext, 5)
+
+	for i, expected := range []struct {
+		cluster string
+		suffix  string
+	}{
+		{cluster: "east", suffix: "east-bookinfo-productpage-reviews"},
+		{cluster: "west", suffix: "west-bookinfo-productpage-reviews"},
+		{cluster: "east", suffix: "east-bookinfo-productpage-reviews~west"},
+		{cluster: "west", suffix: "west-bookinfo-productpage-reviews~east"},
+		{cluster: "east", suffix: "east-bookinfo-productpage-reviews-west"},
+	} {
+		assert.Equal(t, "traffic-edge-"+expected.suffix, traffic[i].ID)
+		assert.Equal(t, "sec-plaintext-"+expected.suffix, plaintext[i].ID)
+		assert.Equal(t, expected.cluster, traffic[i].Cluster)
+		assert.Equal(t, expected.cluster, plaintext[i].Cluster)
+	}
+	assert.Equal(t, "productpage (cluster east) → reviews (cluster west)", traffic[2].Target)
+	assert.Contains(t, traffic[2].SuggestedPrompt, traffic[2].Target)
+	assert.Equal(t, "productpage (cluster west) → reviews (cluster east)", plaintext[3].Target)
+	assert.Contains(t, plaintext[3].SuggestedPrompt, plaintext[3].Target)
+}
+
+func TestProblemsFromTrafficEdges_SeparatesEndpointNamespaces(t *testing.T) {
+	payments := trafficEdgeInput{
+		Health:          "Failure",
+		Source:          "frontend",
+		SourceCluster:   "east",
+		SourceNamespace: "prod",
+		Target:          "reviews",
+		TargetCluster:   "west",
+		TargetNamespace: "payments",
+	}
+	search := payments
+	search.TargetNamespace = "search"
+	staging := payments
+	staging.SourceNamespace = "staging"
+
+	traffic, plaintext, _ := problemsFromTrafficEdges("mesh", "east", true, 0, []trafficEdgeInput{payments, search, staging}, nil)
+	require.Len(t, traffic, 3)
+	require.Len(t, plaintext, 3)
+	assert.Equal(t, "traffic-edge-east-prod-frontend-reviews~west~ns~payments", traffic[0].ID)
+	assert.Equal(t, "traffic-edge-east-prod-frontend-reviews~west~ns~search", traffic[1].ID)
+	assert.Equal(t, "traffic-edge-east-staging-frontend-reviews~west~ns~payments", traffic[2].ID)
+	assert.NotEqual(t, plaintext[0].ID, plaintext[1].ID)
+	assert.Contains(t, traffic[0].Target, "payments/reviews")
+	assert.Contains(t, traffic[1].Target, "search/reviews")
+
+	scoped, _, _ := problemsFromTrafficEdges("payments", "east", true, 0, []trafficEdgeInput{payments}, nil)
+	require.Len(t, scoped, 1)
+	assert.Equal(t, traffic[0].ID, scoped[0].ID)
+
+	slow := payments
+	slow.Health = "Healthy"
+	slow.ResponseTimeMs = 1500
+	slowEdges := []trafficEdgeInput{slow}
+	latency, _, _ := problemsFromTrafficEdges("mesh", "east", true, 0, slowEdges, nil)
+	assert.Empty(t, latency)
+	latency, _, _ = problemsFromTrafficEdges("mesh", "east", true, 1500, slowEdges, nil)
+	require.Len(t, latency, 1)
+	assert.Equal(t, RuleTrafficHighLatency, latency[0].RuleID)
+	assert.Equal(t, "traffic-latency-east-prod-frontend-reviews~west~ns~payments", latency[0].ID)
+}
+
+func TestProblemsFromTrafficEdges_UsesDestinationWhenSourceClusterIsUnknown(t *testing.T) {
+	edges := []trafficEdgeInput{{
+		Health:          "Failure",
+		MTLS:            true,
+		Source:          "productpage",
+		SourceCluster:   graph.Unknown,
+		SourceNamespace: "frontend",
+		Target:          "reviews",
+		TargetCluster:   "west",
+		TargetNamespace: "bookinfo",
+	}}
+
+	traffic, _, _ := problemsFromTrafficEdges("mesh", "east", true, 0, edges, nil)
+	require.Len(t, traffic, 1)
+	assert.Equal(t, "west", traffic[0].Cluster)
+	assert.Equal(t, "bookinfo", traffic[0].Namespace)
+}
+
 func TestBuildZtunnelProblems_IncludesUnreadyPods(t *testing.T) {
-	ztunnel := &get_mesh_status.MeshSummaryZtunnel{
+	clusterStatus := get_mesh_status.MeshSummaryZtunnelCluster{
 		DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{
 			DesiredPods: 2,
 			ReadyPods:   1,
@@ -623,6 +741,13 @@ func TestBuildZtunnelProblems_IncludesUnreadyPods(t *testing.T) {
 		Pods: []get_mesh_status.MeshSummaryZtunnelPod{
 			{Name: "ztunnel-node1", Node: "worker-1", Phase: "Running", Ready: true},
 			{Name: "ztunnel-node2", Node: "worker-2", Phase: "CrashLoopBackOff", Ready: false},
+		},
+	}
+
+	ztunnel := &get_mesh_status.MeshSummaryZtunnel{
+		ByCluster: map[string]get_mesh_status.MeshSummaryZtunnelCluster{
+			"Kubernetes": clusterStatus,
+			"west":       clusterStatus,
 		},
 	}
 
@@ -640,6 +765,39 @@ func TestBuildZtunnelProblems_IncludesUnreadyPods(t *testing.T) {
 	require.Len(t, mcProblems, 2)
 	assert.Equal(t, "dp-west-ztunnel-ds", mcProblems[0].ID)
 	assert.Equal(t, "dp-west-ztunnel-pod-ztunnel-node2", mcProblems[1].ID)
+}
+
+func TestBuildZtunnelProblems_UsesSelectedClusterHealth(t *testing.T) {
+	eastPod := get_mesh_status.MeshSummaryZtunnelPod{Name: "ztunnel-node1", Node: "east-worker", Phase: "Running", Ready: true}
+	westPod := get_mesh_status.MeshSummaryZtunnelPod{Name: "ztunnel-node1", Node: "west-worker", Phase: "Pending"}
+	ztunnel := &get_mesh_status.MeshSummaryZtunnel{
+		ByCluster: map[string]get_mesh_status.MeshSummaryZtunnelCluster{
+			"east": {
+				DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{DesiredPods: 1, ReadyPods: 1, Status: "HEALTHY"},
+				Pods:      []get_mesh_status.MeshSummaryZtunnelPod{eastPod},
+			},
+			"west": {
+				DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{DesiredPods: 1, Status: "UNHEALTHY"},
+				Pods:      []get_mesh_status.MeshSummaryZtunnelPod{westPod},
+			},
+		},
+		DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{DesiredPods: 2, ReadyPods: 1, Status: "DEGRADED"},
+		Pods:      []get_mesh_status.MeshSummaryZtunnelPod{eastPod, westPod},
+	}
+
+	assert.Empty(t, buildZtunnelProblems(ztunnel, "east", true, nil))
+	assert.Empty(t, buildZtunnelProblems(ztunnel, "south", true, nil))
+
+	west := buildZtunnelProblems(ztunnel, "west", true, nil)
+	require.Len(t, west, 2)
+	assert.Equal(t, "west", west[0].Cluster)
+	assert.Equal(t, "dp-west-ztunnel-ds", west[0].ID)
+	assert.Equal(t, SeverityCritical, west[0].Severity)
+	assert.Contains(t, west[0].Problem, "0/1 pods ready")
+	assert.Equal(t, "west", west[1].Cluster)
+	assert.Equal(t, "dp-west-ztunnel-pod-ztunnel-node1", west[1].ID)
+	assert.Contains(t, west[1].Target, "west-worker")
+	assert.Equal(t, west, buildZtunnelProblems(ztunnel, "", true, nil))
 }
 
 func TestFilterRedundantAppProblems(t *testing.T) {

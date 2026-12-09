@@ -2,7 +2,9 @@ package troubleshooting
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -86,7 +88,7 @@ func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSum
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
-		dataPlane = dataPlaneProblems(ki, summary.Components.DataPlane, summary.Environment.IstioVersion, nsMeta, cluster, namespace, multiCluster, seenTargets, sem)
+		dataPlane = dataPlaneProblems(ki, summary.Components.DataPlane, proxyComparisonVersion(summary), nsMeta, cluster, namespace, multiCluster, seenTargets, sem)
 	}()
 	go func() {
 		defer wg.Done()
@@ -112,6 +114,18 @@ func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSum
 	problems = append(problems, connectivityProblems(summary.ConnectivityGraph, summary.CriticalAlerts, cluster, namespace, multiCluster, seenTargets)...)
 
 	return problems
+}
+
+// A mesh-wide version is a safe baseline only when the reported Istiod versions agree.
+func proxyComparisonVersion(summary get_mesh_status.MeshSummaryFormatted) string {
+	version := summary.Environment.IstioVersion
+	normalized := normalizeIstioVersion(version)
+	for _, node := range summary.Components.ControlPlane.Nodes {
+		if current := normalizeIstioVersion(node.Version); current != "" && current != normalized {
+			return ""
+		}
+	}
+	return version
 }
 
 func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster string, multiCluster bool, seenTargets map[string]bool) []Problem {
@@ -156,10 +170,10 @@ func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster st
 		)
 		problems = append(problems, p)
 	}
-	if len(problems) == 0 && !isHealthyStatus(cp.Status) {
+	if cluster == "" && len(problems) == 0 && !isHealthyStatus(cp.Status) {
 		markSeen(seenTargets, "istiod", "control plane")
 		p := newProblemWithSeverity(
-			controlPlaneStatusID(idCluster(multiCluster, cluster)),
+			controlPlaneStatusID(""),
 			CategoryControlPlane,
 			RuleControlPlaneStatus,
 			fmt.Sprintf("Control plane is %s", cp.Status),
@@ -168,7 +182,6 @@ func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster st
 			"Mesh configuration and sidecar injection may be impaired.",
 			severityForHealth(cp.Status),
 		)
-		p.Cluster = cluster
 		p.Resource = &ResourceRef{
 			Kind: "ControlPlane",
 			Name: "Control plane",
@@ -268,19 +281,37 @@ func buildZtunnelProblems(ztunnel *get_mesh_status.MeshSummaryZtunnel, cluster s
 	if ztunnel == nil {
 		return nil
 	}
+	if cluster != "" {
+		status, found := ztunnel.ByCluster[cluster]
+		if !found {
+			return nil
+		}
+		return ztunnelProblemsForCluster(status, cluster, multiCluster, seenTargets)
+	}
+
+	var problems []Problem
+	for _, clusterName := range slices.Sorted(maps.Keys(ztunnel.ByCluster)) {
+		status := ztunnel.ByCluster[clusterName]
+		problems = append(problems, ztunnelProblemsForCluster(status, clusterName, multiCluster, seenTargets)...)
+	}
+	return problems
+}
+
+func ztunnelProblemsForCluster(status get_mesh_status.MeshSummaryZtunnelCluster, cluster string, multiCluster bool, seenTargets map[string]bool) []Problem {
+	daemonSet := status.DaemonSet
 	ztunnelCluster := idCluster(multiCluster, cluster)
 	var problems []Problem
-	if !isHealthyStatus(ztunnel.DaemonSet.Status) {
+	if !isHealthyStatus(daemonSet.Status) {
 		p := newProblemWithSeverity(
 			dataPlaneZtunnelDSID(ztunnelCluster),
 			CategoryDataPlane,
 			RuleDataPlaneZtunnelDS,
-			fmt.Sprintf("ztunnel DaemonSet is %s", ztunnel.DaemonSet.Status),
+			fmt.Sprintf("ztunnel DaemonSet is %s", daemonSet.Status),
 			"DaemonSet: ztunnel",
 			fmt.Sprintf("status is %s (%d/%d pods ready)",
-				ztunnel.DaemonSet.Status, ztunnel.DaemonSet.ReadyPods, ztunnel.DaemonSet.DesiredPods),
+				daemonSet.Status, daemonSet.ReadyPods, daemonSet.DesiredPods),
 			"Ambient L4 traffic and HBONE mTLS tunneling may be disrupted.",
-			severityForHealth(ztunnel.DaemonSet.Status),
+			severityForHealth(daemonSet.Status),
 		)
 		p.Cluster = cluster
 		p.Resource = &ResourceRef{
@@ -290,7 +321,7 @@ func buildZtunnelProblems(ztunnel *get_mesh_status.MeshSummaryZtunnel, cluster s
 		}
 		problems = append(problems, p)
 	}
-	for _, pod := range ztunnel.Pods {
+	for _, pod := range status.Pods {
 		if pod.Ready && strings.EqualFold(pod.Phase, "Running") {
 			continue
 		}

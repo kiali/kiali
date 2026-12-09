@@ -504,22 +504,21 @@ func mergeStatus(a, b string) string {
 	return a
 }
 
-// extractZtunnelStatus collects ztunnel DaemonSet and pod information across Ambient-enabled clusters
+// extractZtunnelStatus reports both mesh-wide and per-cluster health from the same cached data.
 func extractZtunnelStatus(ctx context.Context, kialiCache cache.KialiCache, ambientClusters map[string]bool) *MeshSummaryZtunnel {
-	var allPods []MeshSummaryZtunnelPod
-	var totalDesired, totalReady int32
+	status := &MeshSummaryZtunnel{
+		ByCluster: make(map[string]MeshSummaryZtunnelCluster, len(ambientClusters)),
+	}
 
 	for cluster := range ambientClusters {
-		// Get DaemonSet status
+		var clusterStatus MeshSummaryZtunnelCluster
 		daemonsets := kialiCache.GetZtunnelDaemonset(ctx, cluster)
 		for _, ds := range daemonsets {
-			totalDesired += ds.Status.DesiredNumberScheduled
-			totalReady += ds.Status.NumberReady
+			clusterStatus.DaemonSet.DesiredPods += ds.Status.DesiredNumberScheduled
+			clusterStatus.DaemonSet.ReadyPods += ds.Status.NumberReady
 		}
 
-		// Get pod details
-		pods := kialiCache.GetZtunnelPods(ctx, cluster)
-		for _, pod := range pods {
+		for _, pod := range kialiCache.GetZtunnelPods(ctx, cluster) {
 			ready := false
 			for _, cond := range pod.Status.Conditions {
 				if cond.Type == corev1.PodReady && cond.Status == corev1.ConditionTrue {
@@ -527,32 +526,39 @@ func extractZtunnelStatus(ctx context.Context, kialiCache cache.KialiCache, ambi
 					break
 				}
 			}
-			allPods = append(allPods, MeshSummaryZtunnelPod{
+			clusterStatus.Pods = append(clusterStatus.Pods, MeshSummaryZtunnelPod{
 				Name:  pod.Name,
 				Node:  pod.Spec.NodeName,
 				Phase: string(pod.Status.Phase),
 				Ready: ready,
 			})
 		}
+
+		if len(daemonsets) > 0 || len(clusterStatus.Pods) > 0 {
+			clusterStatus.DaemonSet.Status = ztunnelDaemonSetStatus(clusterStatus.DaemonSet)
+			status.ByCluster[cluster] = clusterStatus
+		}
+		status.DaemonSet.DesiredPods += clusterStatus.DaemonSet.DesiredPods
+		status.DaemonSet.ReadyPods += clusterStatus.DaemonSet.ReadyPods
+		status.Pods = append(status.Pods, clusterStatus.Pods...)
 	}
 
-	if totalDesired == 0 {
+	if status.DaemonSet.DesiredPods == 0 {
 		return nil
 	}
+	status.DaemonSet.Status = ztunnelDaemonSetStatus(status.DaemonSet)
+	return status
+}
 
-	status := "HEALTHY"
-	if totalReady == 0 {
-		status = "UNHEALTHY"
-	} else if totalReady < totalDesired {
-		status = "DEGRADED"
-	}
-
-	return &MeshSummaryZtunnel{
-		DaemonSet: MeshSummaryZtunnelDaemonSet{
-			DesiredPods: totalDesired,
-			ReadyPods:   totalReady,
-			Status:      status,
-		},
-		Pods: allPods,
+func ztunnelDaemonSetStatus(daemonSet MeshSummaryZtunnelDaemonSet) string {
+	switch {
+	case daemonSet.DesiredPods == 0:
+		return "NA"
+	case daemonSet.ReadyPods == 0:
+		return "UNHEALTHY"
+	case daemonSet.ReadyPods < daemonSet.DesiredPods:
+		return "DEGRADED"
+	default:
+		return "HEALTHY"
 	}
 }

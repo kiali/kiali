@@ -139,6 +139,48 @@ func TestCollectProblems_HealthyMeshHasNoProblems(t *testing.T) {
 	assert.Empty(t, collectProblems(nil, summary, "", ""))
 }
 
+func TestControlPlaneProblems_UsesScopedNodeHealth(t *testing.T) {
+	cp := get_mesh_status.MeshSummaryControlPlane{
+		Nodes: []get_mesh_status.MeshSummaryControlPlaneNode{
+			{Cluster: "east", Name: "istiod", Namespace: "istio-system", Status: "HEALTHY"},
+			{Cluster: "west", Name: "istiod", Namespace: "istio-system", Status: "UNHEALTHY"},
+		},
+		Status: "UNHEALTHY",
+	}
+	assert.Empty(t, controlPlaneProblems(cp, "east", true, nil))
+
+	west := controlPlaneProblems(cp, "west", true, nil)
+	require.Len(t, west, 1)
+	assert.Equal(t, "west", west[0].Cluster)
+	assert.Equal(t, RuleControlPlaneUnhealthy, west[0].RuleID)
+
+	aggregate := get_mesh_status.MeshSummaryControlPlane{Status: "UNHEALTHY"}
+	assert.Empty(t, controlPlaneProblems(aggregate, "east", true, nil))
+	mesh := controlPlaneProblems(aggregate, "", true, nil)
+	require.Len(t, mesh, 1)
+	assert.Equal(t, "cp-status", mesh[0].ID)
+	assert.Empty(t, mesh[0].Cluster)
+}
+
+func TestProxyComparisonVersion_RequiresAgreementAcrossIstiods(t *testing.T) {
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
+				Nodes: []get_mesh_status.MeshSummaryControlPlaneNode{
+					{Cluster: "east", Version: "v1.29.0"},
+					{Cluster: "west", Version: "1.29.0-vendor"},
+					{Cluster: "west"},
+				},
+			},
+		},
+		Environment: get_mesh_status.MeshSummaryEnvironment{IstioVersion: "1.29.0-vendor"},
+	}
+	assert.Equal(t, "1.29.0-vendor", proxyComparisonVersion(summary))
+
+	summary.Components.ControlPlane.Nodes[0].Version = "1.28.0"
+	assert.Empty(t, proxyComparisonVersion(summary))
+}
+
 func TestGenerateSuggestions(t *testing.T) {
 	prompt, actions := generateSuggestions("Grafana", "status is Unreachable")
 	assert.Equal(t, "Analyze why Grafana is reporting: 'status is Unreachable'. What are the potential root causes and how can I fix it?", prompt)
@@ -198,17 +240,18 @@ func TestMultiClusterProblems_IncludeClusterInIDs(t *testing.T) {
 	summary := get_mesh_status.MeshSummaryFormatted{
 		Components: get_mesh_status.MeshSummaryComponents{
 			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
+				Nodes: []get_mesh_status.MeshSummaryControlPlaneNode{
+					{Cluster: "west", Name: "istiod", Namespace: "istio-system", Status: "DEGRADED"},
+				},
 				Status: "DEGRADED",
 			},
 			DataPlane: get_mesh_status.MeshSummaryDataPlane{
 				Ztunnel: &get_mesh_status.MeshSummaryZtunnel{
-					DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{
-						DesiredPods: 2,
-						ReadyPods:   1,
-						Status:      "DEGRADED",
-					},
-					Pods: []get_mesh_status.MeshSummaryZtunnelPod{
-						{Name: "ztunnel-node2", Node: "worker-2", Phase: "CrashLoopBackOff", Ready: false},
+					ByCluster: map[string]get_mesh_status.MeshSummaryZtunnelCluster{
+						"west": {
+							DaemonSet: get_mesh_status.MeshSummaryZtunnelDaemonSet{DesiredPods: 2, ReadyPods: 1, Status: "DEGRADED"},
+							Pods:      []get_mesh_status.MeshSummaryZtunnelPod{{Name: "ztunnel-node2", Node: "worker-2", Phase: "CrashLoopBackOff", Ready: false}},
+						},
 					},
 				},
 			},
@@ -225,7 +268,7 @@ func TestMultiClusterProblems_IncludeClusterInIDs(t *testing.T) {
 	problems := collectProblems(ki, summary, "west", "")
 	require.Len(t, problems, 4)
 
-	assert.Equal(t, "cp-west-status", problems[0].ID)
+	assert.Equal(t, "cp-west-istio-system-istiod", problems[0].ID)
 	assert.Equal(t, "dp-west-ztunnel-ds", problems[1].ID)
 	assert.Equal(t, "dp-west-ztunnel-pod-ztunnel-node2", problems[2].ID)
 	assert.Equal(t, "conn-west-istio-system-kiali-bookinfo-reviews", problems[3].ID)
