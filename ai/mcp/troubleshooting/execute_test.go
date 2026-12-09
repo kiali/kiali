@@ -110,8 +110,34 @@ func TestCollectProblems_UnhealthyNamespace(t *testing.T) {
 	assert.Equal(t, "Kubernetes", problems[0].Cluster)
 	assert.Contains(t, problems[0].Title, "bookinfo")
 	assert.Contains(t, problems[0].Title, "UNHEALTHY")
+	assert.Equal(t, SeverityCritical, problems[0].Severity)
 	require.NotNil(t, problems[0].Resource)
 	assert.Equal(t, ResourceTypeNamespace, problems[0].Resource.Type)
+}
+
+func TestCollectProblems_UnknownNamespaceHealthIsNotAProblem(t *testing.T) {
+	summary := get_mesh_status.MeshSummaryFormatted{
+		Components: get_mesh_status.MeshSummaryComponents{
+			ControlPlane: get_mesh_status.MeshSummaryControlPlane{Status: kubernetes.ComponentHealthy},
+			DataPlane: get_mesh_status.MeshSummaryDataPlane{
+				MonitoredNamespaces: []get_mesh_status.MeshSummaryMonitoredNamespace{
+					{Cluster: "Kubernetes", Health: "UNKNOWN", Name: "bookinfo"},
+					{Cluster: "Kubernetes", Health: "DEGRADED", Name: "travel-agency"},
+				},
+			},
+			ObservabilityStack: get_mesh_status.MeshSummaryObservabilityStack{
+				Grafana:    kubernetes.ComponentHealthy,
+				Prometheus: kubernetes.ComponentHealthy,
+			},
+		},
+	}
+
+	problems := collectProblems(nil, summary, "Kubernetes", "")
+	require.Len(t, problems, 1)
+	assert.Equal(t, RuleDataPlaneNamespaceUnhealthy, problems[0].RuleID)
+	assert.Equal(t, "travel-agency", problems[0].Namespace)
+	assert.Contains(t, problems[0].Title, "DEGRADED")
+	assert.Equal(t, SeverityWarning, problems[0].Severity)
 }
 
 func TestCollectProblems_HealthyMeshHasNoProblems(t *testing.T) {
@@ -195,9 +221,21 @@ func TestIsHealthyStatus(t *testing.T) {
 	assert.True(t, isHealthyStatus("Healthy"))
 	assert.True(t, isHealthyStatus("HEALTHY"))
 	assert.True(t, isHealthyStatus(""))
+	assert.True(t, isHealthyStatus("NA"))
 	assert.False(t, isHealthyStatus("Unreachable"))
 	assert.False(t, isHealthyStatus("UNHEALTHY"))
 	assert.False(t, isHealthyStatus("DEGRADED"))
+	assert.False(t, isHealthyStatus("UNKNOWN"))
+}
+
+func TestSeverityForHealth(t *testing.T) {
+	assert.Equal(t, SeverityWarning, severityForHealth("DEGRADED"))
+	assert.Equal(t, SeverityWarning, severityForHealth("NOT_READY"))
+	assert.Equal(t, SeverityWarning, severityForHealth("NOT READY"))
+	assert.Equal(t, SeverityWarning, severityForHealth("UNKNOWN"))
+	assert.Equal(t, SeverityWarning, severityForHealth("unknown"))
+	assert.Equal(t, SeverityCritical, severityForHealth("UNHEALTHY"))
+	assert.Equal(t, SeverityCritical, severityForHealth("Unreachable"))
 }
 
 func TestIsMultiCluster(t *testing.T) {

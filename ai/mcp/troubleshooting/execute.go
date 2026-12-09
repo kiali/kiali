@@ -245,11 +245,14 @@ func dataPlaneProblems(
 	var problems []Problem
 	for i, ns := range pending {
 		nsHealthy := isHealthyStatus(health[i])
-		if nsHealthy && len(found[i]) == 0 {
+		// UNKNOWN means health was not computed yet (cache miss / incomplete data),
+		// not evidence that the namespace is failing — do not emit dp-namespace-unhealthy.
+		healthUnknown := strings.EqualFold(strings.TrimSpace(health[i]), "UNKNOWN")
+		if (nsHealthy || healthUnknown) && len(found[i]) == 0 {
 			continue
 		}
 		markSeen(seenTargets, ns.Name)
-		if nsHealthy {
+		if nsHealthy || healthUnknown {
 			problems = append(problems, found[i]...)
 			continue
 		}
@@ -588,7 +591,7 @@ func isHealthyStatus(status string) bool {
 
 func severityForHealth(status string) string {
 	switch strings.ToUpper(strings.TrimSpace(status)) {
-	case "DEGRADED", "NOT_READY", "NOT READY":
+	case "DEGRADED", "NOT_READY", "NOT READY", "UNKNOWN":
 		return SeverityWarning
 	default:
 		return SeverityCritical
