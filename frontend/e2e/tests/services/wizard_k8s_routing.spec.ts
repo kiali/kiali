@@ -20,15 +20,15 @@ const service = 'reviews';
 test.describe.serial('Service Details Wizard: K8s Routing', () => {
   test.describe.configure({ timeout: 180_000 });
 
-  useBookinfoRoutingLockPerTest();
+  // Read-only preconditions run before the lock so a hung API call cannot
+  // starve the routing lock for other workers.
+  useBookinfoRoutingLockPerTest(async request => {
+    test.skip(!(await isGatewayApiEnabled(request)), 'Gateway API is not enabled');
+  });
 
   test.beforeAll(() => {
     deleteBookinfoReviewsTrafficRouting();
     ensureDemoApp('bookinfo');
-  });
-
-  test.beforeEach(async ({ request }) => {
-    test.skip(!(await isGatewayApiEnabled(request)), 'Gateway API is not enabled');
   });
 
   test('Create a K8s HTTP Routing scenario', core2, async ({ serviceDetailsPage, k8sRoutingWizardPage }) => {

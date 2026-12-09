@@ -17,11 +17,14 @@ const namespace = 'bookinfo';
 test.describe('Istio Config wizard: K8s Gateway API', () => {
   test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
-  useBookinfoRoutingLockPerTest();
-
-  test.beforeEach(async ({ istioConfigPage, request, page }) => {
+  // Read-only preconditions run before the lock so a hung API call cannot
+  // starve the routing lock for other workers.
+  useBookinfoRoutingLockPerTest(async request => {
     ensureDemoApp('bookinfo');
     test.skip(!(await isGatewayApiEnabled(request)), 'Gateway API is not enabled');
+  });
+
+  test.beforeEach(async ({ istioConfigPage, page }) => {
     await istioConfigPage.open();
     await selectNamespace(page, namespace);
   });

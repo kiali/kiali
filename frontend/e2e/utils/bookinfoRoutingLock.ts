@@ -1,10 +1,11 @@
-import { test } from '@playwright/test';
+import { APIRequestContext, test } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
 const LOCK_FILE = path.join(os.tmpdir(), 'kiali-playwright-bookinfo-routing.lock');
 const LOCK_STALE_MS = 5 * 60 * 1000;
+const LOCK_ACQUIRE_TIMEOUT_MS = 120_000;
 
 function isProcessAlive(pid: number): boolean {
   try {
@@ -55,7 +56,7 @@ function tryAcquireLock(): (() => void) | undefined {
 
 /** Acquire a cross-process lock for bookinfo Gateway API wizard tests (routing + istio config). */
 export async function acquireBookinfoRoutingLock(): Promise<() => void> {
-  const deadline = Date.now() + 120_000;
+  const deadline = Date.now() + LOCK_ACQUIRE_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const release = tryAcquireLock();
     if (release) {
@@ -82,9 +83,22 @@ let activeBookinfoRoutingLockRelease: (() => void) | undefined;
  * Hold the bookinfo routing lock per test (not for the whole describe).
  * Lets gateway and routing spec files interleave across Playwright workers without
  * one file blocking the other for minutes via beforeAll.
+ *
+ * `beforeLock` runs before acquiring the lock: put read-only preconditions (API
+ * config checks, demo-app guards) there so a slow or hung call cannot hold the
+ * lock and starve every other worker waiting on it. Mutating setup stays in the
+ * spec's own beforeEach, which runs after the lock is acquired.
  */
-export function useBookinfoRoutingLockPerTest(): void {
-  test.beforeEach(async () => {
+export function useBookinfoRoutingLockPerTest(beforeLock?: (request: APIRequestContext) => Promise<void>): void {
+  test.beforeEach(async ({ request }, testInfo) => {
+    // The lock wait can take up to LOCK_ACQUIRE_TIMEOUT_MS on top of the test's
+    // own budget; without this, tests with a short timeout fail while still
+    // waiting for the lock, before the acquire deadline is even reached.
+    const timeoutFloor = LOCK_ACQUIRE_TIMEOUT_MS + 30_000;
+    if (testInfo.timeout > 0 && testInfo.timeout < timeoutFloor) {
+      testInfo.setTimeout(timeoutFloor);
+    }
+    await beforeLock?.(request);
     activeBookinfoRoutingLockRelease = await acquireBookinfoRoutingLock();
   });
 
