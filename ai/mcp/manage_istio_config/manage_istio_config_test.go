@@ -2191,7 +2191,7 @@ func TestFixHTTPRoutePathTypes(t *testing.T) {
 }
 
 func TestDefaultIstioConfigCriteria_GatewayAPIEnabled(t *testing.T) {
-	criteria := defaultIstioConfigCriteria(true, false)
+	criteria := DefaultIstioConfigCriteria(true, false)
 	assert.True(t, criteria.IncludeK8sGateways)
 	assert.True(t, criteria.IncludeK8sHTTPRoutes)
 	assert.True(t, criteria.IncludeK8sGRPCRoutes)
@@ -2204,7 +2204,7 @@ func TestDefaultIstioConfigCriteria_GatewayAPIEnabled(t *testing.T) {
 }
 
 func TestDefaultIstioConfigCriteria_GatewayAPIDisabled(t *testing.T) {
-	criteria := defaultIstioConfigCriteria(false, false)
+	criteria := DefaultIstioConfigCriteria(false, false)
 	assert.False(t, criteria.IncludeK8sGateways)
 	assert.False(t, criteria.IncludeK8sHTTPRoutes)
 	assert.False(t, criteria.IncludeK8sGRPCRoutes)
@@ -2218,14 +2218,14 @@ func TestDefaultIstioConfigCriteria_GatewayAPIDisabled(t *testing.T) {
 }
 
 func TestDefaultIstioConfigCriteria_InferenceAPIEnabled(t *testing.T) {
-	criteria := defaultIstioConfigCriteria(false, true)
+	criteria := DefaultIstioConfigCriteria(false, true)
 	assert.False(t, criteria.IncludeK8sGateways)
 	assert.True(t, criteria.IncludeK8sInferencePools)
 	assert.True(t, criteria.IncludeVirtualServices)
 }
 
 func TestDefaultIstioConfigCriteria_BothEnabled(t *testing.T) {
-	criteria := defaultIstioConfigCriteria(true, true)
+	criteria := DefaultIstioConfigCriteria(true, true)
 	assert.True(t, criteria.IncludeK8sGateways)
 	assert.True(t, criteria.IncludeK8sHTTPRoutes)
 	assert.True(t, criteria.IncludeK8sInferencePools)

@@ -58,11 +58,13 @@ export const AIStatsHeader: React.FC<{
   onWindowChange: (window: number, step: number) => void;
   window: number;
 }> = ({ heading, hideTimeRange = false, onWindowChange, window }) => {
-  const { t } = useKialiTranslation();
+  const { i18n, t } = useKialiTranslation();
+  // Build when the UI language changes so dropdown option labels stay in sync with the closed label.
   const durationOptions = React.useMemo(
     () =>
       Object.fromEntries(ALL_DURATION_OPTIONS.map(option => [String(option.value), formatLastDuration(option.label)])),
-    []
+    // eslint-disable-next-line react-hooks/exhaustive-deps, @eslint-react/exhaustive-deps -- language drives translated labels via formatLastDuration
+    [i18n.language]
   );
   const selectedDurationLabel = ALL_DURATION_OPTIONS.find(option => option.value === window)?.label ?? String(window);
 

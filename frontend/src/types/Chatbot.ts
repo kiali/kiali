@@ -129,6 +129,7 @@ export type Tool = {
 
 type ChatEntryUser = {
   hidden?: boolean;
+  id?: string;
   text: string;
   who: 'user';
 };

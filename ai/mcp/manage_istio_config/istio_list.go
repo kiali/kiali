@@ -19,12 +19,13 @@ import (
 	"github.com/kiali/kiali/models"
 )
 
-// defaultIstioConfigCriteria returns the criteria for listing Istio config objects.
+// DefaultIstioConfigCriteria returns the criteria for listing Istio config objects.
 // When isGatewayAPIEnabled is true (i.e. Gateway API CRDs are installed), Gateway API types (K8sGateways, K8sHTTPRoutes, etc.)
 // are included; otherwise they are excluded to avoid unnecessary API calls.
 // When isInferenceAPIEnabled is true (i.e. inference.networking.k8s.io CRDs are installed),
 // InferencePool resources are included.
-func defaultIstioConfigCriteria(isGatewayAPIEnabled bool, isInferenceAPIEnabled bool) business.IstioConfigCriteria {
+// Shared by manage_istio_config and Troubleshooting so Include* flags stay in sync.
+func DefaultIstioConfigCriteria(isGatewayAPIEnabled bool, isInferenceAPIEnabled bool) business.IstioConfigCriteria {
 	return business.IstioConfigCriteria{
 		IncludeGateways:               true,
 		IncludeK8sGateways:            isGatewayAPIEnabled,
@@ -105,7 +106,7 @@ func IstioList(ctx context.Context, args map[string]interface{}, businessLayer *
 		cluster = conf.KubernetesConfig.ClusterName
 	}
 
-	criteria := defaultIstioConfigCriteria(isGatewayAPIEnabled, isInferenceAPIEnabled)
+	criteria := DefaultIstioConfigCriteria(isGatewayAPIEnabled, isInferenceAPIEnabled)
 	if kind != "" {
 		if group == "" {
 			group = inferGroupFromKind(kind, isGatewayAPIEnabled, isInferenceAPIEnabled)
@@ -667,5 +668,5 @@ func criteriaForListFilter(group, kind string, isGatewayAPIEnabled, isInferenceA
 		}
 	}
 
-	return defaultIstioConfigCriteria(isGatewayAPIEnabled, isInferenceAPIEnabled)
+	return DefaultIstioConfigCriteria(isGatewayAPIEnabled, isInferenceAPIEnabled)
 }

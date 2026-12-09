@@ -145,14 +145,20 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
   );
 
   // Wipe local history and delete the backend conversation for a mode boundary.
+  // Preserve chatContext — callers (e.g. HealthHistory) attach hidden MCP guidance that
+  // must survive the mode switch until the drafted prompt is actually sent.
   const wipeConversationForMode = React.useCallback(
     (mode: ChatInteractionMode): void => {
+      const preservedContext = chatContext;
       streamController.abort();
       if (conversationID !== '') {
         API.deleteChatConversations(conversationID).catch(() => {});
       }
       dispatch(ChatAIActions.setConversationID({ id: undefined }));
       dispatch(ChatAIActions.setChatHistoryClear());
+      if (preservedContext) {
+        dispatch(ChatAIActions.setChatContext(preservedContext));
+      }
       dispatch(
         ChatAIActions.setChatHistoryAdd({
           entry: {
@@ -163,7 +169,7 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
         })
       );
     },
-    [conversationID, dispatch, streamController]
+    [chatContext, conversationID, dispatch, streamController]
   );
 
   // A mode change cannot continue the previous backend conversation.
@@ -213,6 +219,7 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
         dispatch(
           ChatAIActions.setChatHistoryAdd({
             entry: {
+              id: uniqueId('ChatEntry_'),
               text,
               who: 'user'
             }

@@ -257,6 +257,17 @@ export const AIUsage: React.FC = () => {
   const [error, setError] = React.useState<string>('');
   const [requestKind, setRequestKind] = React.useState<AIRequestKind>('all');
   const [valueKind, setValueKind] = React.useState<UsageValueKind>('tokens');
+  const hasTokenBudget = (budget?.max_tokens ?? 0) > 0;
+  const hasCostBudget = (budget?.max_cost ?? 0) > 0;
+  // Prefer the user's toggle when that metric has a budget; otherwise fall back.
+  const effectiveValueKind: UsageValueKind =
+    valueKind === 'tokens' && hasTokenBudget
+      ? 'tokens'
+      : valueKind === 'cost' && hasCostBudget
+        ? 'cost'
+        : hasTokenBudget
+          ? 'tokens'
+          : 'cost';
   const chatUnavailable = chatEnabled && !chatAllowed;
 
   const loadMetrics = React.useCallback(
@@ -382,7 +393,11 @@ export const AIUsage: React.FC = () => {
   const chatDisabledState = (
     <Card className={sessionEmptyCardStyle} isCompact data-test="ai-usage-chat-disabled-card">
       <CardBody>
-        <EmptyState data-test="ai-usage-chat-disabled" headingLevel="h4" titleText={t('Chat disabled (current session)')}>
+        <EmptyState
+          data-test="ai-usage-chat-disabled"
+          headingLevel="h4"
+          titleText={t('Chat disabled (current session)')}
+        >
           <EmptyStateBody>{t('Chatbot is not allowed for this user')}</EmptyStateBody>
         </EmptyState>
       </CardBody>
@@ -498,25 +513,31 @@ export const AIUsage: React.FC = () => {
               <Toolbar>
                 <ToolbarContent>
                   <ToolbarGroup align={{ default: 'alignEnd' }}>
-                    <ToolbarItem>
-                      <div data-test="ai-usage-tokens-cost-toggle">
-                        <ToggleGroup aria-label={t('Budget metric')} isCompact>
-                          <ToggleGroupItem
-                            aria-label={t('Tokens')}
-                            isSelected={valueKind === 'tokens'}
-                            onClick={() => setValueKind('tokens')}
-                            text={t('Tokens')}
-                          />
-                          <ToggleGroupItem
-                            aria-label={t('Cost')}
-                            isSelected={valueKind === 'cost'}
-                            onClick={() => setValueKind('cost')}
-                            text={t('Cost')}
-                          />
-                        </ToggleGroup>
-                      </div>
-                    </ToolbarItem>
-                    <ToolbarItem variant="separator" />
+                    {(hasTokenBudget || hasCostBudget) && (
+                      <ToolbarItem>
+                        <div data-test="ai-usage-tokens-cost-toggle">
+                          <ToggleGroup aria-label={t('Budget metric')} isCompact>
+                            {hasTokenBudget && (
+                              <ToggleGroupItem
+                                aria-label={t('Tokens')}
+                                isSelected={effectiveValueKind === 'tokens'}
+                                onClick={() => setValueKind('tokens')}
+                                text={t('Tokens')}
+                              />
+                            )}
+                            {hasCostBudget && (
+                              <ToggleGroupItem
+                                aria-label={t('Cost')}
+                                isSelected={effectiveValueKind === 'cost'}
+                                onClick={() => setValueKind('cost')}
+                                text={t('Cost')}
+                              />
+                            )}
+                          </ToggleGroup>
+                        </div>
+                      </ToolbarItem>
+                    )}
+                    {(hasTokenBudget || hasCostBudget) && <ToolbarItem variant="separator" />}
                     <ToolbarItem>
                       <div data-test="ai-usage-request-dd">
                         <ToolbarDropdown
@@ -574,7 +595,7 @@ export const AIUsage: React.FC = () => {
                   <CurrentWeekThresholdChart
                     budget={budget}
                     series={currentWeekSeries(currentPeriod, usage, session)}
-                    valueKind={valueKind}
+                    valueKind={effectiveValueKind}
                   />
                 </div>
               </GridItem>
@@ -590,7 +611,7 @@ export const AIUsage: React.FC = () => {
                   hideTimeRange
                   summary={usage?.summary ?? null}
                   timeSeries={usage?.timeSeries ?? null}
-                  valueKind={valueKind}
+                  valueKind={effectiveValueKind}
                 />
               </AIStatsErrorBoundary>
             </>

@@ -19,6 +19,7 @@ import (
 	"github.com/kiali/kiali/ai/mcp/get_mesh_status"
 	"github.com/kiali/kiali/ai/mcp/get_mesh_traffic_graph"
 	"github.com/kiali/kiali/ai/mcp/list_or_get_resources"
+	"github.com/kiali/kiali/ai/mcp/manage_istio_config"
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/business"
 	"github.com/kiali/kiali/graph"
@@ -312,30 +313,7 @@ func istioProblems(ki *mcputil.KialiInterface, cluster, namespace string, multiC
 	isGatewayAPI := saClient != nil && saClient.IsGatewayAPI()
 	isInferenceAPI := saClient != nil && saClient.IsInferenceAPI()
 
-	criteria := business.IstioConfigCriteria{
-		IncludeAuthorizationPolicies:  true,
-		IncludeDestinationRules:       true,
-		IncludeEnvoyFilters:           true,
-		IncludeGateways:               true,
-		IncludeK8sGateways:            isGatewayAPI,
-		IncludeK8sGRPCRoutes:          isGatewayAPI,
-		IncludeK8sHTTPRoutes:          isGatewayAPI,
-		IncludeK8sInferencePools:      isInferenceAPI,
-		IncludeK8sReferenceGrants:     isGatewayAPI,
-		IncludeK8sTCPRoutes:           isGatewayAPI,
-		IncludeK8sTLSRoutes:           isGatewayAPI,
-		IncludeK8sUDPRoutes:           isGatewayAPI,
-		IncludePeerAuthentications:    true,
-		IncludeRequestAuthentications: true,
-		IncludeServiceEntries:         true,
-		IncludeSidecars:               true,
-		IncludeTelemetry:              true,
-		IncludeTrafficExtensions:      true,
-		IncludeVirtualServices:        true,
-		IncludeWasmPlugins:            true,
-		IncludeWorkloadEntries:        true,
-		IncludeWorkloadGroups:         true,
-	}
+	criteria := manage_istio_config.DefaultIstioConfigCriteria(isGatewayAPI, isInferenceAPI)
 
 	var istioConfig *models.IstioConfigList
 	var err error

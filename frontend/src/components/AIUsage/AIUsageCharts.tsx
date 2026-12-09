@@ -298,12 +298,24 @@ export const CurrentWeekThresholdChart: React.FC<CurrentWeekThresholdChartProps>
     [budget, series]
   );
 
+  // Token-only or cost-only budgets: plot the metric that actually has a threshold.
+  const hasTokenBudget = (budget?.max_tokens ?? 0) > 0;
+  const hasCostBudget = (budget?.max_cost ?? 0) > 0;
+  const metric: UsageValueKind =
+    valueKind === 'tokens' && hasTokenBudget
+      ? 'tokens'
+      : valueKind === 'cost' && hasCostBudget
+        ? 'cost'
+        : hasTokenBudget
+          ? 'tokens'
+          : 'cost';
+
   const lineData = points.map(point => ({
-    name: valueKind === 'tokens' ? t('Tokens') : t('Cost'),
+    name: metric === 'tokens' ? t('Tokens') : t('Cost'),
     x: new Date(point.timestamp),
-    y: valueKind === 'tokens' ? point.totalTokens : point.cost
+    y: metric === 'tokens' ? point.totalTokens : point.cost
   }));
-  const thresholdY = valueKind === 'tokens' ? (budget?.max_tokens ?? 0) : (budget?.max_cost ?? 0);
+  const thresholdY = metric === 'tokens' ? (budget?.max_tokens ?? 0) : (budget?.max_cost ?? 0);
   const firstX = lineData[0]?.x;
   const lastX = lineData[lineData.length - 1]?.x;
   const thresholdData =
@@ -314,8 +326,7 @@ export const CurrentWeekThresholdChart: React.FC<CurrentWeekThresholdChartProps>
         ]
       : [];
   const maxY = Math.max(thresholdY, ...lineData.map(d => d.y), 0);
-  const formatY = (value: number): string =>
-    valueKind === 'tokens' ? formatTokensInMillions(value) : formatCost(value);
+  const formatY = (value: number): string => (metric === 'tokens' ? formatTokensInMillions(value) : formatCost(value));
 
   return (
     <Card className={weekChartCardStyle} data-test="current-week-threshold-chart">
