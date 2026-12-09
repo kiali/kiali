@@ -109,6 +109,22 @@ export const Menu: React.FC<MenuProps> = (props: MenuProps) => {
       return baseUrl;
     };
 
+    const isItemVisible = (item: MenuItem): boolean => {
+      if (item.id === 'mesh') {
+        return isControlPlaneAccessible();
+      }
+
+      if (item.id === 'troubleshooting') {
+        return serverConfig.troubleshootingEnabled !== false;
+      }
+
+      if (item.id === 'tracing') {
+        return Boolean(baseTracingUrl);
+      }
+
+      return true;
+    };
+
     const renderNavItem = (item: MenuItem): React.ReactNode => {
       const title = item.title;
 
@@ -129,24 +145,22 @@ export const Menu: React.FC<MenuProps> = (props: MenuProps) => {
       );
     };
 
-    return allNavMenuItems
-      .filter(item => {
-        if (item.id === 'mesh') {
-          return isControlPlaneAccessible();
-        }
+    const renderedItems: React.ReactNode[] = [];
+    let pendingSeparatorKey: string | null = null;
 
-        if (item.id === 'troubleshooting') {
-          return serverConfig.troubleshootingEnabled !== false;
+    for (const item of allNavMenuItems) {
+      if (isItemVisible(item)) {
+        if (pendingSeparatorKey && renderedItems.length > 0) {
+          renderedItems.push(<Divider key={pendingSeparatorKey} />);
         }
+        renderedItems.push(renderNavItem(item));
+        pendingSeparatorKey = item.separator ? `${item.id}-divider` : null;
+      } else if (item.separator) {
+        pendingSeparatorKey = `${item.id}-divider`;
+      }
+    }
 
-        return true;
-      })
-      .flatMap(item => {
-        if (item.separator) {
-          return [renderNavItem(item), <Divider key={`${item.id}-divider`} />];
-        }
-        return renderNavItem(item);
-      });
+    return renderedItems;
   };
 
   return (
