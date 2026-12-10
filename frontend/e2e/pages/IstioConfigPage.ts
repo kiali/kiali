@@ -507,7 +507,9 @@ export class IstioConfigPage extends BasePage {
     if (cluster) {
       query.set('clusterName', cluster);
     }
-    const response = await this.page.request.get(kialiUrl(`/api/istio/config?${query.toString()}`));
+    const response = await this.page.request.get(kialiUrl(`/api/istio/config?${query.toString()}`), {
+      timeout: 15_000
+    });
     expect(response.ok()).toBeTruthy();
   }
 
@@ -536,11 +538,45 @@ export class IstioConfigPage extends BasePage {
     const row = this.getBySel(`VirtualItem_Ns${namespace}_${typeName}_${instanceName}`);
     const expectedIcon = VALIDATION_ICON[healthStatus];
 
-    await expect(async () => {
-      await this.refreshList();
-      await expect(row).toBeVisible({ timeout: 5_000 });
-      await expect(row.locator(`[data-test="${expectedIcon}"]`)).toBeVisible({ timeout: 5_000 });
-    }).toPass({ intervals: [10_000], timeout: 90_000 });
+    try {
+      await expect(async () => {
+        await this.refreshList();
+        await expect(row).toBeVisible({ timeout: 5_000 });
+        await expect(row.locator(`[data-test="${expectedIcon}"]`)).toBeVisible({ timeout: 5_000 });
+      }).toPass({ intervals: [10_000], timeout: 90_000 });
+    } catch (error) {
+      // A missing row is ambiguous from the DOM alone; report what the API itself
+      // returns so the failure distinguishes a stale/slow server from a UI issue.
+      throw new Error(`${(error as Error).message}\n${await this.istioConfigApiState(namespace)}`, {
+        cause: error
+      });
+    }
+  }
+
+  /** What /api/istio/config actually contains for a namespace, for failure diagnostics. */
+  private async istioConfigApiState(namespace: string): Promise<string> {
+    try {
+      const response = await this.page.request.get(kialiUrl(`/api/istio/config?_=${Date.now()}`), { timeout: 10_000 });
+      if (!response.ok()) {
+        return `/api/istio/config responded ${response.status()}`;
+      }
+      const body = (await response.json()) as {
+        resources?: Record<string, Array<{ metadata?: { name?: string; namespace?: string } }>>;
+      };
+      const objects: string[] = [];
+      for (const [type, items] of Object.entries(body.resources ?? {})) {
+        for (const item of items ?? []) {
+          if (item.metadata?.namespace === namespace) {
+            objects.push(`${type}/${item.metadata.name}`);
+          }
+        }
+      }
+      return objects.length > 0
+        ? `/api/istio/config for namespace ${namespace} contains: ${objects.join(', ')}`
+        : `/api/istio/config for namespace ${namespace} returned no objects`;
+    } catch (error) {
+      return `/api/istio/config is unreachable: ${(error as Error).message}`;
+    }
   }
 
   async openConfigByName(name: string): Promise<void> {
