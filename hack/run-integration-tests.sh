@@ -1191,9 +1191,9 @@ elif [ "${TEST_SUITE}" == "${FRONTEND_MULTI_MESH}" ]; then
     # Install demo apps (skip beta namespace -- not needed by multi-mesh tests)
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --use-gateway-api true --install-errorrates-beta false
 
-     "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.0 -mid istio_31 -n istio-system-31 -ir "default-v1-31-0"
+     "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.0 -mid istio_31 -n istio-system-31 -ir "default-v1-31-0" --reduce-resources true
 
-     "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.1 -mid istio_31 -n istio-system-31-1 -ir "default-v1-31-1"
+     "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.1 -mid istio_31 -n istio-system-31-1 -ir "default-v1-31-1" --reduce-resources true
 
   fi
 
@@ -1885,9 +1885,9 @@ elif [ "${TEST_SUITE}" == "${PLAYWRIGHT_MULTI_MESH}" ]; then
     # Install demo apps (skip beta namespace -- not needed by multi-mesh tests)
     "${SCRIPT_DIR}"/istio/install-testing-demos.sh -c "kubectl" --use-gateway-api true --install-errorrates-beta false
 
-    "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.0 -mid istio_31 -n istio-system-31 -ir "default-v1-31-0"
+    "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.0 -mid istio_31 -n istio-system-31 -ir "default-v1-31-0" --reduce-resources true
 
-    "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.1 -mid istio_31 -n istio-system-31-1 -ir "default-v1-31-1"
+    "${SCRIPT_DIR}"/istio/install-istio-via-istioctl.sh -c kubectl -iv 1.31.1 -mid istio_31 -n istio-system-31-1 -ir "default-v1-31-1" --reduce-resources true
 
     # Wait for the extra control planes' istiods. Without this the mesh tests can load
     # the Mesh page before Kiali discovers them: the first mesh graph then has a single

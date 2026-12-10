@@ -106,6 +106,10 @@ for req in "${requirements[@]}"; do
   ensure_command "$req"
 done
 
+# Shared helpers (reduce_addon_resources is used when installing the addons).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" > /dev/null 2>&1 && pwd)"
+source "${SCRIPT_DIR}/functions.sh"
+
 ADDONS="prometheus grafana jaeger"
 CONFIG_PROFILE=""
 CUSTOM_INSTALL_SETTINGS=""
@@ -429,6 +433,12 @@ spec:
             cpu: 1m
             memory: 1Mi
     pilot:
+      # Disable the istiod HPA: with the tiny resource requests below the HPA
+      # computes a huge CPU utilization and immediately scales istiod to its
+      # autoscaleMax (5) — five mostly-idle istiods per cluster is a real
+      # memory cost on a small CI runner. Keep a single fixed replica instead.
+      autoscaleEnabled: false
+      replicaCount: 1
       resources:
         requests:
           cpu: 1m
@@ -459,6 +469,15 @@ if [ "${CONFIG_PROFILE}" == "ambient" ]; then
       .spec.values = {}
     ' -)
   fi
+
+  # ztunnel defaults to 200m / 512Mi requests per cluster; that is reserved
+  # scheduling budget a small CI runner cannot spare. ztunnel's real footprint
+  # on a CI cluster is a few tens of MB, so trim the request (matches the
+  # istioctl --reduce-resources ztunnel settings).
+  ztunnelYAML=$(echo "$ztunnelYAML" | yq eval '
+    .spec.values.ztunnel.resources.requests.cpu = "10m" |
+    .spec.values.ztunnel.resources.requests.memory = "50Mi"
+  ' -)
 else
   ISTIO_YAML=$(echo "$ISTIO_YAML" | yq eval '
     .spec.values.global.multiCluster.clusterName = "cluster-default"
@@ -576,6 +595,7 @@ for addon in ${ADDONS}; do
     addon_version="${istio_version:1:4}"
     curl -s "https://raw.githubusercontent.com/istio/istio/refs/heads/release-$addon_version/samples/addons/$addon.yaml" | \
       yq "select(.metadata) | .metadata.namespace = \"${ISTIO_NAMESPACE}\"" - | \
+      reduce_addon_resources "$addon" | \
       kubectl apply -n "${ISTIO_NAMESPACE}" -f -
   fi
 done
