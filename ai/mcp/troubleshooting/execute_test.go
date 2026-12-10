@@ -1,6 +1,8 @@
 package troubleshooting
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -8,12 +10,62 @@ import (
 
 	"github.com/kiali/kiali/ai/mcp/get_mesh_status"
 	"github.com/kiali/kiali/ai/mcputil"
+	"github.com/kiali/kiali/business"
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/istio"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/kubernetes/kubetest"
+	"github.com/kiali/kiali/models"
+	"github.com/kiali/kiali/util"
 )
+
+func TestExecuteWithApplicationNamespaceAccess(t *testing.T) {
+	previousClock := util.Clock
+	util.Clock = util.RealClock{}
+	t.Cleanup(func() { util.Clock = previousClock })
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "east"
+	conf.ExternalServices.Prometheus.Enabled = false
+	conf.KialiInternal.Troubleshooting.GraphTraffic.Enabled = false
+	conf.KialiInternal.HealthCache.Enabled = true
+	cluster := conf.KubernetesConfig.ClusterName
+	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"), kubetest.FakeNamespace("istio-system"))
+	cf := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
+	kialiCache := cache.NewTestingCacheWithFactory(t, cf, *conf)
+	kialiCache.SetClusterNamespaces(k8s.GetCacheKey(), cluster, []models.Namespace{{Cluster: cluster, Name: "bookinfo"}})
+	kialiCache.SetHealth(cluster, "bookinfo", &models.CachedHealthData{
+		AppHealth:     models.NamespaceAppHealth{},
+		ServiceHealth: models.NamespaceServiceHealth{},
+		WorkloadHealth: models.NamespaceWorkloadHealth{
+			"reviews": {WorkloadStatus: &models.WorkloadStatus{DesiredReplicas: 1}},
+		},
+	})
+	ki := &mcputil.KialiInterface{
+		BusinessLayer: business.NewLayerBuilder(t, conf).WithClient(k8s).WithCache(kialiCache).Build(),
+		Conf:          conf,
+		KialiCache:    kialiCache,
+		Request:       httptest.NewRequest(http.MethodGet, "/", nil),
+	}
+
+	for _, namespace := range []string{"", "bookinfo"} {
+		result, code := Execute(ki, map[string]any{"namespace": namespace})
+		require.Equal(t, http.StatusOK, code, "%v", result)
+		problems := result.([]Problem)
+		require.Len(t, problems, 1)
+		assert.Equal(t, RuleDataPlaneNamespaceUnhealthy, problems[0].RuleID)
+		assert.Equal(t, "bookinfo", problems[0].Namespace)
+		assert.Equal(t, cluster, problems[0].Cluster)
+	}
+
+	_, code := Execute(ki, map[string]any{"namespace": "istio-system"})
+	assert.Equal(t, http.StatusForbidden, code)
+	_, code = Execute(ki, map[string]any{"clusterName": "west"})
+	assert.Equal(t, http.StatusForbidden, code)
+	kialiCache.SetClusterNamespaces(k8s.GetCacheKey(), cluster, nil)
+	_, code = Execute(ki, nil)
+	assert.Equal(t, http.StatusForbidden, code)
+}
 
 func TestCollectProblems_UnreachableObservabilityAndConnectivity(t *testing.T) {
 	summary := get_mesh_status.MeshSummaryFormatted{

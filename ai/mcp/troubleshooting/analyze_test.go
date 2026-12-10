@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/clientcmd/api"
 
@@ -24,6 +26,7 @@ import (
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/graph"
+	graphAPI "github.com/kiali/kiali/graph/api"
 	graphCommon "github.com/kiali/kiali/graph/config/common"
 	"github.com/kiali/kiali/handlers/authentication"
 	"github.com/kiali/kiali/kubernetes"
@@ -451,12 +454,13 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 				IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
 				Name:            "reviews-v1-6f8b9c-crash",
 				ProxyStatus:     &models.ProxyStatus{CDS: "SYNCED", EDS: "STALE", LDS: "SYNCED", RDS: "NOT_SENT"},
-				Status:          "CrashLoopBackOff",
+				Status:          "Failed",
 			},
 			{
-				IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
-				Name:            "reviews-v1-6f8b9c-unready",
-				Status:          "Running",
+				ContainerFailures: []models.ContainerFailure{{Name: models.IstioProxy, Reason: "CrashLoopBackOff"}},
+				IstioContainers:   []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
+				Name:              "reviews-v1-6f8b9c-unready",
+				Status:            "Running",
 			},
 		},
 		WorkloadListItem: models.WorkloadListItem{
@@ -473,7 +477,7 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 	assert.Equal(t, "k8s-kubernetes-bookinfo-reviews-v1-reviews-v1-6f8b9c-crash", problems[0].ID)
 	assert.Equal(t, RuleK8sPodLifecycle, problems[0].RuleID)
 	assert.Equal(t, SeverityCritical, problems[0].Severity)
-	assert.Contains(t, problems[0].Problem, "CrashLoopBackOff")
+	assert.Contains(t, problems[0].Problem, "Failed")
 	assert.Contains(t, problems[0].SuggestedPrompt, "get_pod_performance")
 	require.NotNil(t, problems[0].Resource)
 	assert.Equal(t, ResourceTypePod, problems[0].Resource.Type)
@@ -492,6 +496,56 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 	assert.Equal(t, SeverityCritical, problems[3].Severity)
 	assert.Contains(t, problems[3].Problem, "EDS=STALE")
 	assert.Contains(t, problems[3].Problem, "RDS=NOT_SENT")
+}
+
+func TestInspectNamespaceWorkloads_ContainerLifecycle(t *testing.T) {
+	crashLoop := corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}
+	oom := corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}
+	running := corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}
+	for _, tc := range []struct {
+		name                string
+		phase               corev1.PodPhase
+		app, previous, init corev1.ContainerState
+		want                string
+	}{
+		{name: "app crash with ready proxy", phase: corev1.PodRunning, app: crashLoop, want: "reviews: CrashLoopBackOff"},
+		{name: "current OOM", phase: corev1.PodRunning, app: oom, want: "reviews: OOMKilled"},
+		{name: "recovered after OOM", phase: corev1.PodRunning, app: running, previous: oom},
+		{name: "app starting", phase: corev1.PodRunning, app: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}},
+		{name: "init crash while pending", phase: corev1.PodPending, init: crashLoop, want: "setup: CrashLoopBackOff"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "reviews-pod",
+					Namespace:   "bookinfo",
+					Annotations: map[string]string{config.IstioSidecarAnnotation: `{"containers":["istio-proxy"]}`},
+				},
+				Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: "reviews"}, {Name: "istio-proxy"}}},
+				Status: corev1.PodStatus{Phase: tc.phase},
+			}
+			if tc.init.Waiting != nil {
+				pod.Spec.InitContainers = []corev1.Container{{Name: "setup"}}
+				pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{Name: "setup", State: tc.init}}
+			} else {
+				pod.Status.ContainerStatuses = []corev1.ContainerStatus{
+					{Name: "reviews", State: tc.app, LastTerminationState: tc.previous, Ready: tc.app.Running != nil},
+					{Name: "istio-proxy", State: running, Ready: true},
+				}
+			}
+			workload := &models.Workload{WorkloadListItem: models.WorkloadListItem{Name: "reviews"}}
+			workload.SetPods([]corev1.Pod{pod}, func(context.Context, string, string) bool { return false })
+			problems := inspectNamespaceWorkloads("east", "bookinfo", "", models.Workloads{workload})
+			if tc.want == "" {
+				require.Empty(t, problems)
+				return
+			}
+			require.Len(t, problems, 1)
+			assert.Equal(t, RuleK8sPodLifecycle, problems[0].RuleID)
+			assert.Equal(t, SeverityCritical, problems[0].Severity)
+			assert.Contains(t, problems[0].Problem, tc.want)
+		})
+	}
 }
 
 func TestInspectServiceDetail_ZeroEndpoints(t *testing.T) {
@@ -961,11 +1015,7 @@ func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
 	k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespace("bookinfo"))
 	businessLayer := business.NewLayerBuilder(t, conf).WithClient(k8s).Build()
 	promAPI := &prometheustest.PromAPIMock{}
-	promAPI.On("Query", mock.Anything, mock.MatchedBy(func(query string) bool {
-		return strings.Contains(query, "istio_requests_total{") &&
-			strings.Contains(query, `source_workload_namespace="bookinfo"`) &&
-			strings.Contains(query, "grpc_response_status,response_flags")
-	}), mock.Anything).Return(model.Vector{{
+	requests := model.Vector{{
 		Metric: model.Metric{
 			"destination_canonical_revision": "v1",
 			"destination_canonical_service":  "reviews",
@@ -985,7 +1035,18 @@ func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
 			"source_workload_namespace":      "bookinfo",
 		},
 		Value: 1,
-	}})
+	}}
+	promAPI.On("Query", mock.Anything, mock.MatchedBy(func(query string) bool {
+		return strings.Contains(query, "istio_requests_total{") &&
+			strings.Contains(query, `source_workload_namespace="bookinfo"`) &&
+			strings.Contains(query, "grpc_response_status,response_flags")
+	}), mock.Anything).Return(requests)
+	policyMetric := requests[0].Metric.Clone()
+	policyMetric["source_principal"] = "unknown"
+	policyMetric["destination_principal"] = "unknown"
+	promAPI.On("Query", mock.Anything, mock.MatchedBy(func(query string) bool {
+		return strings.Contains(query, "connection_security_policy") && strings.Contains(query, `source_workload_namespace="bookinfo"`)
+	}), mock.Anything).Return(model.Vector{{Metric: policyMetric, Value: 1}})
 	promAPI.On("Query", mock.Anything, mock.Anything, mock.Anything).Return(model.Vector{})
 	prom := &prometheustest.PromClientMock{}
 	prom.On("API").Return(promAPI)
@@ -1034,8 +1095,28 @@ func TestTrafficGraphProblems_ToggleAndCache(t *testing.T) {
 	require.Equal(t, queryCount+histogramQueries, withLatency)
 
 	conf.KialiInternal.Troubleshooting.GraphTraffic.CacheTimeout = 0
-	scan()
+	policyMetric["connection_security_policy"] = "none"
+	plaintext = scan()
+	require.Len(t, plaintext, 1)
+	require.Equal(t, RuleSecurityPlaintextEdge, plaintext[0].RuleID)
+	assert.Contains(t, plaintext[0].Target, "productpage")
+	assert.Contains(t, plaintext[0].Target, "reviews")
 	promAPI.AssertNumberOfCalls(t, "Query", queryCount+2*withLatency)
+
+	// A regular graph request reports the same measured plaintext on the productpage → reviews edge.
+	graphReq := httptest.NewRequest(http.MethodGet, "/api/namespaces/graph?namespaces=bookinfo&graphType=versionedApp&appenders=securityPolicy", nil).WithContext(ki.Request.Context())
+	graphOpts := graph.NewOptions(graphReq, businessLayer, conf)
+	code, payload, _ := graphAPI.GraphNamespaces(graphReq.Context(), businessLayer, prom, graphOpts)
+	require.Equal(t, http.StatusOK, code)
+	edges := payload.(graphCommon.Config).Elements.Edges
+	require.Len(t, edges, 1)
+	assert.Equal(t, "0", edges[0].Data.IsMTLS)
+
+	for _, label := range []model.LabelName{"source_principal", "destination_principal"} {
+		delete(policyMetric, label)
+		require.Empty(t, scan(), "a policy sample missing %s must be skipped", label)
+		policyMetric[label] = "unknown"
+	}
 }
 
 func TestTrafficGraphProblems_RecoversFromNewOptionsPanic(t *testing.T) {

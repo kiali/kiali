@@ -68,6 +68,13 @@ function applyAIChatConfig(state: ChatAIState, chat: ChatAIConfig): ChatAIState 
 // This Reducer manages the 'ai.chat' portion of Redux Store
 export const ChatAiStateReducer = (state: ChatAIState = INITIAL_CHAT_AI_STATE, action: KialiAppAction): ChatAIState => {
   switch (action.type) {
+    case getType(LoginActions.logoutSuccess):
+    case getType(LoginActions.sessionExpired):
+      return {
+        ...INITIAL_CHAT_AI_STATE,
+        alwaysNavigate: state.alwaysNavigate,
+        reviewPromptBeforeSend: state.reviewPromptBeforeSend
+      };
     case getType(ChatAIActions.setAI):
       return applyAIChatConfig(state, action.payload.chat);
     case getType(ChatAIActions.setAIChat):

@@ -34,6 +34,7 @@ import {
   INITIAL_TROUBLESHOOTING_STATE
 } from 'reducers/ChatAIState';
 import { Theme } from 'types/Common';
+import { chatSessionMiddleware } from 'services/ChatSession';
 import {
   isColorScheme,
   isContrastMode,
@@ -147,7 +148,7 @@ const composeEnhancers =
 
 const configureStore = (initialState: KialiAppState): Store<KialiAppState, KialiAppAction> => {
   // configure middlewares
-  const middlewares = [thunk];
+  const middlewares = [thunk, chatSessionMiddleware];
   // compose enhancers
   const enhancer = composeEnhancers(applyMiddleware(...middlewares));
   // persist reducers

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +21,21 @@ import (
 	"github.com/kiali/kiali/models"
 )
 
-func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(ki *mcputil.KialiInterface, _ map[string]any) (any, int) {
+	return meshStatus(ki, nil)
+}
+
+type namespaceScope struct {
+	cluster   string
+	namespace string
+}
+
+// ForTroubleshooting allows namespace checks to run when the caller cannot see mesh infrastructure.
+func ForTroubleshooting(ki *mcputil.KialiInterface, cluster, namespace string) (any, int) {
+	return meshStatus(ki, &namespaceScope{cluster: cluster, namespace: namespace})
+}
+
+func meshStatus(ki *mcputil.KialiInterface, scope *namespaceScope) (any, int) {
 	ctx := ki.Request.Context()
 
 	namespaces, nsErr := ki.BusinessLayer.Namespace.GetNamespaces(ctx)
@@ -34,6 +49,40 @@ func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface
 		return "Token does not have access to any namespace. Cannot retrieve mesh status.", http.StatusForbidden
 	}
 
+	if scope == nil {
+		return meshGraphStatus(ki)
+	}
+	// The mesh graph emits data-plane namespaces only for visible control planes.
+	// Skip building it altogether for callers with application-only access.
+	if slices.ContainsFunc(namespaces, func(ns models.Namespace) bool {
+		return ns.IsControlPlane && !ki.KialiCache.IsNamespaceRevoked(ns.Cluster, ns.Name)
+	}) {
+		if result, code := meshGraphStatus(ki); code != http.StatusForbidden {
+			return result, code
+		}
+	}
+
+	var monitored []MeshSummaryMonitoredNamespace
+	for _, ns := range namespaces {
+		if (scope.cluster != "" && ns.Cluster != scope.cluster) || (scope.namespace != "" && ns.Name != scope.namespace) {
+			continue
+		}
+		if ki.KialiCache.IsNamespaceRevoked(ns.Cluster, ns.Name) {
+			continue
+		}
+		monitored = append(monitored, MeshSummaryMonitoredNamespace{Cluster: ns.Cluster, IsAmbient: ns.IsAmbient, Name: ns.Name})
+	}
+	if len(monitored) == 0 {
+		return "Token does not have access to any namespace in the requested scope.", http.StatusForbidden
+	}
+	enrichNamespaceHealth(ctx, &ki.BusinessLayer.Health, monitored, string(ki.Conf.HealthConfig.Compute.Duration))
+	return MeshSummaryFormatted{
+		Components: MeshSummaryComponents{DataPlane: MeshSummaryDataPlane{MonitoredNamespaces: monitored}},
+	}, http.StatusOK
+}
+
+func meshGraphStatus(ki *mcputil.KialiInterface) (any, int) {
+	ctx := ki.Request.Context()
 	meshReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/ai/mesh-status", nil)
 	meshOpts := mesh.NewOptions(meshReq, &ki.BusinessLayer.Namespace)
 

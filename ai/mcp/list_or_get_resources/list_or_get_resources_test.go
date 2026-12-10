@@ -25,6 +25,7 @@ import (
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/grafana"
+	"github.com/kiali/kiali/handlers/authentication"
 	"github.com/kiali/kiali/istio"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/kubernetes/kubetest"
@@ -447,14 +448,18 @@ func TestArgoCDApplicationLister(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var requested []string
 			cfg := &rest.Config{
-				Host: "https://kubernetes.example",
+				BearerToken: "test-user",
+				Host:        "https://kubernetes.example",
 				Transport: restfake.CreateHTTPClient(func(r *http.Request) (*http.Response, error) {
+					assert.Equal(t, "Bearer test-user", r.Header.Get("Authorization"))
 					requested = append(requested, r.URL.Path)
 					status, body := tt.discoveryStatus, tt.discoveryBody
 					switch r.URL.Path {
 					case discoveryPath:
 					case discoveryPath + "/namespaces/bookinfo/applications", discoveryPath + "/namespaces/reviews/applications":
 						status, body = http.StatusOK, appList
+					case discoveryPath + "/namespaces/restricted/applications":
+						status, body = http.StatusForbidden, `{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"Forbidden","code":403}`
 					default:
 						t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 						status, body = http.StatusNotFound, ""
@@ -468,12 +473,14 @@ func TestArgoCDApplicationLister(t *testing.T) {
 			}
 			client, err := k8sclient.NewForConfig(cfg)
 			require.NoError(t, err)
-			saClient := &argoCDTestClient{FakeK8sClient: kubetest.NewFakeK8sClient(), client: client}
-			saClient.KubeClusterInfo.ClientConfig = cfg
+			userClient := &argoCDTestClient{FakeK8sClient: kubetest.NewFakeK8sClient(), client: client}
+			userClient.KubeClusterInfo.ClientConfig = cfg
 			cluster := t.Name()
-			t.Cleanup(func() { dynamicClientCache.Delete(cluster) })
-			factory := kubetest.NewFakeClientFactory(config.NewConfig(), map[string]kubernetes.UserClientInterface{cluster: saClient})
-			ctx, cancel := context.WithCancel(t.Context())
+			factory := kubetest.NewFakeClientFactory(config.NewConfig(), map[string]kubernetes.UserClientInterface{cluster: userClient})
+			factory.SAClients = map[string]kubernetes.ClientInterface{}
+			authCtx := authentication.SetAuthInfoContext(t.Context(), map[string]*api.AuthInfo{cluster: {Token: cfg.BearerToken}})
+			require.Nil(t, NewArgoCDApplicationLister(t.Context(), factory, cluster))
+			ctx, cancel := context.WithCancel(authCtx)
 			defer cancel()
 
 			list := NewArgoCDApplicationLister(ctx, factory, cluster)
@@ -486,6 +493,8 @@ func TestArgoCDApplicationLister(t *testing.T) {
 					assert.Equal(t, "OutOfSync", apps[0].SyncStatus)
 					expected = append(expected, discoveryPath+"/namespaces/"+ns+"/applications")
 				}
+				assert.Empty(t, list("restricted").Applications)
+				expected = append(expected, discoveryPath+"/namespaces/restricted/applications")
 				assert.Empty(t, list("").Applications)
 				cancel()
 				assert.Empty(t, list("bookinfo").Applications)

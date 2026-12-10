@@ -9,14 +9,18 @@ import (
 	"github.com/stretchr/testify/require"
 	networking_v1_api "istio.io/api/networking/v1"
 	networking_v1 "istio.io/client-go/pkg/apis/networking/v1"
+	auth_v1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+	kubeclienttesting "k8s.io/client-go/testing"
 
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/business"
 	"github.com/kiali/kiali/business/checkers/ambient"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/kubernetes/kubetest"
+	"github.com/kiali/kiali/tests/data"
 )
 
 func TestGenerateSummary_NoAmbient(t *testing.T) {
@@ -160,7 +164,7 @@ func TestAnalyzeVirtualService_MeshAndGateway_HasWarning(t *testing.T) {
 	assert.NotEmpty(t, result.Warning, "VS targeting both mesh and Gateway still needs enrollment for mesh traffic")
 }
 
-func setupExecuteTest(t *testing.T, objs ...runtime.Object) (*mcputil.KialiInterface, *config.Config) {
+func setupExecuteTest(t *testing.T, objs ...runtime.Object) (*mcputil.KialiInterface, *kubetest.FakeK8sClient) {
 	t.Helper()
 	conf := config.NewConfig()
 	conf.KubernetesConfig.ClusterName = "east"
@@ -174,7 +178,32 @@ func setupExecuteTest(t *testing.T, objs ...runtime.Object) (*mcputil.KialiInter
 		Request:       r,
 		BusinessLayer: layer,
 		Conf:          conf,
-	}, conf
+	}, k8s
+}
+
+func TestExecute_AnalyzesOnlyPoliciesUserCanList(t *testing.T) {
+	const namespace = "ambient-ns"
+	ki, k8s := setupExecuteTest(t,
+		kubetest.FakeNamespaceWithLabels(namespace, map[string]string{config.IstioAmbientNamespaceLabel: config.IstioAmbientNamespaceLabelValue}),
+		data.CreateAuthorizationPolicyWithTargetRefs("http-policy", namespace, "reviews", []string{"GET"}),
+		data.CreateEmptyPeerAuthentication("peer-policy", namespace, nil),
+	)
+	k8s.KubeClientset.(*kubefake.Clientset).PrependReactor("create", "selfsubjectaccessreviews", func(action kubeclienttesting.Action) (bool, runtime.Object, error) {
+		review := action.(kubeclienttesting.CreateAction).GetObject().(*auth_v1.SelfSubjectAccessReview)
+		attrs := review.Spec.ResourceAttributes
+		review.Status.Allowed = attrs.Namespace == namespace && attrs.Verb == "list" && attrs.Group == "security.istio.io" && attrs.Resource == "peerauthentications"
+		return true, review, nil
+	})
+
+	result, status := Execute(ki, map[string]any{"namespace": namespace})
+	require.Equal(t, http.StatusOK, status)
+	response := result.(PolicyAnalysisResponse)
+	require.Len(t, response.Namespaces, 1)
+	analysis := response.Namespaces[0]
+	require.Len(t, analysis.Policies, 1)
+	assert.Equal(t, "peer-policy", analysis.Policies[0].Name)
+	assert.Equal(t, generateSummary(1, 0, 0, analysis.NamespaceStatus), analysis.Summary)
+	assert.Equal(t, generateRecommendations(analysis.NamespaceStatus, 0, 0), analysis.Recommendations)
 }
 
 func TestExecute_BothNamespaceAndNamespaces_ReturnsBadRequest(t *testing.T) {

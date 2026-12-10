@@ -22,6 +22,7 @@ import { activeNamespacesSelector } from 'store/Selectors';
 import { useChatResourceHealth } from './hooks/useChatResourceHealth';
 import { buildPageContext, formatChatRequestQuery } from './pageContext';
 import { buildPromptContext, enrichPromptContext } from './promptContext';
+import { getChatSessionSignal } from 'services/ChatSession';
 
 type PromptProps = {
   scrollIntoView: () => void;
@@ -296,10 +297,13 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
       };
 
       let responseText = '';
+      const session = getChatSessionSignal();
       const streamResponse = async (): Promise<void> => {
         const controller = new AbortController();
         setStreamController(controller);
-        const response = await API.postChatAI(selectedProvider, selectedModel, request, controller.signal);
+        const signal = AbortSignal.any([session, controller.signal]);
+        const response = await API.postChatAI(selectedProvider, selectedModel, request, signal);
+        signal.throwIfAborted();
 
         // Problem with the Fetch
         if (response.status !== 200) {
@@ -355,6 +359,7 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
 
         while (true) {
           const { value, done } = (await reader?.read()) ?? { value: null, done: true };
+          signal.throwIfAborted();
           if (done) {
             break;
           }
@@ -463,6 +468,9 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
       };
       streamResponse()
         .catch(streamError => {
+          if (session.aborted) {
+            return;
+          }
           if (streamError.name !== 'AbortError') {
             dispatch(
               ChatAIActions.setChatHistoryUpdateById({
@@ -482,7 +490,9 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
         .finally(() => {
           // Completed, failed, and user-aborted streams can all bill partial tokens.
           // Refresh AI Usage so aborted chats are included in request_count.
-          dispatchAIResponseReceived();
+          if (!session.aborted) {
+            dispatchAIResponseReceived();
+          }
         });
       // Clear prompt input and return focus to it
       dispatch(ChatAIActions.setQuery(''));

@@ -17,6 +17,7 @@ import (
 const (
 	SecurityPolicyAppenderName = "securityPolicy"
 	policyMTLS                 = "mutual_tls"
+	policyNone                 = "none"
 )
 
 // SecurityPolicyAppender is responsible for adding securityPolicy information to the graph.
@@ -354,6 +355,9 @@ func applySecurityPolicy(trafficMap graph.TrafficMap, securityPolicyMap map[stri
 				}
 				if mtls > 0 {
 					e.Metadata[graph.IsMTLS] = mtls / (mtls + other) * 100
+				} else if policyRates[policyNone] > 0 {
+					// Distinguish measured plaintext from an unknown security policy.
+					e.Metadata[graph.IsMTLS] = 0.0
 				}
 			} else {
 				// our queries and injection logic don't always end up with matches for edges to/from waypoints. These

@@ -35,6 +35,9 @@ type Pod struct {
 	Protocol            string            `json:"protocol"`
 	ProxyStatus         *ProxyStatus      `json:"proxyStatus"`
 	ServiceAccountName  string            `json:"serviceAccountName"`
+
+	// Used by Troubleshooting when the pod phase alone does not identify a crash.
+	ContainerFailures []ContainerFailure `json:"-"`
 }
 
 type Waypoint struct {
@@ -57,6 +60,12 @@ type ContainerInfo struct {
 	IsProxy   bool   `json:"isProxy"`
 	IsReady   bool   `json:"isReady"`
 	IsAmbient bool   `json:"isAmbient"`
+}
+
+// ContainerFailure records a current failure independently of the pod phase.
+type ContainerFailure struct {
+	Name   string
+	Reason string
 }
 
 // Parse extracts desired information from k8s []Pod info
@@ -133,6 +142,7 @@ func (pod *Pod) Parse(p *core_v1.Pod, isControlPlane func(ctx context.Context, c
 		pod.Containers = append(pod.Containers, &container)
 	}
 	pod.Status = string(p.Status.Phase)
+	pod.ContainerFailures = currentContainerFailures(&p.Status)
 	pod.StatusMessage = string(p.Status.Message)
 	pod.StatusReason = string(p.Status.Reason)
 	if appLabelName, found := conf.GetAppLabelName(p.Labels); found {
@@ -142,6 +152,25 @@ func (pod *Pod) Parse(p *core_v1.Pod, isControlPlane func(ctx context.Context, c
 		_, pod.VersionLabel = p.Labels[verLabelName]
 	}
 	pod.ServiceAccountName = p.Spec.ServiceAccountName
+}
+
+func currentContainerFailures(status *core_v1.PodStatus) []ContainerFailure {
+	if status.Phase == core_v1.PodSucceeded {
+		return nil
+	}
+	var failures []ContainerFailure
+	for _, containers := range [][]core_v1.ContainerStatus{status.InitContainerStatuses, status.ContainerStatuses} {
+		for i := range containers {
+			c := &containers[i]
+			switch {
+			case c.State.Waiting != nil && c.State.Waiting.Reason == "CrashLoopBackOff":
+				failures = append(failures, ContainerFailure{Name: c.Name, Reason: c.State.Waiting.Reason})
+			case c.State.Terminated != nil && c.State.Terminated.Reason == "OOMKilled":
+				failures = append(failures, ContainerFailure{Name: c.Name, Reason: c.State.Terminated.Reason})
+			}
+		}
+	}
+	return failures
 }
 
 func isIstioProxy(pod *core_v1.Pod, container *core_v1.Container, conf config.Config, isControlPlane func(ctx context.Context, cluster, namespace string) bool) bool {
