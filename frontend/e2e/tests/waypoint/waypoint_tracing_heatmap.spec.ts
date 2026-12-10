@@ -13,7 +13,7 @@ test.describe('Waypoint tracing tooltip heat map', () => {
   test.describe.configure({ timeout: 240_000 });
 
   test('Reviews app scatterplot heat map tooltip', waypointTracingOnly, async ({ appDetailsPage, page, request }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await waitForTracesViaApi(request, 'app', 'bookinfo', 'reviews', 4);
     await appDetailsPage.openApp('bookinfo', 'reviews');
     await openTracesTab(page);
@@ -26,7 +26,7 @@ test.describe('Waypoint tracing tooltip heat map', () => {
     'Reviews service scatterplot heat map tooltip',
     waypointTracingOnly,
     async ({ serviceDetailsPage, page, request }) => {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       await waitForTracesViaApi(request, 'service', 'bookinfo', 'reviews', 4);
       await serviceDetailsPage.open('bookinfo', 'reviews');
       await openTracesTab(page);
@@ -40,7 +40,7 @@ test.describe('Waypoint tracing tooltip heat map', () => {
     'Reviews-v2 workload scatterplot heat map tooltip',
     waypointTracingOnly,
     async ({ workloadDetailsPage, page, request }) => {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       await waitForTracesViaApi(request, 'workload', 'bookinfo', 'reviews-v2', 4);
       await workloadDetailsPage.open('bookinfo', 'reviews-v2');
       await openTracesTab(page);

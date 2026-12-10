@@ -15,7 +15,7 @@ test.describe.serial('Istio Config wizard core-caching', () => {
   useBookinfoRoutingLockPerTest();
 
   test.beforeEach(async ({ istioConfigPage, page }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await istioConfigPage.open();
     await selectNamespace(page, namespace);
   });

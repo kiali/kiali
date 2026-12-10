@@ -26,9 +26,9 @@ test.describe.serial('Service Details Wizard: K8s Routing', () => {
     test.skip(!(await isGatewayApiEnabled(request)), 'Gateway API is not enabled');
   });
 
-  test.beforeAll(() => {
+  test.beforeAll(async () => {
     deleteBookinfoReviewsTrafficRouting();
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
   });
 
   test('Create a K8s HTTP Routing scenario', core2, async ({ serviceDetailsPage, k8sRoutingWizardPage }) => {

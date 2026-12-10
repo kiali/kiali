@@ -7,7 +7,7 @@ test.describe('Namespace details core-caching', () => {
   test.beforeEach(async ({ namespaceDetailPage }) => {
     // Offline runs serve bookinfo from the must-gather; there may be no cluster to install into.
     if (!isOfflineProject(test.info())) {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
     }
     await namespaceDetailPage.open('bookinfo');
   });

@@ -8,7 +8,7 @@ test.describe('Graph side panel tracing', () => {
   test.describe.configure({ timeout: 180_000 });
 
   test('Traces tab contains traces', tracingOnly, async ({ graphPage, page }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await graphPage.graphNamespaces('bookinfo');
     await graphPage.clickGraphNode('reviews', 'service');
     await expect(page.locator('#pfbadge-S')).toBeVisible();

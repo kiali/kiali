@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { kubectlScaleAndWait } from './kubectl';
+import { kubectlRolloutRestart } from './kubectl';
 import { kialiUrl } from './kialiUrl';
 import { ossmcCsrfHeaders } from './ossmc';
 
@@ -85,5 +85,5 @@ export async function setupWorkloadWithInjectionOverride(
 }
 
 export async function restartWorkload(namespace: string, workload: string): Promise<void> {
-  kubectlScaleAndWait(namespace, workload);
+  kubectlRolloutRestart(namespace, workload);
 }
