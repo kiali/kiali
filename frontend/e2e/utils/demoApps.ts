@@ -1,6 +1,7 @@
 import { execSync } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { test } from '@playwright/test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
@@ -141,14 +142,30 @@ function installDemoApp(demoapp: DemoApp): void {
   waitForDemoNamespaces(config.namespaces);
 }
 
+const STATUS_SCRIPT_TIMEOUT_MS = 120_000;
+
 /**
  * Ensure a demo app is installed (same preconditions as the per-app test hooks).
  */
 export function ensureDemoApp(demoapp: DemoApp): void {
+  // The synchronous status check runs inside test hooks, on the running slot's
+  // timeout clock. On a busy CI cluster the kubectl-backed status script can
+  // legitimately need more than the 60s project timeout while the app is
+  // healthy (observed in kiali/kiali#10677 CI: bookinfo-status.sh crossed 60s
+  // and the test body never ran). Reserve the status-script window on top of
+  // the current budget, like useBookinfoRoutingLockPerTest does — setTimeout
+  // retargets whichever slot is running (test body, beforeEach or beforeAll),
+  // so this works in every hook position. The install path below is not
+  // reserved: a failed status check means real breakage and should surface as
+  // a timeout rather than stretch the test further.
+  const testInfo = test.info();
+  if (testInfo.timeout > 0) {
+    testInfo.setTimeout(testInfo.timeout + STATUS_SCRIPT_TIMEOUT_MS);
+  }
   const config = DEMO_APP_CONFIG[demoapp];
   const statusScript = path.join(HACK_ISTIO, 'demos', config.statusScript);
   try {
-    execSync(statusScript, { cwd: REPO_ROOT, stdio: 'inherit', timeout: 120000 });
+    execSync(statusScript, { cwd: REPO_ROOT, stdio: 'inherit', timeout: STATUS_SCRIPT_TIMEOUT_MS });
   } catch {
     installDemoApp(demoapp);
   }
