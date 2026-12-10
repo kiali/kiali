@@ -147,6 +147,11 @@ install_istio() {
     --istioctl "${ISTIOCTL}"
     --istio-dir "${ISTIO_DIR}"
     --namespace "${ISTIO_NAMESPACE}"
+    # Both clusters of a multicluster setup live on the same CI host; the
+    # reduced requests/HPA settings are what keep the two control planes
+    # schedulable on a small runner (same reason the ambient multicluster
+    # istioctl path passes this too).
+    --reduce-resources true
     --addons "${addons}"
     "${istioctl_version_args[@]}"
     "${istioctl_image_tag_args[@]}"
@@ -287,7 +292,12 @@ create_crossnetwork_gateway() {
       profile_flag="--set profile=openshift"
     fi
 
-    printf "%s" "${gateway_yaml}" | "${ISTIOCTL}" install ${profile_flag} ${image_hub_arg} ${image_tag_arg:-} -y -f -
+    # The eastwest gateway component inherits the istio-ingressgateway gateway
+    # chart config, whose autoscaleEnabled default is true — on a CI runner,
+    # where the main install has already cut requests to near zero, the HPA
+    # would scale the gateway to 5 replicas. Disable it here.
+    printf "%s" "${gateway_yaml}" | "${ISTIOCTL}" install ${profile_flag} ${image_hub_arg} ${image_tag_arg:-} \
+      --set values.gateways.istio-ingressgateway.autoscaleEnabled=false -y -f -
     if [ "$?" != "0" ]; then
       echo "Failed to install crossnetwork gateway on cluster [${clustername}]"
       exit 1
