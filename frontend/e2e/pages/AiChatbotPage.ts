@@ -280,7 +280,10 @@ export class AiChatbotPage extends BasePage {
   async selectSecondProvider(providerName = SECOND_PROVIDER_NAME): Promise<void> {
     await this.openAiSettings();
     await this.aiSettingsMenu().getByTestId('chatbot-model-selector').click();
-    await this.page.getByRole('group', { name: providerName }).getByRole('option').first().click();
+    // PF SelectGroup renders <section> + <h3 class="pf-v6-c-menu__group-title">, not role="group".
+    const groupHeading = this.page.getByRole('heading', { name: providerName, level: 3 });
+    await expect(groupHeading).toBeVisible();
+    await this.page.locator('section').filter({ has: groupHeading }).getByRole('option').first().click();
   }
 
   async expectHeaderShowsProvider(providerName: string): Promise<void> {
