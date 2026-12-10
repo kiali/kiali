@@ -1,5 +1,6 @@
 import { execSync } from 'child_process';
 
+import { withDemoAppLock } from './demoApps';
 import { kubectlDelete, kubectlExec, kubectlNamespaceExists } from './kubectl';
 
 function labelsStringToJson(labelsString: string): string {
@@ -404,27 +405,29 @@ export function cleanIstioSystemMeshResources(): void {
 }
 
 /** Alpha/beta Envoy reload during istio-system cleanup (post mTLS mutation). */
-export function restartAlphaBetaEnvoyConfig(): void {
-  for (const namespace of ['alpha', 'beta']) {
-    if (!kubectlNamespaceExists(namespace)) {
-      continue;
+export async function restartAlphaBetaEnvoyConfig(): Promise<void> {
+  await withDemoAppLock('error-rates', async () => {
+    for (const namespace of ['alpha', 'beta']) {
+      if (!kubectlNamespaceExists(namespace)) {
+        continue;
+      }
+      kubectlExec(`kubectl rollout restart deployment -n ${namespace}`, false);
+      kubectlExec(`kubectl rollout status deployment -n ${namespace} --timeout=60s`, false);
     }
-    kubectlExec(`kubectl rollout restart deployment -n ${namespace}`, false);
-    kubectlExec(`kubectl rollout status deployment -n ${namespace} --timeout=60s`, false);
-  }
+  });
 }
 
 /** Full istio-system cleanup including alpha/beta rollout. */
-export function cleanIstioSystemTestResources(): void {
+export async function cleanIstioSystemTestResources(): Promise<void> {
   cleanIstioSystemMeshResources();
-  restartAlphaBetaEnvoyConfig();
+  await restartAlphaBetaEnvoyConfig();
 }
 
 /** KIA0104 and similar scenarios delete VirtualService/bookinfo; restore sample networking once. */
-export function restoreBookinfoNetworking(): void {
+export async function restoreBookinfoNetworking(): Promise<void> {
   kubectlExec(
     'sh -c \'ISTIO_DIR=$(ls -dt1 ../_output/istio-* 2>/dev/null | head -n1); [ -z "$ISTIO_DIR" ] && exit 0; NET="$ISTIO_DIR/samples/bookinfo/networking/bookinfo-gateway.yaml"; [ -f "$NET" ] || exit 0; kubectl apply -n bookinfo -f "$NET"\'',
     false
   );
-  cleanIstioSystemTestResources();
+  await cleanIstioSystemTestResources();
 }

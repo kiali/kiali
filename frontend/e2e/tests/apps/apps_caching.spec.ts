@@ -4,8 +4,8 @@ import { skipUnlessHealthTestMetrics, skipUnlessHealthStatusTestMetrics } from '
 import { coreCachingOnly } from '../../utils/suite-tags';
 
 test.describe('Apps list caching metrics', () => {
-  test.beforeEach(() => {
-    ensureDemoApp('bookinfo');
+  test.beforeEach(async () => {
+    await ensureDemoApp('bookinfo');
   });
 
   test('Health cache metrics increase when visiting apps list page', coreCachingOnly, async ({ appsPage, request }) => {

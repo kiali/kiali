@@ -22,7 +22,7 @@ test.describe('Workload details tracing', () => {
     'See workload tracing info after selecting a trace',
     tracingOnly,
     async ({ page, request, workloadDetailsPage }) => {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       const traces = await waitForTracesViaApi(request, 'workload', 'bookinfo', 'details-v1');
       await workloadDetailsPage.open('bookinfo', 'details-v1');
       await openTracesTab(page);
@@ -33,7 +33,7 @@ test.describe('Workload details tracing', () => {
   );
 
   test('See workload span info after selecting a span', tracingOnly, async ({ page, request, workloadDetailsPage }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     const traces = await waitForTracesViaApi(request, 'workload', 'bookinfo', 'details-v1', 6);
     await workloadDetailsPage.open('bookinfo', 'details-v1');
     await openTracesTab(page);
@@ -44,7 +44,7 @@ test.describe('Workload details tracing', () => {
   });
 
   test('See tracing links', tracingOnly, async ({ page, request, workloadDetailsPage }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     const traces = await waitForTracesViaApi(request, 'workload', 'bookinfo', 'details-v1', 6);
     await workloadDetailsPage.open('bookinfo', 'details-v1');
     await openTracesTab(page);

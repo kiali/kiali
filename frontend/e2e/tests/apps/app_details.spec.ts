@@ -9,7 +9,7 @@ test.describe('App details core-caching', () => {
   test.beforeEach(async ({ appDetailsPage }) => {
     // Offline runs serve bookinfo from the must-gather; there may be no cluster to install into.
     if (!isOfflineProject(test.info())) {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
     }
     await appDetailsPage.openApp('bookinfo', 'details');
   });

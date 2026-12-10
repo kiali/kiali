@@ -12,6 +12,8 @@ Living guide for the Cypress → Playwright migration ([#9712](https://github.co
 - Suite tags: `e2e/utils/suite-tags.ts` (`smokeAndCoreCaching`, `core1`, …) — use Playwright's native `tag` option, not tags in titles
 - `testIdAttribute: 'data-test'` in `playwright.config.ts`
 - Auth: `storageState` from `e2e/global-setup/auth.setup.ts`; strategy via `getAuthStrategy(page)` (`/api/auth/info`)
+- Required demos: live projects depend on the `demo-bookinfo`, `demo-sleep` and/or `demo-error-rates` setup projects. Each required demo is checked once before the suite and installed if missing. During tests, `await ensureDemoApp(app)` checks that every required workload has its requested replicas ready. Use `ensureDemoApp(app, callback)` when the app must stay ready throughout the callback.
+- For idle-health tests, set `test.use({ demoToScaleDown: { app: 'sleep' } })` in the describe block and request the `scaledDownDeployment` fixture. It provides the namespace and deployment and holds the demo lock until teardown restores the original replica count and the rollout completes. For a demo with multiple deployments, specify the target, e.g. `{ app: 'error-rates', deployment: 'a-client', namespace: 'beta' }`. The namespace defaults to the demo's primary namespace.
 - Page objects extend `BasePage` (`getBySel`, `waitForLoad`) — no custom click/retry helpers
 - OSSMC: `page.route('**/api/...')`, `linkSelector()` for kiosk `<button data-href>`
 - List pages with toggles: `gotoListPage()` rewrites `/api/config` `showIncludeToggles`
@@ -243,8 +245,8 @@ this gives the offline project ~167 tests.
 CI uses `hack/run-integration-tests.sh --test-suite playwright-offline`: it sets up the KinD
 cluster with demo apps, records a must-gather (`kiali gather`, plus a seeded fault-injection
 VirtualService), then starts `kiali run offline --data-path <must-gather>` on port 20001 and
-points Playwright at it. The cluster stays up during the run, but demo-app install hooks
-(`ensureDemoApp`) are skipped in the offline project, so the suite also runs locally against
+points Playwright at it. The cluster stays up during the run, but demo setup and live readiness checks
+are skipped in the offline project, so the suite also runs locally against
 a pre-built must-gather with no live cluster.
 
 ```bash

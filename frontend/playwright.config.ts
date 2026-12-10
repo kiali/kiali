@@ -88,6 +88,13 @@ export default defineConfig({
     navigationTimeout: 90_000
   },
   projects: [
+    ...(['bookinfo', 'sleep', 'error-rates'] as const).map(demoApp => ({
+      name: `demo-${demoApp}`,
+      testDir: './e2e/global-setup',
+      testMatch: /demo-apps\.setup\.ts/,
+      metadata: { demoApp },
+      timeout: 15 * 60_000
+    })),
     {
       name: 'setup',
       testMatch: /auth\.setup\.ts/,
@@ -98,7 +105,7 @@ export default defineConfig({
       testMatch: /caching\.setup\.ts/,
       testDir: './e2e/global-setup',
       // Must run after auth: enabling cache restarts in-cluster Kiali; parallel auth hits ECONNREFUSED.
-      dependencies: ['setup']
+      dependencies: ['setup', 'demo-bookinfo']
     },
     {
       name: 'smoke',
@@ -112,13 +119,13 @@ export default defineConfig({
     {
       name: 'core-1',
       grep: /@core-1/,
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-bookinfo', 'demo-sleep', 'demo-error-rates'],
       use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'core-2',
       grep: /@core-2/,
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-bookinfo', 'demo-sleep', 'demo-error-rates'],
       use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
@@ -130,7 +137,7 @@ export default defineConfig({
     {
       name: 'crd-validation',
       grep: /@crd-validation/,
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-bookinfo', 'demo-sleep'],
       // CRD tests mutate shared namespaces (sleep, istio-system, bookinfo); run sequentially.
       fullyParallel: false,
       timeout: 180_000,
@@ -139,20 +146,20 @@ export default defineConfig({
     {
       name: 'perses',
       grep: /@perses/,
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-bookinfo'],
       use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'ambient',
       grep: /@ambient(?!-)/,
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-sleep'],
       use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'waypoint-setup',
       testMatch: /waypoint\.setup\.ts/,
       testDir: './e2e/global-setup',
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-bookinfo'],
       use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
@@ -219,7 +226,7 @@ export default defineConfig({
     {
       name: 'tracing',
       grep: /(?<!waypoint-)@tracing/,
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-bookinfo'],
       use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {

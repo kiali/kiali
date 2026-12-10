@@ -13,9 +13,9 @@ test.describe.serial('Service Details Wizard: Request Routing', () => {
 
   useBookinfoRoutingLockPerTest();
 
-  test.beforeAll(() => {
+  test.beforeAll(async () => {
     deleteBookinfoReviewsIstioRouting();
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
   });
 
   test('Create a Request Routing scenario', coreCachingOnly, async ({ serviceDetailsPage, k8sRoutingWizardPage }) => {

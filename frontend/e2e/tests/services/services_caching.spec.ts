@@ -6,8 +6,8 @@ import { waitForLoadingComplete } from '../../utils/transition';
 import { coreCachingOnly } from '../../utils/suite-tags';
 
 test.describe('Services list caching', () => {
-  test.beforeEach(() => {
-    ensureDemoApp('bookinfo');
+  test.beforeEach(async () => {
+    await ensureDemoApp('bookinfo');
   });
 
   test('See services table with correct info', coreCachingOnly, async ({ servicesPage, page }) => {

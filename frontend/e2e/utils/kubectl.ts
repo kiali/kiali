@@ -41,12 +41,7 @@ export function kubectlScaleDeployment(namespace: string, deployment: string, re
 
 export function kubectlRolloutRestart(namespace: string, deployment: string): void {
   kubectlExec(`kubectl rollout restart deployment ${deployment} -n ${namespace}`, true);
-}
-
-export function kubectlScaleAndWait(namespace: string, deployment: string, replicas = 1): void {
-  kubectlScale(namespace, deployment, replicas);
-  kubectlRolloutRestart(namespace, deployment);
-  kubectlExec(`kubectl rollout status deployment ${deployment} -n ${namespace}`, true);
+  kubectlExec(`kubectl rollout status deployment ${deployment} -n ${namespace} --timeout=120s`, true);
 }
 
 export function kubectlDelete(resourceArgs: string): KubectlExecResult {

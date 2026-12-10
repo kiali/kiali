@@ -23,7 +23,7 @@ test.describe('Waypoint tracing details', () => {
     'See workload tracing info after selecting a trace',
     waypointTracingOnly,
     async ({ page, request, workloadDetailsPage }) => {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       const traces = await waitForTracesViaApi(request, 'workload', 'bookinfo', 'details-v1');
       await workloadDetailsPage.open('bookinfo', 'details-v1');
       await openTracesTab(page);
@@ -37,7 +37,7 @@ test.describe('Waypoint tracing details', () => {
     'See workload span info after selecting a span',
     waypointTracingOnly,
     async ({ page, request, workloadDetailsPage }) => {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       const traces = await waitForTracesViaApi(request, 'workload', 'bookinfo', 'details-v1', 4);
       await workloadDetailsPage.open('bookinfo', 'details-v1');
       await openTracesTab(page);
@@ -52,7 +52,7 @@ test.describe('Waypoint tracing details', () => {
     'See graph traces for details service details',
     waypointTracingOnly,
     async ({ page, request, serviceDetailsPage }) => {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       const traces = await waitForTracesViaApi(request, 'service', 'bookinfo', 'details');
       await serviceDetailsPage.open('bookinfo', 'details');
       await openTracesTab(page);
@@ -66,7 +66,7 @@ test.describe('Waypoint tracing details', () => {
     'See span info after selecting service span',
     waypointTracingOnly,
     async ({ page, request, serviceDetailsPage }) => {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       const traces = await waitForTracesViaApi(request, 'service', 'bookinfo', 'details', 4);
       await serviceDetailsPage.open('bookinfo', 'details');
       await openTracesTab(page);
@@ -77,7 +77,7 @@ test.describe('Waypoint tracing details', () => {
   );
 
   test('See tracing info after selecting a trace', waypointTracingOnly, async ({ appDetailsPage, page, request }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     const traces = await waitForTracesViaApi(request, 'app', 'bookinfo', 'details');
     await appDetailsPage.openApp('bookinfo', 'details');
     await openTracesTab(page);
@@ -87,7 +87,7 @@ test.describe('Waypoint tracing details', () => {
   });
 
   test('See span info after selecting app span', waypointTracingOnly, async ({ appDetailsPage, page, request }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     const traces = await waitForTracesViaApi(request, 'app', 'bookinfo', 'details', 4);
     await appDetailsPage.openApp('bookinfo', 'details');
     await openTracesTab(page);

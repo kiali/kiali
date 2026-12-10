@@ -1,4 +1,4 @@
-import { test } from '../../fixtures/kialiFixtures';
+import { test as base } from '../../fixtures/kialiFixtures';
 import { ensureDemoApp } from '../../utils/demoApps';
 import { isIstioInjectionUiEnabled } from '../../utils/kialiConfig';
 import {
@@ -10,10 +10,20 @@ import {
   setupWorkloadWithoutSidecar
 } from '../../utils/sidecarInjection';
 import { core2 } from '../../utils/suite-tags';
-import { useBookinfoRoutingLockPerTest } from '../../utils/bookinfoRoutingLock';
 
 const namespace = 'sleep';
 const workload = 'sleep';
+
+// Keep the namespace hooks and test body inside the same lock as the readiness check.
+const test = base.extend<{ readySleep: void }>({
+  readySleep: [
+    async ({ request }, use) => {
+      base.skip(!(await isIstioInjectionUiEnabled(request)), 'Sidecar injection UI is disabled in Kiali config');
+      await ensureDemoApp(namespace, use);
+    },
+    { auto: true, timeout: 60_000 }
+  ]
+});
 
 /**
  * Namespace and workload scenarios share the sleep demo app; run serially so
@@ -21,16 +31,8 @@ const workload = 'sleep';
  */
 test.describe('Sidecar injection', () => {
   test.describe.configure({ mode: 'serial' });
-  // workloads_health.spec.ts (same core-2 project, workers=2) also scales this deployment.
-  // Read-only preconditions run before the lock so a hung API call cannot
-  // starve the lock for other workers.
-  useBookinfoRoutingLockPerTest(async request => {
-    ensureDemoApp('sleep');
-    test.skip(!(await isIstioInjectionUiEnabled(request)), 'Sidecar injection UI is disabled in Kiali config');
-  });
 
   test.describe('Namespace sidecar injection', () => {
-    // Mutating setup; runs after the lock is acquired.
     test.beforeEach(async ({ page }) => {
       await clearNamespaceInjection(page, namespace);
     });

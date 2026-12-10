@@ -20,7 +20,7 @@ test.describe('Istio Config wizard: K8s Gateway API', () => {
   // Read-only preconditions run before the lock so a hung API call cannot
   // starve the routing lock for other workers.
   useBookinfoRoutingLockPerTest(async request => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     test.skip(!(await isGatewayApiEnabled(request)), 'Gateway API is not enabled');
   });
 

@@ -16,12 +16,14 @@ import { ServicesPage } from '../pages/ServicesPage';
 import { SidebarPage } from '../pages/SidebarPage';
 import { WorkloadDetailsPage } from '../pages/WorkloadDetailsPage';
 import { WorkloadsPage } from '../pages/WorkloadsPage';
+import { type DemoDeployment, type DemoDeploymentTarget, withScaledDownDemoDeployment } from '../utils/demoApps';
 
 type KialiFixtures = {
   aiChatbotPage: AiChatbotPage;
   appearancePage: AppearancePage;
   appDetailsPage: AppDetailsPage;
   appsPage: AppsPage;
+  demoToScaleDown: DemoDeploymentTarget | undefined;
   graphPage: GraphPage;
   istioConfigPage: IstioConfigPage;
   istioConfigWizardPage: IstioConfigWizardPage;
@@ -30,6 +32,7 @@ type KialiFixtures = {
   namespaceDetailPage: NamespaceDetailPage;
   namespacesPage: NamespacesPage;
   overviewPage: OverviewPage;
+  scaledDownDeployment: DemoDeployment;
   serviceDetailsPage: ServiceDetailsPage;
   servicesPage: ServicesPage;
   sidebarPage: SidebarPage;
@@ -53,6 +56,7 @@ export const test = base.extend<KialiFixtures>({
   appsPage: async ({ page }, use) => {
     await use(new AppsPage(page));
   },
+  demoToScaleDown: [undefined, { option: true }],
   graphPage: async ({ page }, use) => {
     await use(new GraphPage(page));
   },
@@ -76,6 +80,12 @@ export const test = base.extend<KialiFixtures>({
   },
   overviewPage: async ({ page }, use) => {
     await use(new OverviewPage(page));
+  },
+  scaledDownDeployment: async ({ demoToScaleDown }, use) => {
+    if (!demoToScaleDown) {
+      throw new Error('Set demoToScaleDown with test.use() before requesting scaledDownDeployment');
+    }
+    await withScaledDownDemoDeployment(demoToScaleDown, use);
   },
   serviceDetailsPage: async ({ page }, use) => {
     await use(new ServiceDetailsPage(page));
