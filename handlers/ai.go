@@ -1115,8 +1115,6 @@ func AIUserUsage(
 			return
 		}
 
-		budgetStatus := getBudgetStatusForUser(r.Context(), conf, username, promClient)
-
 		session := []aiTypes.UsageMetric{}
 		if aiStore != nil {
 			session = aiStore.GetUsageMetrics(sessionID)
@@ -1131,6 +1129,13 @@ func AIUserUsage(
 			session = filtered
 		}
 
+		// The session ID scopes in-memory usage. Historical queries treat an empty username as all users.
+		if username == "" {
+			RespondWithJSON(w, http.StatusOK, chatSessionUsageResponse{Session: session})
+			return
+		}
+
+		budgetStatus := getBudgetStatusForUser(r.Context(), conf, username, promClient)
 		var metrics *aiUsageResponse
 		var currentPeriod *aiUsageResponse
 		if conf.AI.Metrics && promClient != nil {
