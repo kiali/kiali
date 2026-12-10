@@ -91,12 +91,13 @@ let activeBookinfoRoutingLockRelease: (() => void) | undefined;
  */
 export function useBookinfoRoutingLockPerTest(beforeLock?: (request: APIRequestContext) => Promise<void>): void {
   test.beforeEach(async ({ request }, testInfo) => {
-    // The lock wait can take up to LOCK_ACQUIRE_TIMEOUT_MS on top of the test's
-    // own budget; without this, tests with a short timeout fail while still
-    // waiting for the lock, before the acquire deadline is even reached.
-    const timeoutFloor = LOCK_ACQUIRE_TIMEOUT_MS + 30_000;
-    if (testInfo.timeout > 0 && testInfo.timeout < timeoutFloor) {
-      testInfo.setTimeout(timeoutFloor);
+    // beforeLock preconditions and the lock wait both run before the test body,
+    // so reserve their worst-case cost on top of whatever the spec declares.
+    // The previous max(floor, declared) form gave a spec declaring 180s no
+    // reserve at all: a slow kubectl guard + stalled /api/config consumed the
+    // whole budget inside the hook while the test body never ran.
+    if (testInfo.timeout > 0) {
+      testInfo.setTimeout(testInfo.timeout + LOCK_ACQUIRE_TIMEOUT_MS + 30_000);
     }
     await beforeLock?.(request);
     activeBookinfoRoutingLockRelease = await acquireBookinfoRoutingLock();
