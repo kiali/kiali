@@ -291,6 +291,7 @@ export function applySidecar(name: string, namespace: string, hosts: string): vo
         ]
       }
 }`);
+  waitForIstioConfig('Sidecar', name, namespace);
 }
 
 export function patchSidecarWorkloadSelector(name: string, namespace: string, labelsString: string): void {
