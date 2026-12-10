@@ -50,6 +50,12 @@ type MeshSummaryDataPlane struct {
 }
 
 type MeshSummaryZtunnel struct {
+	ByCluster map[string]MeshSummaryZtunnelCluster `json:"by_cluster,omitempty"`
+	DaemonSet MeshSummaryZtunnelDaemonSet          `json:"daemonset"`
+	Pods      []MeshSummaryZtunnelPod              `json:"pods"`
+}
+
+type MeshSummaryZtunnelCluster struct {
 	DaemonSet MeshSummaryZtunnelDaemonSet `json:"daemonset"`
 	Pods      []MeshSummaryZtunnelPod     `json:"pods"`
 }

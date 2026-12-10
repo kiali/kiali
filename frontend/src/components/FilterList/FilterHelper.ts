@@ -1,26 +1,37 @@
 import { camelCase } from 'lodash-es';
 import { URLParam, HistoryManager, router, location } from '../../app/History';
 import { config } from '../../config';
-import {
-  ActiveFilter,
-  ActiveFiltersInfo,
-  DEFAULT_LABEL_OPERATION,
-  FilterType,
-  ID_LABEL_OPERATION,
-  LabelOperation,
-  RunnableFilter
-} from '../../types/Filters';
-import { SortField } from '../../types/SortFilters';
+import type { ActiveFilter, ActiveFiltersInfo, FilterType, LabelOperation, RunnableFilter } from '../../types/Filters';
+import { DEFAULT_LABEL_OPERATION, ID_LABEL_OPERATION } from '../../types/Filters';
+import type { SortField } from '../../types/SortFilters';
+import { t } from 'utils/I18nUtils';
 
 export const perPageOptions: number[] = [5, 10, 15];
 const defaultDuration = 600;
 const defaultRefreshInterval = config.toolbar.defaultRefreshInterval;
 
-export const getFiltersFromURL = (filterTypes: FilterType[]): ActiveFiltersInfo => {
-  const urlParams = new URLSearchParams(location.getSearch());
+const getFilterUrlParam = (filter: FilterType): string => filter.urlParam ?? camelCase(filter.category);
+
+const getStoredFilterValue = (filter: FilterType, value: string): string => {
+  if (!filter.useOptionIds || filter.filterValues.some(option => option.id === value)) {
+    return value;
+  }
+
+  // Accept labels saved by older URLs in English or in the current language.
+  return filter.filterValues.find(option => option.title === value || t(option.title) === value)?.id ?? value;
+};
+
+export const getFiltersFromURL = (
+  filterTypes: FilterType[],
+  urlParams = new URLSearchParams(location.getSearch())
+): ActiveFiltersInfo => {
   const activeFilters: ActiveFilter[] = [];
   filterTypes.forEach(filter => {
-    urlParams.getAll(camelCase(filter.category)).forEach(value => {
+    const urlValues = urlParams.getAll(getFilterUrlParam(filter));
+    const values = filter.useOptionIds
+      ? new Set(urlValues.map(value => getStoredFilterValue(filter, value)))
+      : urlValues;
+    values.forEach(value => {
       activeFilters.push({
         category: filter.category,
         value: value
@@ -34,11 +45,15 @@ export const getFiltersFromURL = (filterTypes: FilterType[]): ActiveFiltersInfo 
   };
 };
 
-export const setFiltersToURL = (filterTypes: FilterType[], filters: ActiveFiltersInfo): ActiveFiltersInfo => {
+export const setFiltersToURL = (
+  filterTypes: FilterType[],
+  filters: ActiveFiltersInfo,
+  options?: { replace?: boolean }
+): ActiveFiltersInfo => {
   const urlParams = new URLSearchParams(location.getSearch());
 
   filterTypes.forEach(type => {
-    urlParams.delete(camelCase(type.category));
+    urlParams.delete(getFilterUrlParam(type));
   });
 
   // Remove manually the special Filter opLabel
@@ -52,14 +67,15 @@ export const setFiltersToURL = (filterTypes: FilterType[], filters: ActiveFilter
       return;
     }
 
-    cleanFilters.push(activeFilter);
-    urlParams.append(camelCase(filterType.category), activeFilter.value);
+    const value = getStoredFilterValue(filterType, activeFilter.value);
+    cleanFilters.push({ ...activeFilter, value });
+    urlParams.append(getFilterUrlParam(filterType), value);
   });
 
   urlParams.append(ID_LABEL_OPERATION, filters.op);
 
   // Resetting pagination when filters change
-  router.navigate(`${location.getPathname()}?${urlParams.toString()}`);
+  router.navigate(`${location.getPathname()}?${urlParams.toString()}`, options);
   return { filters: cleanFilters, op: filters.op || DEFAULT_LABEL_OPERATION };
 };
 
@@ -76,7 +92,7 @@ export const filtersMatchURL = (filterTypes: FilterType[], filters: ActiveFilter
   const urlParams = new URLSearchParams(location.getSearch());
 
   filterTypes.forEach(filter => {
-    const values = urlParams.getAll(camelCase(filter.category));
+    const values = urlParams.getAll(getFilterUrlParam(filter));
 
     if (values.length > 0) {
       const existing = fromURL.get(camelCase(filter.category)) ?? [];

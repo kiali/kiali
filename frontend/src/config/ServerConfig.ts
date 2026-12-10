@@ -158,7 +158,8 @@ const defaultServerConfig: ComputedServerConfig = {
     globalScrapeInterval: 15,
     storageTsdbRetention: 21600
   },
-  runMode: RunMode.APP
+  runMode: RunMode.APP,
+  troubleshootingEnabled: true
 };
 
 // Overwritten with real server config on user login. Also used for tests.

@@ -12,11 +12,12 @@ import {
   StackItem
 } from '@patternfly/react-core';
 import { t } from 'utils/I18nUtils';
-import type { Action } from 'types/Chatbot';
+import type { Action, ErrorType } from 'types/Chatbot';
 import { ColorScheme } from 'types/Common';
 import { useKialiColorScheme } from 'utils/AppearanceUtils';
 import { load } from 'js-yaml';
 import * as API from 'services/Api';
+import { getChatSessionSignal } from 'services/ChatSession';
 import axios from 'axios';
 import { useDispatch } from 'react-redux';
 import { ChatAIActions } from 'actions/ChatAIActions';
@@ -25,7 +26,6 @@ import { uniqueId } from 'lodash-es';
 type FileAttachmentProps = {
   action: Action;
   fileName: string;
-  onSendMessage?: (query: string | number, context?: any, title?: string) => void;
 };
 
 const toJsonString = (yamlText: string): string => {
@@ -33,7 +33,7 @@ const toJsonString = (yamlText: string): string => {
   return JSON.stringify(obj ?? {});
 };
 
-export const FileAttachment: React.FC<FileAttachmentProps> = ({ action, fileName, onSendMessage }) => {
+export const FileAttachment: React.FC<FileAttachmentProps> = ({ action, fileName }) => {
   const dispatch = useDispatch();
   const [modalTitleId] = React.useState(() => `chatbot-yaml-modal-title-${uniqueId()}`);
   const [isModalOpen, setIsModalOpen] = React.useState<boolean>(false);
@@ -41,11 +41,14 @@ export const FileAttachment: React.FC<FileAttachmentProps> = ({ action, fileName
   const colorScheme = useKialiColorScheme();
   const isDarkTheme = colorScheme === ColorScheme.DARK;
 
-  React.useEffect(() => {
-    setYamlText(action.payload ?? '');
-  }, [action.payload]);
-
-  const toggle = (): void => setIsModalOpen(prev => !prev);
+  const toggle = (): void => {
+    setIsModalOpen(prev => {
+      if (!prev) {
+        setYamlText(action.payload ?? '');
+      }
+      return !prev;
+    });
+  };
 
   const canApply = action.operation === 'create' || action.operation === 'patch' || action.operation === 'delete';
   const hasIstioMeta =
@@ -81,13 +84,6 @@ export const FileAttachment: React.FC<FileAttachmentProps> = ({ action, fileName
       return;
     }
     if (!hasIstioMeta) {
-      // Fallback: send to chat so the model can proceed using its tool memory.
-      if (onSendMessage) {
-        const prompt = `Please proceed with the ${action.operation} using this YAML:\n\n~~~\n${yamlText}\n~~~\n`;
-        onSendMessage(prompt, '');
-        toggle();
-        return;
-      }
       dispatch(
         ChatAIActions.setChatHistoryAdd({
           entry: {
@@ -105,73 +101,17 @@ export const FileAttachment: React.FC<FileAttachmentProps> = ({ action, fileName
       return;
     }
 
-    try {
-      const gvk: any = { Group: action.group, Version: action.version, Kind: action.kindName };
-      if (action.operation === 'create') {
-        const json = toJsonString(yamlText);
-        await API.createIstioConfigDetail(action.namespace!, gvk, json, action.cluster);
-        const successMsg = `Successfully created **${action.kindName}/${action.object ?? ''}** in namespace **${
-          action.namespace
-        }**`;
-        dispatch(
-          ChatAIActions.setChatHistoryAdd({
-            entry: {
-              id: uniqueId('ChatEntry_'),
-              text: successMsg,
-              who: 'ai',
-              isCancelled: false,
-              isTruncated: false,
-              isStreaming: false
-            }
-          })
-        );
-      } else if (action.operation === 'patch') {
-        const jsonPatch = toJsonString(yamlText);
-        await API.updateIstioConfigDetail(action.namespace!, gvk, action.object!, jsonPatch, action.cluster);
-        const successMsg = `Successfully patched **${action.kindName}/${action.object}** in namespace **${action.namespace}**`;
-        dispatch(
-          ChatAIActions.setChatHistoryAdd({
-            entry: {
-              id: uniqueId('ChatEntry_'),
-              text: successMsg,
-              who: 'ai',
-              isCancelled: false,
-              isTruncated: false,
-              isStreaming: false
-            }
-          })
-        );
-      } else if (action.operation === 'delete') {
-        await API.deleteIstioConfigDetail(action.namespace!, gvk, action.object!, action.cluster);
-        const successMsg = `Successfully deleted **${action.kindName}/${action.object}** from namespace **${action.namespace}**`;
-        dispatch(
-          ChatAIActions.setChatHistoryAdd({
-            entry: {
-              id: uniqueId('ChatEntry_'),
-              text: successMsg,
-              who: 'ai',
-              isCancelled: false,
-              isTruncated: false,
-              isStreaming: false
-            }
-          })
-        );
+    const session = getChatSessionSignal();
+    const reportResult = (text: string, error?: ErrorType): void => {
+      if (session.aborted) {
+        return;
       }
-      toggle();
-    } catch (e) {
-      const msg = axios.isAxiosError(e)
-        ? e?.response?.data?.error || e?.message || String(e)
-        : e instanceof Error
-          ? e.message
-          : String(e);
       dispatch(
         ChatAIActions.setChatHistoryAdd({
           entry: {
             id: uniqueId('ChatEntry_'),
-            text: `**Error:** Failed to ${action.operation} **${action.kindName}/${
-              action.object ?? ''
-            }** in namespace **${action.namespace}**: ${msg}`,
-            error: { message: msg },
+            text,
+            error,
             who: 'ai',
             isCancelled: false,
             isTruncated: false,
@@ -180,6 +120,37 @@ export const FileAttachment: React.FC<FileAttachmentProps> = ({ action, fileName
         })
       );
       toggle();
+    };
+    try {
+      const gvk: any = { Group: action.group, Version: action.version, Kind: action.kindName };
+      if (action.operation === 'create') {
+        const json = toJsonString(yamlText);
+        await API.createIstioConfigDetail(action.namespace!, gvk, json, action.cluster);
+        reportResult(
+          `Successfully created **${action.kindName}/${action.object ?? ''}** in namespace **${action.namespace}**`
+        );
+      } else if (action.operation === 'patch') {
+        const jsonPatch = toJsonString(yamlText);
+        await API.updateIstioConfigDetail(action.namespace!, gvk, action.object!, jsonPatch, action.cluster);
+        reportResult(
+          `Successfully patched **${action.kindName}/${action.object}** in namespace **${action.namespace}**`
+        );
+      } else if (action.operation === 'delete') {
+        await API.deleteIstioConfigDetail(action.namespace!, gvk, action.object!, action.cluster);
+        reportResult(
+          `Successfully deleted **${action.kindName}/${action.object}** from namespace **${action.namespace}**`
+        );
+      }
+    } catch (e) {
+      const msg = axios.isAxiosError(e)
+        ? e?.response?.data?.error || e?.message || String(e)
+        : e instanceof Error
+          ? e.message
+          : String(e);
+      reportResult(
+        `**Error:** Failed to ${action.operation} **${action.kindName}/${action.object ?? ''}** in namespace **${action.namespace}**: ${msg}`,
+        { message: msg }
+      );
     }
   };
 

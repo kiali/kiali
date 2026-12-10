@@ -23,6 +23,7 @@ export const ManagedListColumnsModal: React.FC<ManagedListColumnsModalProps> = (
       onClose={onClose}
       onReset={resetColumnsToDefault}
       ouiaId="ColumnManagementModal"
+      resetToDefaultLabel={t('Reset to default')}
       title={t('Manage columns')}
     />
   );

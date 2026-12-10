@@ -37,6 +37,7 @@ import {
   getKialiTheme,
   isColorScheme,
   isContrastMode,
+  isParentOwnedAppearance,
   persistKialiAppearance
 } from 'utils/AppearanceUtils';
 
@@ -46,7 +47,6 @@ type ReduxProps = {
   language: string;
   theme: string;
 };
-
 type PreferencesModalProps = ReduxProps & {
   isOpen: boolean;
   onClose: () => void;
@@ -162,6 +162,7 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
   const colorScheme = isColorScheme(colorSchemeProp) ? colorSchemeProp : getKialiColorScheme();
   const contrastMode = isContrastMode(contrastModeProp) ? contrastModeProp : getKialiContrastMode();
   const language = isLanguagePreference(languageProp) ? languageProp : getDefaultLanguagePreference();
+  const showAppearance = !isParentOwnedAppearance();
   const showLanguageSelector = serverConfig.kialiFeatureFlags.uiDefaults?.i18n?.showSelector ?? true;
   const theme = isValidTheme(themeProp) ? themeProp : getKialiTheme();
 
@@ -220,7 +221,6 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
       applyLanguagePreference(nextLanguage);
     }
   };
-
   const languageOptions: PreferenceOption<Language>[] = [
     {
       description: t("Matches your operating system's language setting."),
@@ -322,30 +322,34 @@ export const PreferencesModalComponent: React.FC<PreferencesModalProps> = ({
       <ModalHeader title={t('Preferences')} />
       <ModalBody>
         <Form className={formStyle}>
-          <p className={introStyle}>
-            {t('Customize how Kiali looks and reads on your device. These settings are saved in your browser.')}
-          </p>
-          <PreferenceSelect
-            id="color-scheme-select"
-            label={t('Color scheme')}
-            onChange={nextColorScheme => updatePreference({ colorScheme: nextColorScheme })}
-            options={colorSchemeOptions}
-            selected={preferences.colorScheme}
-          />
-          <PreferenceSelect
-            id="contrast-mode-select"
-            label={t('Contrast mode')}
-            onChange={nextContrastMode => updatePreference({ contrastMode: nextContrastMode })}
-            options={contrastModeOptions}
-            selected={preferences.contrastMode}
-          />
-          <PreferenceSelect
-            id="theme-select"
-            label={t('Theme')}
-            onChange={nextTheme => updatePreference({ theme: nextTheme })}
-            options={themeOptions}
-            selected={preferences.theme}
-          />
+          {showAppearance && (
+            <>
+              <p className={introStyle}>
+                {t('Customize how Kiali looks and reads on your device. These settings are saved in your browser.')}
+              </p>
+              <PreferenceSelect
+                id="color-scheme-select"
+                label={t('Color scheme')}
+                onChange={nextColorScheme => updatePreference({ colorScheme: nextColorScheme })}
+                options={colorSchemeOptions}
+                selected={preferences.colorScheme}
+              />
+              <PreferenceSelect
+                id="contrast-mode-select"
+                label={t('Contrast mode')}
+                onChange={nextContrastMode => updatePreference({ contrastMode: nextContrastMode })}
+                options={contrastModeOptions}
+                selected={preferences.contrastMode}
+              />
+              <PreferenceSelect
+                id="theme-select"
+                label={t('Theme')}
+                onChange={nextTheme => updatePreference({ theme: nextTheme })}
+                options={themeOptions}
+                selected={preferences.theme}
+              />
+            </>
+          )}
           {showLanguageSelector && (
             <PreferenceSelect
               id="language-select"

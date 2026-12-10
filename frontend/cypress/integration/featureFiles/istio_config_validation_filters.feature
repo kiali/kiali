@@ -57,5 +57,5 @@ Feature: Kiali Istio Config page
   Scenario: Hide the menu of all chosen filters for valdiation
     When user chooses 4 validation filters
     And makes them all visible
-    When user clicks on "Show Less"
+    When user clicks on "Show less"
     Then he can see only 3 filters

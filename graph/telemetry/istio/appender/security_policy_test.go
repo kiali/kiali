@@ -451,6 +451,28 @@ func TestSecurityPolicyWithServiceNodesAndNoZtunnel(t *testing.T) {
 	assert.Equal("v1", productpage.Version)
 }
 
+func TestSecurityPolicyMeasuredRates(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		rates PolicyRates
+		want  any
+	}{
+		{"no policy series", nil, nil},
+		{"unknown policy", PolicyRates{"unknown": 5}, nil},
+		{"plaintext only", PolicyRates{"none": 5}, 0.0},
+		{"mTLS below half a percent", PolicyRates{"mutual_tls": 1, "none": 249}, 0.4},
+		{"mixed policies", PolicyRates{"mutual_tls": 6, "none": 2}, 75.0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := &graph.Node{ID: "source"}
+			dest := &graph.Node{ID: "dest"}
+			edge := source.AddEdge(dest)
+			applySecurityPolicy(graph.TrafficMap{source.ID: source, dest.ID: dest}, map[string]PolicyRates{"source dest": tc.rates}, nil)
+			assert.Equal(t, tc.want, edge.Metadata[graph.IsMTLS])
+		})
+	}
+}
+
 func securityPolicyTestTraffic() graph.TrafficMap {
 	ingress, _ := graph.NewNode(config.DefaultClusterID, "istio-system", "", "istio-system", "ingressgateway-unknown", "ingressgateway", graph.Unknown, graph.GraphTypeVersionedApp)
 	productpage, _ := graph.NewNode(config.DefaultClusterID, "bookinfo", "productpage", "bookinfo", "productpage-v1", "productpage", "v1", graph.GraphTypeVersionedApp)

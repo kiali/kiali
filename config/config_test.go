@@ -20,6 +20,24 @@ import (
 	"github.com/kiali/kiali/util"
 )
 
+func TestTroubleshootingConfig(t *testing.T) {
+	conf, err := Unmarshal("kiali_internal:\n  troubleshooting:\n    graph_traffic:\n      cache_timeout: 3m\n      enabled: false\n      latency_threshold_ms: 250\n")
+	require.NoError(t, err)
+	t.Cleanup(conf.Close)
+	require.True(t, conf.KialiInternal.Troubleshooting.Enabled)
+	require.False(t, conf.KialiInternal.Troubleshooting.GraphTraffic.Enabled)
+	require.Equal(t, 3*time.Minute, conf.KialiInternal.Troubleshooting.GraphTraffic.CacheTimeout)
+	require.Equal(t, 250, conf.KialiInternal.Troubleshooting.GraphTraffic.LatencyThresholdMs)
+
+	conf, err = Unmarshal("kiali_internal:\n  troubleshooting:\n    enabled: false\n")
+	require.NoError(t, err)
+	t.Cleanup(conf.Close)
+	require.False(t, conf.KialiInternal.Troubleshooting.Enabled)
+	require.True(t, conf.KialiInternal.Troubleshooting.GraphTraffic.Enabled)
+	require.Equal(t, 10*time.Minute, conf.KialiInternal.Troubleshooting.GraphTraffic.CacheTimeout)
+	require.Zero(t, conf.KialiInternal.Troubleshooting.GraphTraffic.LatencyThresholdMs)
+}
+
 func TestSecretFileOverrides(t *testing.T) {
 	// Temporarily override the package-level overrideSecretsDir variable for this test
 	originalSecretsDir := overrideSecretsDir

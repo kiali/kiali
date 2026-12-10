@@ -8,7 +8,7 @@ type CompactNode struct {
 
 type CompactEdge struct {
 	Health         string `json:"health,omitempty"`
-	MTLS           bool   `json:"mTLS"`
+	MTLS           *bool  `json:"mTLS,omitempty"` // nil = unknown (no security-policy telemetry)
 	Protocol       string `json:"protocol"`
 	ResponseTimeMs int    `json:"responseTimeMs,omitempty"`
 	Source         string `json:"source"`

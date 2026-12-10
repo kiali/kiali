@@ -336,11 +336,12 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 		}
 
 		pods = append(pods, PodInfo{
-			Containers: containerNames,
-			IstioInit:  initStatus,
-			IstioProxy: proxyStatus,
-			Name:       pod.Name,
-			Status:     pod.Status,
+			ContainerFailures: pod.ContainerFailures,
+			Containers:        containerNames,
+			IstioInit:         initStatus,
+			IstioProxy:        proxyStatus,
+			Name:              pod.Name,
+			Status:            pod.Status,
 		})
 	}
 	if pods == nil {

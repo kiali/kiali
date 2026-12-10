@@ -6,12 +6,14 @@ import { Refresh } from 'components/Refresh/Refresh';
 import { HealthComputeDurationMastheadToolbar } from 'components/Time/HealthComputeDurationMastheadToolbar';
 import { useManualRefreshState } from 'hooks/refresh';
 import { ManualRefreshEmptyState } from 'components/Refresh/ManualRefreshEmptyState';
+import { serverConfig } from 'config/ServerConfig';
 import { ClusterStats } from './ClusterStats';
 import { IstioConfigStats } from './IstioConfigStats';
 import { ControlPlaneStats } from './ControlPlaneStats';
 import { DataPlaneStats } from './DataPlaneStats';
 import { ApplicationStats } from './ApplicationStats';
 import { ServiceInsights } from './ServiceInsights';
+import { TroubleshootingStats } from './TroubleshootingStats';
 
 const overviewPageStyle = kialiStyle({
   display: 'flex',
@@ -31,6 +33,7 @@ const secondRowItemStyle = kialiStyle({
 
 export const OverviewPage: React.FC = () => {
   const loaded = useManualRefreshState();
+  const troubleshootingEnabled = serverConfig.troubleshootingEnabled !== false;
 
   return (
     <div className={overviewPageStyle}>
@@ -56,13 +59,19 @@ export const OverviewPage: React.FC = () => {
               <ControlPlaneStats />
             </GridItem>
 
-            <GridItem span={5}>
+            <GridItem span={troubleshootingEnabled ? 4 : 5}>
               <DataPlaneStats />
             </GridItem>
 
-            <GridItem span={3}>
+            <GridItem span={troubleshootingEnabled ? 2 : 3}>
               <IstioConfigStats />
             </GridItem>
+
+            {troubleshootingEnabled && (
+              <GridItem span={2}>
+                <TroubleshootingStats />
+              </GridItem>
+            )}
 
             <GridItem span={4} className={secondRowItemStyle}>
               <ApplicationStats />

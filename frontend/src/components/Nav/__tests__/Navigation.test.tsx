@@ -43,6 +43,8 @@ describe('Masthead Navigation', () => {
             colorScheme={ColorScheme.LIGHT}
             showNotificationCenter={false}
             chatbotEnabled={false}
+            chatbotVisible={false}
+            hideNotificationCenter={() => {}}
           />
         </MemoryRouter>
       </Provider>
@@ -64,6 +66,8 @@ describe('Masthead Navigation', () => {
             colorScheme={ColorScheme.LIGHT}
             showNotificationCenter={false}
             chatbotEnabled={false}
+            chatbotVisible={false}
+            hideNotificationCenter={() => {}}
           />
         </MemoryRouter>
       </Provider>

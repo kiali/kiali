@@ -494,7 +494,8 @@ func TestGetWorkloadListFromPod(t *testing.T) {
 	svc := setupWorkloadService(t, k8s, conf)
 
 	criteria := WorkloadCriteria{Namespace: "Namespace", IncludeIstioResources: false, IncludeHealth: false}
-	workloadList, _ := svc.GetWorkloadList(context.TODO(), criteria)
+	workloadList, workloadDetails, err := svc.GetWorkloadListWithDetails(context.TODO(), criteria)
+	require.NoError(err)
 	workloads := workloadList.Workloads
 
 	assert.Equal("Namespace", workloadList.Namespace)
@@ -504,6 +505,10 @@ func TestGetWorkloadListFromPod(t *testing.T) {
 	assert.Equal("Pod", workloads[0].WorkloadGVK.Kind)
 	assert.Equal(true, workloads[0].AppLabel)
 	assert.Equal(true, workloads[0].VersionLabel)
+	require.Len(workloadDetails, 1)
+	assert.Equal(workloads[0].Name, workloadDetails[0].Name)
+	require.Len(workloadDetails[0].Pods, 1)
+	assert.Equal("orphan-pod", workloadDetails[0].Pods[0].Name)
 }
 
 func TestGetWorkloadListFromPods(t *testing.T) {

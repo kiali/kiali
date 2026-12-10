@@ -81,6 +81,7 @@ describe('PreferencesModal renders', () => {
 
     expect(screen.getByRole('heading', { name: 'Preferences' })).toBeInTheDocument();
     expect(screen.getByTestId('preferences-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('color-scheme-select')).toBeInTheDocument();
   });
 
   it('does not render when closed', () => {

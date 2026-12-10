@@ -1,24 +1,25 @@
-import { GlobalAction } from './GlobalActions';
-import { GraphAction } from './GraphActions';
-import { GraphToolbarAction } from './GraphToolbarActions';
-import { HelpDropdownAction } from './HelpDropdownActions';
-import { LoginAction } from './LoginActions';
-import { NotificationCenterAction } from './NotificationCenterActions';
-import { NamespaceAction } from './NamespaceAction';
-import { NamespacesListAction } from './NamespacesListActions';
-import { ServicesListAction } from './ServicesListActions';
-import { AppsListAction } from './AppsListActions';
-import { WorkloadsListAction } from './WorkloadsListActions';
-import { ClusterAction } from './ClusterAction';
-import { UserSettingsAction } from './UserSettingsActions';
-import { TracingAction } from './TracingActions';
-import { MeshTlsAction } from './MeshTlsActions';
-import { TourAction } from './TourActions';
-import { IstioStatusAction } from './IstioStatusActions';
-import { MetricsStatsAction } from './MetricsStatsActions';
-import { MeshAction } from './MeshActions';
-import { MeshToolbarAction } from './MeshToolbarActions';
-import { ChatAIAction } from './ChatAIActions';
+import type { GlobalAction } from './GlobalActions';
+import type { GraphAction } from './GraphActions';
+import type { GraphToolbarAction } from './GraphToolbarActions';
+import type { HelpDropdownAction } from './HelpDropdownActions';
+import type { LoginAction } from './LoginActions';
+import type { NotificationCenterAction } from './NotificationCenterActions';
+import type { NamespaceAction } from './NamespaceAction';
+import type { NamespacesListAction } from './NamespacesListActions';
+import type { ServicesListAction } from './ServicesListActions';
+import type { AppsListAction } from './AppsListActions';
+import type { WorkloadsListAction } from './WorkloadsListActions';
+import type { ClusterAction } from './ClusterAction';
+import type { UserSettingsAction } from './UserSettingsActions';
+import type { TracingAction } from './TracingActions';
+import type { MeshTlsAction } from './MeshTlsActions';
+import type { TourAction } from './TourActions';
+import type { TroubleshootingListAction } from './TroubleshootingListActions';
+import type { IstioStatusAction } from './IstioStatusActions';
+import type { MetricsStatsAction } from './MetricsStatsActions';
+import type { MeshAction } from './MeshActions';
+import type { MeshToolbarAction } from './MeshToolbarActions';
+import type { ChatAIAction } from './ChatAIActions';
 
 export type KialiAppAction =
   | ChatAIAction
@@ -41,4 +42,5 @@ export type KialiAppAction =
   | AppsListAction
   | WorkloadsListAction
   | TourAction
+  | TroubleshootingListAction
   | UserSettingsAction;

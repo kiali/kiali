@@ -1,7 +1,8 @@
-import { ActiveFiltersInfo, FilterType, FILTER_ACTION_APPEND, AllFilterTypes, ToggleType } from '../../types/Filters';
+import type { ActiveFiltersInfo, FilterType, ToggleType } from '../../types/Filters';
+import { FILTER_ACTION_APPEND, AllFilterTypes, filterText } from '../../types/Filters';
 import { hasHealth } from '../../types/Health';
-import { ServiceListItem } from '../../types/ServiceList';
-import { SortField } from '../../types/SortFilters';
+import type { ServiceListItem } from '../../types/ServiceList';
+import type { SortField } from '../../types/SortFilters';
 import {
   istioSidecarFilter,
   healthFilter,
@@ -142,16 +143,16 @@ export const sortFields: SortField<ServiceListItem>[] = [
 ];
 
 const serviceNameFilter: FilterType = {
-  category: 'Service Name',
-  placeholder: 'Filter by Service Name',
+  category: filterText('Service Name'),
+  placeholder: filterText('Filter by Service Name'),
   filterType: TextInputTypes.text,
   action: FILTER_ACTION_APPEND,
   filterValues: []
 };
 
 const serviceTypeFilter: FilterType = {
-  category: 'Service Type',
-  placeholder: 'Filter by Service Type',
+  category: filterText('Service Type'),
+  placeholder: filterText('Filter by Service Type'),
   filterType: AllFilterTypes.typeAhead,
   action: FILTER_ACTION_APPEND,
   filterValues: [

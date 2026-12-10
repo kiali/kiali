@@ -159,7 +159,7 @@ export class IstioConfigPage extends BasePage {
   }
 
   async clickShowLess(): Promise<void> {
-    await this.filterSelection().getByText('Show Less').click();
+    await this.filterSelection().getByText('Show less').click();
     await waitForLoadingComplete(this.page);
   }
 
