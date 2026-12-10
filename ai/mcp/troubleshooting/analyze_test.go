@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/clientcmd/api"
 
@@ -452,12 +454,13 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 				IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
 				Name:            "reviews-v1-6f8b9c-crash",
 				ProxyStatus:     &models.ProxyStatus{CDS: "SYNCED", EDS: "STALE", LDS: "SYNCED", RDS: "NOT_SENT"},
-				Status:          "CrashLoopBackOff",
+				Status:          "Failed",
 			},
 			{
-				IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
-				Name:            "reviews-v1-6f8b9c-unready",
-				Status:          "Running",
+				ContainerFailures: []models.ContainerFailure{{Name: models.IstioProxy, Reason: "CrashLoopBackOff"}},
+				IstioContainers:   []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
+				Name:              "reviews-v1-6f8b9c-unready",
+				Status:            "Running",
 			},
 		},
 		WorkloadListItem: models.WorkloadListItem{
@@ -474,7 +477,7 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 	assert.Equal(t, "k8s-kubernetes-bookinfo-reviews-v1-reviews-v1-6f8b9c-crash", problems[0].ID)
 	assert.Equal(t, RuleK8sPodLifecycle, problems[0].RuleID)
 	assert.Equal(t, SeverityCritical, problems[0].Severity)
-	assert.Contains(t, problems[0].Problem, "CrashLoopBackOff")
+	assert.Contains(t, problems[0].Problem, "Failed")
 	assert.Contains(t, problems[0].SuggestedPrompt, "get_pod_performance")
 	require.NotNil(t, problems[0].Resource)
 	assert.Equal(t, ResourceTypePod, problems[0].Resource.Type)
@@ -493,6 +496,56 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 	assert.Equal(t, SeverityCritical, problems[3].Severity)
 	assert.Contains(t, problems[3].Problem, "EDS=STALE")
 	assert.Contains(t, problems[3].Problem, "RDS=NOT_SENT")
+}
+
+func TestInspectNamespaceWorkloads_ContainerLifecycle(t *testing.T) {
+	crashLoop := corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}
+	oom := corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}
+	running := corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}
+	for _, tc := range []struct {
+		name                string
+		phase               corev1.PodPhase
+		app, previous, init corev1.ContainerState
+		want                string
+	}{
+		{name: "app crash with ready proxy", phase: corev1.PodRunning, app: crashLoop, want: "reviews: CrashLoopBackOff"},
+		{name: "current OOM", phase: corev1.PodRunning, app: oom, want: "reviews: OOMKilled"},
+		{name: "recovered after OOM", phase: corev1.PodRunning, app: running, previous: oom},
+		{name: "app starting", phase: corev1.PodRunning, app: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}},
+		{name: "init crash while pending", phase: corev1.PodPending, init: crashLoop, want: "setup: CrashLoopBackOff"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "reviews-pod",
+					Namespace:   "bookinfo",
+					Annotations: map[string]string{config.IstioSidecarAnnotation: `{"containers":["istio-proxy"]}`},
+				},
+				Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: "reviews"}, {Name: "istio-proxy"}}},
+				Status: corev1.PodStatus{Phase: tc.phase},
+			}
+			if tc.init.Waiting != nil {
+				pod.Spec.InitContainers = []corev1.Container{{Name: "setup"}}
+				pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{Name: "setup", State: tc.init}}
+			} else {
+				pod.Status.ContainerStatuses = []corev1.ContainerStatus{
+					{Name: "reviews", State: tc.app, LastTerminationState: tc.previous, Ready: tc.app.Running != nil},
+					{Name: "istio-proxy", State: running, Ready: true},
+				}
+			}
+			workload := &models.Workload{WorkloadListItem: models.WorkloadListItem{Name: "reviews"}}
+			workload.SetPods([]corev1.Pod{pod}, func(context.Context, string, string) bool { return false })
+			problems := inspectNamespaceWorkloads("east", "bookinfo", "", models.Workloads{workload})
+			if tc.want == "" {
+				require.Empty(t, problems)
+				return
+			}
+			require.Len(t, problems, 1)
+			assert.Equal(t, RuleK8sPodLifecycle, problems[0].RuleID)
+			assert.Equal(t, SeverityCritical, problems[0].Severity)
+			assert.Contains(t, problems[0].Problem, tc.want)
+		})
+	}
 }
 
 func TestInspectServiceDetail_ZeroEndpoints(t *testing.T) {

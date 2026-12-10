@@ -1,5 +1,7 @@
 package list_or_get_resources
 
+import "github.com/kiali/kiali/models"
+
 // --- List response types ---
 
 // ResourceListIstioFlags mirrors Istio dataplane flags for list rows (workloads, services).
@@ -154,6 +156,9 @@ type PodInfo struct {
 	IstioProxy string   `json:"istio_proxy"`
 	Name       string   `json:"name"`
 	Status     string   `json:"status"`
+
+	// Troubleshooting inspects the workload detail before it is serialized for MCP.
+	ContainerFailures []models.ContainerFailure `json:"-"`
 }
 
 type WorkloadDetailResponse struct {

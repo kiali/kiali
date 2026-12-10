@@ -1203,28 +1203,23 @@ func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detai
 			Namespace: namespace,
 			Type:      ResourceTypePod,
 		}
-		podStatus := strings.TrimSpace(pod.Status)
-		if podStatus != "" && !strings.EqualFold(podStatus, "Running") && !strings.EqualFold(podStatus, "Succeeded") {
-			sev := SeverityCritical
-			if strings.EqualFold(podStatus, "Pending") {
-				sev = SeverityWarning
-			}
+		if title, issue, severity := podLifecycleIssue(pod, detail.Istio.IstioSidecar); issue != "" {
 			p := newProblemWithSeverity(
 				k8sPodLifecycleID(cluster, namespace, wlName, pod.Name),
 				CategoryDataPlane,
 				RuleK8sPodLifecycle,
-				fmt.Sprintf("Pod is %s", podStatus),
+				title,
 				fmt.Sprintf("Pod: %s/%s", namespace, pod.Name),
-				fmt.Sprintf("pod status is %s (istio-proxy=%s)", podStatus, pod.IstioProxy),
-				fmt.Sprintf("Pod %q of workload %q in namespace %q is in %s state. Check container logs and resource limits (e.g. OOMKilled or CrashLoopBackOff).", pod.Name, wlName, namespace, podStatus),
-				sev,
+				issue,
+				fmt.Sprintf("Check container logs and resource limits for pod %q of workload %q in namespace %q.", pod.Name, wlName, namespace),
+				severity,
 			)
 			p.Cluster = cluster
 			p.Namespace = namespace
 			p.Resource = podRes
 			p.SuggestedPrompt = fmt.Sprintf(
-				"Analyze why pod %q (workload %q in namespace %q) is in state %q. Use get_logs (namespace=%q, name=%q, severity=\"ERROR,WARN\") and get_pod_performance (namespace=%q, podName=%q) to check for crashes or OOMKilled containers.",
-				pod.Name, wlName, namespace, podStatus, namespace, pod.Name, namespace, pod.Name,
+				"Investigate %q for pod %q (workload %q in namespace %q). Use get_logs (namespace=%q, name=%q, severity=\"ERROR,WARN\") and get_pod_performance (namespace=%q, podName=%q) to check for crashes or OOMKilled containers.",
+				issue, pod.Name, wlName, namespace, namespace, pod.Name, namespace, pod.Name,
 			)
 			problems = append(problems, p)
 			continue
@@ -1252,6 +1247,30 @@ func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detai
 	}
 
 	return problems
+}
+
+func podLifecycleIssue(pod list_or_get_resources.PodInfo, hasSidecar bool) (title, issue, severity string) {
+	var failures []string
+	for _, c := range pod.ContainerFailures {
+		// The sidecar readiness rule already diagnoses an unready Istio proxy.
+		if hasSidecar && c.Name == models.IstioProxy {
+			continue
+		}
+		failures = append(failures, fmt.Sprintf("%s: %s", c.Name, c.Reason))
+	}
+	if len(failures) > 0 {
+		return "Pod container failure", strings.Join(failures, ", "), SeverityCritical
+	}
+
+	status := strings.TrimSpace(pod.Status)
+	if status == "" || strings.EqualFold(status, "Running") || strings.EqualFold(status, "Succeeded") {
+		return "", "", ""
+	}
+	severity = SeverityCritical
+	if strings.EqualFold(status, "Pending") {
+		severity = SeverityWarning
+	}
+	return fmt.Sprintf("Pod is %s", status), fmt.Sprintf("pod status is %s (istio-proxy=%s)", status, pod.IstioProxy), severity
 }
 
 func unsyncedXDS(syncStatus *list_or_get_resources.SyncStatus) []string {
