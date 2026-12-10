@@ -2867,6 +2867,39 @@ func TestAIUserUsage_MonthlyBudgetUsesMonthlyMetrics(t *testing.T) {
 	assert.Equal(t, "monthly", got.Metrics.TimeSeries.Window)
 }
 
+func TestAIUserUsage_UnresolvedUsernameReturnsOnlySessionUsage(t *testing.T) {
+	const sessionID = "current-session"
+	conf := config.NewConfig()
+	conf.AI.Enabled = true
+	conf.AI.Metrics = true
+	conf.Auth.Strategy = config.AuthStrategyHeader
+	conf.AI.Consumption.Budgets = []config.UserBudgetConfig{{Interval: config.WeeklyBudget, MaxTokens: 1, Usernames: []string{"*"}}}
+
+	aiStore := ai.NewAIStore(t.Context(), nil)
+	usage := aiTypes.NewTokenUsage(10, 20, 30)
+	require.NoError(t, aiStore.RecordUsage(sessionID, "openai", "gpt-4o", "chat", usage))
+	require.NoError(t, aiStore.RecordUsage(sessionID, "openai", "gpt-4o", "troubleshooting", usage))
+	require.NoError(t, aiStore.RecordUsage("other-session", "openai", "gpt-4o", "troubleshooting", usage))
+
+	promClient := new(prometheustest.PromClientMock)
+	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: "opaque"}}
+	handler := WithAuthInfo(authInfo, withSessionID(sessionID, AIUserUsage(conf, aiStore, promClient, nil)))
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/ai/usage/user?request=troubleshooting", nil))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var got chatSessionUsageResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	require.Len(t, got.Session, 1)
+	assert.Equal(t, sessionID, got.Session[0].UserID)
+	assert.Equal(t, "troubleshooting", got.Session[0].Request)
+	assert.Equal(t, usage.TotalTokens, got.Session[0].TotalTokens)
+	assert.Nil(t, got.Budget)
+	assert.Nil(t, got.CurrentPeriod)
+	assert.Nil(t, got.Metrics)
+	promClient.AssertNotCalled(t, "API")
+}
+
 func TestAIUserUsage_AnonymousSessionQueriesPrometheusUsername(t *testing.T) {
 	conf := config.NewConfig()
 	conf.AI.Enabled = true
