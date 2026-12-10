@@ -498,6 +498,30 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 	assert.Contains(t, problems[3].Problem, "RDS=NOT_SENT")
 }
 
+func TestInspectNamespaceWorkloads_XDSSyncAcrossReplicas(t *testing.T) {
+	stale := &models.Pod{Name: "reviews-a", ProxyStatus: &models.ProxyStatus{EDS: "Stale"}}
+	notSent := &models.Pod{Name: "reviews-b", ProxyStatus: &models.ProxyStatus{RDS: "NOT_SENT"}}
+	synced := &models.Pod{Name: "reviews-c", ProxyStatus: &models.ProxyStatus{CDS: "Synced", EDS: "100%", LDS: "IGNORED"}}
+	unknown := &models.Pod{Name: "reviews-d"}
+	workload := &models.Workload{WorkloadListItem: models.WorkloadListItem{Name: "reviews"}}
+
+	for _, pods := range []models.Pods{{notSent, stale, synced, unknown}, {unknown, synced, stale, notSent}} {
+		workload.Pods = pods
+		findings := inspectNamespaceWorkloads("east", "bookinfo", "", models.Workloads{workload})
+		require.Len(t, findings, 1)
+		finding := findings[0]
+		assert.Equal(t, meshSyncID("east", "bookinfo", "reviews"), finding.ID)
+		assert.Equal(t, RuleMeshXDSSync, finding.RuleID)
+		assert.Equal(t, SeverityCritical, finding.Severity)
+		assert.Contains(t, finding.Problem, "reviews-a (EDS=Stale), reviews-b (RDS=NOT_SENT)")
+		assert.NotContains(t, finding.Problem, synced.Name)
+		assert.NotContains(t, finding.Problem, unknown.Name)
+	}
+
+	workload.Pods = models.Pods{synced, unknown}
+	assert.Empty(t, inspectNamespaceWorkloads("east", "bookinfo", "", models.Workloads{workload}))
+}
+
 func TestInspectNamespaceWorkloads_ContainerLifecycle(t *testing.T) {
 	crashLoop := corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}
 	oom := corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}

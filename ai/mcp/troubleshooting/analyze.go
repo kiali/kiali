@@ -1120,18 +1120,15 @@ func inspectNamespaceWorkloads(cluster, namespace, controlPlaneVersion string, w
 		if workload.Name == "" || len(workload.Pods) == 0 {
 			continue
 		}
-		detail := list_or_get_resources.TransformWorkloadDetail(workload, nil, nil)
-		problems = append(problems, inspectWorkloadDetail(cluster, namespace, controlPlaneVersion, detail)...)
+		problems = append(problems, inspectWorkloadDetail(cluster, namespace, controlPlaneVersion, workload)...)
 	}
 	sort.Slice(problems, func(i, j int) bool { return problems[i].ID < problems[j].ID })
 	return problems
 }
 
-func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detail list_or_get_resources.WorkloadDetailResponse) []Problem {
-	wlName := detail.Workload.Name
-	if wlName == "" {
-		return nil
-	}
+func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, workload *models.Workload) []Problem {
+	detail := list_or_get_resources.TransformWorkloadDetail(workload, nil, nil)
+	wlName := workload.Name
 	label := resourceLabel("workload", detail.Workload.Kind)
 	target := fmt.Sprintf("%s: %s/%s", label, namespace, wlName)
 	wlKind := detail.Workload.Kind
@@ -1146,30 +1143,37 @@ func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detai
 	}
 	var problems []Problem
 
-	// 1. Envoy xDS Sync Status (CDS, EDS, LDS, RDS)
-	if syncIssues := unsyncedXDS(detail.Istio.SyncStatus); len(syncIssues) > 0 {
-		summary := strings.Join(syncIssues, ", ")
+	// The workload detail summarizes one proxy. A healthy replica can coexist with a stale one.
+	var affectedPods []string
+	for _, pod := range workload.Pods {
+		if issues := unsyncedXDS(pod.ProxyStatus); len(issues) > 0 {
+			affectedPods = append(affectedPods, fmt.Sprintf("%s (%s)", pod.Name, strings.Join(issues, ", ")))
+		}
+	}
+	if len(affectedPods) > 0 {
+		sort.Strings(affectedPods)
+		summary := strings.Join(affectedPods, ", ")
 		p := newProblemWithSeverity(
 			meshSyncID(cluster, namespace, wlName),
 			CategoryDataPlane,
 			RuleMeshXDSSync,
 			"Envoy xDS sync status is desynchronized",
 			target,
-			fmt.Sprintf("Envoy xDS sync status is desynchronized (%s)", summary),
-			fmt.Sprintf("Sidecar proxy for %s %q in namespace %q is out of sync with istiod (%s). Routing rules or endpoints may be stale.", label, wlName, namespace, summary),
+			fmt.Sprintf("Envoy xDS is out of sync on %s", summary),
+			"Affected proxies may use stale routing rules or endpoints until they synchronize with istiod.",
 			SeverityCritical,
 		)
 		p.Cluster = cluster
 		p.Namespace = namespace
 		p.Resource = wlRes
 		p.SuggestedPrompt = fmt.Sprintf(
-			"Analyze why Envoy proxy for workload %q in namespace %q has desynchronized xDS status (%s). Use list_or_get_resources (resourceType=\"workload\", namespace=%q, resourceName=%q) and get_logs to check proxy and istiod connectivity.",
-			wlName, namespace, summary, namespace, wlName,
+			"Investigate xDS synchronization for %s in workload %q in namespace %q. Use list_or_get_resources (resourceType=\"workload\", namespace=%q, resourceName=%q) and get_logs to check proxy and istiod connectivity.",
+			summary, wlName, namespace, namespace, wlName,
 		)
 		problems = append(problems, p)
 	}
 
-	// 2. Outdated Proxy Version vs Control Plane
+	// Outdated Proxy Version vs Control Plane
 	if detail.Istio.ProxyVersion != "" && controlPlaneVersion != "" &&
 		normalizeIstioVersion(detail.Istio.ProxyVersion) != normalizeIstioVersion(controlPlaneVersion) {
 		p := newProblemWithSeverity(
@@ -1192,7 +1196,7 @@ func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, detai
 		problems = append(problems, p)
 	}
 
-	// 3. Pod Lifecycle & Sidecar Readiness Failures
+	// Pod Lifecycle & Sidecar Readiness Failures
 	for _, pod := range detail.Pods {
 		if pod.Name == "" {
 			continue
@@ -1273,7 +1277,7 @@ func podLifecycleIssue(pod list_or_get_resources.PodInfo, hasSidecar bool) (titl
 	return fmt.Sprintf("Pod is %s", status), fmt.Sprintf("pod status is %s (istio-proxy=%s)", status, pod.IstioProxy), severity
 }
 
-func unsyncedXDS(syncStatus *list_or_get_resources.SyncStatus) []string {
+func unsyncedXDS(syncStatus *models.ProxyStatus) []string {
 	if syncStatus == nil {
 		return nil
 	}
@@ -1288,11 +1292,11 @@ func unsyncedXDS(syncStatus *list_or_get_resources.SyncStatus) []string {
 	}
 	var out []string
 	for _, f := range fields {
-		v := strings.ToUpper(strings.TrimSpace(f.val))
-		if v == "" || v == "SYNCED" || v == "IGNORED" || v == "100%" {
+		v := strings.TrimSpace(f.val)
+		if v == "" || strings.EqualFold(v, "Synced") || strings.EqualFold(v, "Ignored") || v == "100%" {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s=%s", f.name, f.val))
+		out = append(out, fmt.Sprintf("%s=%s", f.name, v))
 	}
 	return out
 }
