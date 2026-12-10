@@ -10,7 +10,13 @@ import * as API from 'services/Api';
 
 // lodash-es stubs: replace with equivalent inline implementations so the module loads correctly.
 rstest.mock('lodash-es', () => ({
-  throttle: (fn: (...args: unknown[]) => unknown) => fn,
+  throttle: (fn: (...args: unknown[]) => unknown) => {
+    const throttled = ((...args: unknown[]) => fn(...args)) as ((...args: unknown[]) => unknown) & {
+      cancel: () => void;
+    };
+    throttled.cancel = () => undefined;
+    return throttled;
+  },
   uniqueId: (() => {
     let counter = 0;
     return (prefix = '') => `${prefix}${++counter}`;
@@ -44,18 +50,22 @@ rstest.mock('../EntryChat/ToolModal', () => ({
   ToolModal: () => null
 }));
 
-// Lightweight MessageBar stub: textarea + send button for prompt/context tests.
+// Lightweight MessageBar stub: textarea + send/stop buttons for prompt/context tests.
 rstest.mock('@patternfly/chatbot', () => {
   const ReactModule = require('react');
   return {
     ChatbotDisplayMode: { default: 'default', docked: 'docked', embedded: 'embedded', fullscreen: 'fullscreen' },
     MessageBar: ({
+      handleStopButton,
+      hasStopButton,
       innerRef,
       isSendButtonDisabled,
       onChange,
       onSendMessage,
       value
     }: {
+      handleStopButton?: () => void;
+      hasStopButton?: boolean;
       innerRef?: React.RefObject<HTMLTextAreaElement>;
       isSendButtonDisabled?: boolean;
       onChange?: (e: { target: { value: string } }) => void;
@@ -79,7 +89,17 @@ rstest.mock('@patternfly/chatbot', () => {
             onClick: onSendMessage
           },
           'Send'
-        )
+        ),
+        hasStopButton
+          ? ReactModule.createElement(
+              'button',
+              {
+                'data-test': 'mock-stop-button',
+                onClick: handleStopButton
+              },
+              'Stop'
+            )
+          : null
       )
   };
 });
@@ -205,11 +225,12 @@ describe('Prompt error handling', () => {
       fireEvent.click(getByTestId('mock-send-button'));
     });
 
-    // AbortError is silently ignored — the AI entry keeps its state from the cancel action,
-    // and no additional error field is set by the catch handler.
+    // AbortError must not set an error field; cancel/finalize marks the entry stopped.
     await waitFor(() => {
       const lastEntry = store.getState().ai.chat.chatHistory.last() as ImmutableMap<string, unknown> | undefined;
       expect(lastEntry?.get('error')).toBeUndefined();
+      expect(lastEntry?.get('isCancelled')).toBe(true);
+      expect(lastEntry?.get('isStreaming')).toBe(false);
     });
 
     // Aborted streams still bill partial tokens; refresh usage so request_count includes them.
@@ -217,6 +238,60 @@ describe('Prompt error handling', () => {
       expect(usageRefresh).toHaveBeenCalled();
     });
     window.removeEventListener('kiali:ai-response-received', usageRefresh);
+  });
+
+  it('stops troubleshoot Thinking loading when the stop button cancels the stream', async () => {
+    const encoder = new TextEncoder();
+    const tokenChunk = `data: ${JSON.stringify({ event: 'token', data: { token: 'Still investigating' } })}\n`;
+    let finishRead!: (chunk: { done: boolean; value: Uint8Array }) => void;
+    const read = rstest
+      .fn()
+      .mockImplementationOnce(async () => ({ done: false, value: encoder.encode(tokenChunk) }))
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finishRead = resolve;
+          })
+      );
+    (API.postChatAI as Mock).mockResolvedValue({
+      status: 200,
+      body: { getReader: () => ({ read }) }
+    });
+
+    store.dispatch(ChatAIActions.setInteractionMode({ interactionMode: 'troubleshoot' }));
+    store.dispatch(ChatAIActions.setQuery('Why is productpage failing?'));
+
+    const { getByTestId } = renderPrompt();
+
+    await act(async () => {
+      fireEvent.click(getByTestId('mock-send-button'));
+    });
+
+    await waitFor(() => {
+      const lastEntry = store.getState().ai.chat.chatHistory.last() as ImmutableMap<string, unknown> | undefined;
+      expect(lastEntry?.getIn(['deepThinking', 'isLoading'])).toBe(true);
+      expect(lastEntry?.getIn(['deepThinking', 'body'])).toBe('Still investigating');
+    });
+
+    await act(async () => {
+      fireEvent.click(getByTestId('mock-stop-button'));
+    });
+
+    await waitFor(() => {
+      const lastEntry = store.getState().ai.chat.chatHistory.last() as ImmutableMap<string, unknown> | undefined;
+      expect(lastEntry?.get('isCancelled')).toBe(true);
+      expect(lastEntry?.get('isStreaming')).toBe(false);
+      expect(lastEntry?.getIn(['deepThinking', 'isLoading'])).toBe(false);
+      expect(lastEntry?.getIn(['deepThinking', 'body'])).toBe('Still investigating');
+      expect(lastEntry?.getIn(['deepThinking', 'toggleContent'])).toBe('Show thinking');
+      // i18n test stub leaves the key; production interpolates "Thought for N seconds".
+      expect(String(lastEntry?.getIn(['deepThinking', 'subheading']) ?? '')).toContain('Thought for');
+    });
+
+    // Unblock the hanging reader so the AbortError path can settle cleanly.
+    await act(async () => {
+      finishRead({ done: true, value: new Uint8Array() });
+    });
   });
 
   it('discards a late stream event after logout even when the drawer was already closed', async () => {

@@ -55,6 +55,9 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
   const isStreaming = !!chatHistory.last()?.get('isStreaming');
   // Mode-crossing InteractAI drafts must not delete the backend conversation until send.
   const deferredConversationRestartRef = React.useRef(false);
+  // Troubleshoot Thinking card: stop loading on user cancel and drop trailing token flushes.
+  const thinkStartedAtRef = React.useRef<number | null>(null);
+  const cancelStreamTokensRef = React.useRef<(() => void) | null>(null);
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const promptTextareaMaxHeightPx = React.useMemo(() => {
@@ -229,6 +232,7 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
       }
       const isTroubleshoot = mode === 'troubleshoot';
       const thinkStartedAt = Date.now();
+      thinkStartedAtRef.current = thinkStartedAt;
       const startingEntry: Extract<ChatEntry, { who: 'ai' }> = {
         actions: [],
         id: options?.reuseEntryId ?? uniqueId('ChatEntry_'),
@@ -271,24 +275,30 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
         query: formatChatRequestQuery(text, pageContext, chatContext)
       };
 
-      // Keep prior deep-thinking output on failure; only clear the card when nothing was streamed yet.
+      // Keep prior deep-thinking output on failure/cancel; only clear the card when nothing was streamed yet.
       const troubleshootErrorDeepThinking = (
-        body?: string
+        body?: string,
+        options?: { includeThoughtTime?: boolean }
       ): Partial<{
         deepThinking: { body: string; isLoading: false; subheading: string; toggleContent: string };
+        suppressCopy: false;
       }> => {
         if (!isTroubleshoot) {
           return {};
         }
         const trimmed = body?.trim() ?? '';
         if (trimmed) {
+          const thoughtSeconds = Math.max(1, Math.round((Date.now() - thinkStartedAt) / 1000));
           return {
             deepThinking: {
               body: trimmed,
               isLoading: false,
-              subheading: '',
+              subheading: options?.includeThoughtTime
+                ? translate('Thought for {{seconds}} seconds', { seconds: thoughtSeconds })
+                : '',
               toggleContent: translate('Show thinking')
-            }
+            },
+            suppressCopy: false
           };
         }
         return {
@@ -327,7 +337,10 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
 
         // Throttle response text updates to prevent excessive re-renders during streaming
         const dispatchTokens = throttle(
-          (streamText: string) =>
+          (streamText: string) => {
+            if (signal.aborted) {
+              return;
+            }
             dispatch(
               ChatAIActions.setChatHistoryUpdateById({
                 entry: isTroubleshoot
@@ -345,10 +358,12 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
                     },
                 id: chatEntryID
               })
-            ),
+            );
+          },
           100,
           { leading: false, trailing: true }
         );
+        cancelStreamTokensRef.current = () => dispatchTokens.cancel?.();
 
         // Use buffer because long strings (e.g. tool call output) may be split into multiple chunks
         let buffer = '';
@@ -484,10 +499,23 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
                 }
               })
             );
+          } else {
+            // Stop button (or other abort): end Thinking loading with any partial tokens.
+            dispatch(
+              ChatAIActions.setChatHistoryUpdateById({
+                id: chatEntryID,
+                entry: {
+                  ...troubleshootErrorDeepThinking(responseText, { includeThoughtTime: true }),
+                  isCancelled: true,
+                  isStreaming: false
+                }
+              })
+            );
           }
           scrollIntoView();
         })
         .finally(() => {
+          cancelStreamTokensRef.current = null;
           // Completed, failed, and user-aborted streams can all bill partial tokens.
           // Refresh AI Usage so aborted chats are included in request_count.
           if (!session.aborted) {
@@ -589,19 +617,49 @@ export const Prompt = React.memo(({ scrollIntoView }: PromptProps) => {
     (e?: React.FormEvent) => {
       e?.preventDefault();
       if (streamingResponseID) {
+        // Drop any trailing throttled token update that would re-set isLoading.
+        cancelStreamTokensRef.current?.();
         streamController.abort();
+        const entry = chatHistory.find(chatEntry => chatEntry.get('id') === streamingResponseID);
+        // deepThinking may be an Immutable Map or a plain object after mergeIn updates.
+        const hasDeepThinking = entry?.get('deepThinking') != null;
+        const body = String(entry?.getIn(['deepThinking', 'body']) ?? '').trim();
+        const startedAt = thinkStartedAtRef.current ?? Date.now();
+        const thoughtSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
         dispatch(
           ChatAIActions.setChatHistoryUpdateById({
             id: streamingResponseID,
             entry: {
               isCancelled: true,
-              isStreaming: false
+              isStreaming: false,
+              ...(hasDeepThinking
+                ? body
+                  ? {
+                      deepThinking: {
+                        body,
+                        isLoading: false,
+                        subheading: translate('Thought for {{seconds}} seconds', {
+                          seconds: thoughtSeconds
+                        }),
+                        toggleContent: translate('Show thinking')
+                      },
+                      suppressCopy: false
+                    }
+                  : {
+                      deepThinking: {
+                        body: '',
+                        isLoading: false,
+                        subheading: '',
+                        toggleContent: ''
+                      }
+                    }
+                : {})
             }
           })
         );
       }
     },
-    [dispatch, streamController, streamingResponseID]
+    [chatHistory, dispatch, streamController, streamingResponseID]
   );
 
   const handleTroubleshootModeChange = React.useCallback(
