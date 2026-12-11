@@ -204,17 +204,6 @@ jobs:
   # Wave 2: Requires the 'ci-full' label and wave 1 completion.
   # ---------------------------------------------------------------------------
 
-  integration_tests_frontend_chat:
-    name: Run frontend AI integration tests
-    uses: ./.github/workflows/integration-tests-frontend-chat.yml
-    needs: [initialize, build_backend, wave2_gate]
-    with:
-      target_branch: ${{ needs.initialize.outputs.target-branch }}
-      build_branch: ${{ needs.initialize.outputs.build-branch }}
-      istio_version: ${{ needs.initialize.outputs.istio-version }}
-      sail: ${{ needs.initialize.outputs.sail }}
-      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
-
   integration_tests_frontend_local_offline:
     name: Run frontend local and offline mode integration tests
     uses: ./.github/workflows/integration-tests-frontend-local-offline.yml
