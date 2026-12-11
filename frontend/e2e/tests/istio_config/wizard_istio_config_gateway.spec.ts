@@ -1,28 +1,20 @@
-import { test } from '../../fixtures/kialiFixtures';
-import { ensureDemoApp } from '../../utils/demoApps';
-import { useBookinfoRoutingLockPerTest } from '../../utils/bookinfoRoutingLock';
+import { bookinfoRoutingTest } from '../../utils/bookinfoRoutingLock';
 import {
   deleteK8sGateway,
   deleteK8sReferenceGrant,
   ensureBookinfoTlsCertSecret,
   touchK8sGateway
 } from '../../utils/istioConfigResources';
-import { isGatewayApiEnabled } from '../../utils/kialiConfig';
 import { selectNamespace } from '../../utils/namespace';
 import { core2 } from '../../utils/suite-tags';
 
 const gatewayName = 'k8sapigateway';
 const namespace = 'bookinfo';
 
+const test = bookinfoRoutingTest({ requireGatewayApi: true });
+
 test.describe('Istio Config wizard: K8s Gateway API', () => {
   test.describe.configure({ mode: 'serial', timeout: 180_000 });
-
-  // Read-only preconditions run before the lock so a hung API call cannot
-  // starve the routing lock for other workers.
-  useBookinfoRoutingLockPerTest(async request => {
-    await ensureDemoApp('bookinfo');
-    test.skip(!(await isGatewayApiEnabled(request)), 'Gateway API is not enabled');
-  });
 
   test.beforeEach(async ({ istioConfigPage, page }) => {
     await istioConfigPage.open();
