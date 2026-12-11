@@ -26,6 +26,23 @@ describe('Health', () => {
   it('should check ratio with no item', () => {
     expect(H.ratioCheck(0, 0, 0, 0)).toEqual(H.NOT_READY);
   });
+  it('shows expected scale to zero as healthy in app and workload pod status', () => {
+    const workloadStatus: H.WorkloadStatus = {
+      availableReplicas: 0,
+      currentReplicas: 0,
+      desiredReplicas: 0,
+      name: 'idle-worker',
+      scaleToZeroExpected: true,
+      syncedProxies: -1
+    };
+    const ctx = { rateInterval: 60 };
+    const app = H.AppHealth.fromJson('test', 'worker', { workloadStatuses: [workloadStatus] }, ctx);
+    const workload = H.WorkloadHealth.fromJson('test', 'idle-worker', { workloadStatus }, ctx);
+
+    expect(app.getWorkloadStatus()?.status).toBe(H.HEALTHY);
+    expect(workload.getWorkloadStatus()?.status).toBe(H.HEALTHY);
+  });
+
   it('should check ratio pending Pods', () => {
     // 3 Pods with problems
     expect(H.ratioCheck(3, 6, 3, 3)).toEqual(H.FAILURE);

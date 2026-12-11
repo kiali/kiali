@@ -562,6 +562,12 @@ func TestEvaluateAppStatus_ScaledToZero(t *testing.T) {
 	assert.Equal(t, "NOT_READY", evaluateAppStatus(app))
 }
 
+func TestEvaluateExpectedScaleToZero(t *testing.T) {
+	workloadStatus := &models.WorkloadStatus{ScaleToZeroExpected: true}
+	assert.Equal(t, "HEALTHY", evaluateWorkloadStatus(&models.WorkloadHealth{WorkloadStatus: workloadStatus}))
+	assert.Equal(t, "HEALTHY", evaluateAppStatus(&models.AppHealth{WorkloadStatuses: []*models.WorkloadStatus{workloadStatus}}))
+}
+
 func TestEvaluateAppStatus_PartialReplicas(t *testing.T) {
 	app := &models.AppHealth{
 		WorkloadStatuses: []*models.WorkloadStatus{

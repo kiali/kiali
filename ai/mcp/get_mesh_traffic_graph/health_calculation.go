@@ -292,7 +292,10 @@ func issueFromCachedStatus(cached *models.CalculatedHealthStatus, workloadStatus
 			continue
 		}
 		if ws.DesiredReplicas == 0 {
-			return "scaled to 0 replicas"
+			if !ws.ScaleToZeroExpected {
+				return "scaled to 0 replicas"
+			}
+			continue
 		}
 		if ws.AvailableReplicas < ws.DesiredReplicas {
 			return fmt.Sprintf("%d/%d replicas available", ws.AvailableReplicas, ws.DesiredReplicas)

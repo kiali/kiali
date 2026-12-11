@@ -78,6 +78,7 @@ export interface WorkloadStatus {
   currentReplicas: number;
   desiredReplicas: number;
   name: string;
+  scaleToZeroExpected?: boolean;
   syncedProxies: number;
 }
 
@@ -238,14 +239,11 @@ export const ratioCheck = (
   availableReplicas: number,
   currentReplicas: number,
   desiredReplicas: number,
-  syncedProxies: number
+  syncedProxies: number,
+  scaleToZeroExpected = false
 ): Status => {
-  /*
-    NOT READY STATE
- */
-  // User has scaled down a workload, then desired replicas will be 0 and it's not an error condition
   if (desiredReplicas === 0) {
-    return NOT_READY;
+    return scaleToZeroExpected ? HEALTHY : NOT_READY;
   }
 
   /*
@@ -544,7 +542,13 @@ export class AppHealth extends Health {
     {
       // Pods
       const children: HealthSubItem[] = workloadStatuses.map(d => {
-        const status = ratioCheck(d.availableReplicas, d.currentReplicas, d.desiredReplicas, d.syncedProxies);
+        const status = ratioCheck(
+          d.availableReplicas,
+          d.currentReplicas,
+          d.desiredReplicas,
+          d.syncedProxies,
+          d.scaleToZeroExpected
+        );
         let proxyMessage = '';
 
         if (d.syncedProxies >= 0) {
@@ -645,7 +649,8 @@ export class WorkloadHealth extends Health {
         workloadStatus.availableReplicas,
         workloadStatus.currentReplicas,
         workloadStatus.desiredReplicas,
-        workloadStatus.syncedProxies
+        workloadStatus.syncedProxies,
+        workloadStatus.scaleToZeroExpected
       );
 
       const item: HealthItem = {

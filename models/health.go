@@ -105,6 +105,8 @@ type WorkloadHealth struct {
 	WorkloadStatus *WorkloadStatus         `json:"workloadStatus"`
 }
 
+const scaledToZeroAnnotation = "health.kiali.io/scaled-to-zero"
+
 // WorkloadStatus gives
 // - number of desired replicas defined in the Spec of a controller
 // - number of current replicas that matches selector of a controller
@@ -115,11 +117,12 @@ type WorkloadHealth struct {
 // - desired = 1, current = 10, available = 0 would means that a user scaled down a workload from 10 to 1
 // - but in the operaton 10 pods showed problems, so no pod is available/ready but user will see 10 pods under a workload
 type WorkloadStatus struct {
-	AvailableReplicas int32  `json:"availableReplicas"`
-	CurrentReplicas   int32  `json:"currentReplicas"`
-	DesiredReplicas   int32  `json:"desiredReplicas"`
-	Name              string `json:"name"`
-	SyncedProxies     int32  `json:"syncedProxies"`
+	AvailableReplicas   int32  `json:"availableReplicas"`
+	CurrentReplicas     int32  `json:"currentReplicas"`
+	DesiredReplicas     int32  `json:"desiredReplicas"`
+	Name                string `json:"name"`
+	ScaleToZeroExpected bool   `json:"scaleToZeroExpected,omitempty"`
+	SyncedProxies       int32  `json:"syncedProxies"`
 }
 
 // ProxyStatus gives the sync status of the sidecar proxy.
@@ -229,11 +232,12 @@ func (w Workload) CastWorkloadStatus() *WorkloadStatus {
 	}
 
 	return &WorkloadStatus{
-		Name:              w.Name,
-		DesiredReplicas:   w.DesiredReplicas,
-		CurrentReplicas:   w.CurrentReplicas,
-		AvailableReplicas: w.AvailableReplicas,
-		SyncedProxies:     syncedProxies,
+		AvailableReplicas:   w.AvailableReplicas,
+		CurrentReplicas:     w.CurrentReplicas,
+		DesiredReplicas:     w.DesiredReplicas,
+		Name:                w.Name,
+		ScaleToZeroExpected: w.Annotations[scaledToZeroAnnotation] == "expected",
+		SyncedProxies:       syncedProxies,
 	}
 }
 
