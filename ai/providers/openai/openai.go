@@ -7,8 +7,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	openai "github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/shared"
 
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/ai/providers"
@@ -65,12 +67,26 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 		ParallelToolCalls: openai.Bool(false),
 		StreamOptions:     openai.ChatCompletionStreamOptionsParam{IncludeUsage: openai.Bool(true)},
 	}
+	if p.needsNoReasoningEffort() {
+		params.ReasoningEffort = shared.ReasoningEffortNone
+	}
 
 	// streamTurn executes one OpenAI streaming request.
 	// Uses a manual ID-keyed accumulator to handle providers that return parallel
 	// tool calls at the same stream Index (which the SDK accumulator merges incorrectly).
 	streamTurn := func(ctx context.Context, onChunk func(string)) (string, []types.StreamToolCallData, error) {
 		stream := p.client.Chat.Completions.NewStreaming(ctx, params)
+		// Some reasoning models reject function tools unless reasoning_effort is "none". The
+		// request fails before anything is streamed, so retry once with it and remember the
+		// model for later requests. It is not sent by default because other models reject it.
+		retriedWithoutReasoning := false
+		if err := stream.Err(); err != nil && params.ReasoningEffort == "" && isToolsWithReasoningEffortError(err) {
+			providers.Log(p, providers.LogLevelInfo, "Content", "Model %s rejects function tools with reasoning, retrying with reasoning_effort=none", p.model)
+			_ = stream.Close()
+			params.ReasoningEffort = shared.ReasoningEffortNone
+			stream = p.client.Chat.Completions.NewStreaming(ctx, params)
+			retriedWithoutReasoning = true
+		}
 
 		accumulator := newToolCallAccumulator()
 		text := ""
@@ -113,6 +129,8 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 				}
 				return text, nil, enrichAPIError(err)
 			}
+		} else if retriedWithoutReasoning {
+			p.rememberNoReasoningEffort()
 		}
 		checkStreamTruncated(lastFinishReason, text)
 		if text != "" {
@@ -308,6 +326,36 @@ func (p *OpenAIProvider) ConversationToProvider(conversation []types.Conversatio
 		}
 	}
 	return params
+}
+
+// modelsWithoutReasoningEffort holds the provider/model keys that need reasoning_effort "none"
+// to accept function tools. A provider is created per request, so it can't hold this itself.
+var modelsWithoutReasoningEffort sync.Map
+
+func (p *OpenAIProvider) reasoningEffortKey() string {
+	return p.providerName + "/" + p.model
+}
+
+func (p *OpenAIProvider) needsNoReasoningEffort() bool {
+	_, ok := modelsWithoutReasoningEffort.Load(p.reasoningEffortKey())
+	return ok
+}
+
+func (p *OpenAIProvider) rememberNoReasoningEffort() {
+	modelsWithoutReasoningEffort.Store(p.reasoningEffortKey(), struct{}{})
+}
+
+// isToolsWithReasoningEffortError reports whether err is the API rejecting function tools
+// because of the model's reasoning effort, such as gpt-6-luna on /v1/chat/completions:
+// "Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions.
+// To use function tools, use /v1/responses or set reasoning_effort to 'none'."
+func isToolsWithReasoningEffortError(err error) bool {
+	var aerr *openai.Error
+	if !errors.As(err, &aerr) || aerr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	msg := strings.ToLower(aerr.Message)
+	return strings.Contains(msg, "function tools") && strings.Contains(msg, "reasoning_effort") && strings.Contains(msg, "not supported")
 }
 
 // enrichAPIError extracts a human-readable reason from an *openai.Error so
