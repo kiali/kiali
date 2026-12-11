@@ -97,6 +97,12 @@ func TestEvaluateWorkloadHealth_UsesCachedStatus(t *testing.T) {
 	assert.Contains(t, issue, "scaled to 0 replicas")
 }
 
+func TestIssueFromCachedStatus_ExpectedScaleToZeroWithTrafficErrors(t *testing.T) {
+	cached := &models.CalculatedHealthStatus{ErrorRatio: 12, Status: models.HealthStatusFailure}
+	workloads := []*models.WorkloadStatus{{ScaleToZeroExpected: true}}
+	assert.Equal(t, "error rate: 12.00%", issueFromCachedStatus(cached, workloads))
+}
+
 func TestIssueFromCachedStatus_PrefersWorkloadIssueOverErrorRate(t *testing.T) {
 	cached := &models.CalculatedHealthStatus{
 		ErrorRatio: 12,

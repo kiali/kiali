@@ -47,8 +47,10 @@ func WorkloadStatusHealth(ws *WorkloadStatus) HealthStatus {
 	available := ws.AvailableReplicas
 	synced := ws.SyncedProxies
 
-	// NOT READY: User has scaled down a workload
 	if desired == 0 {
+		if ws.ScaleToZeroExpected {
+			return HealthStatusHealthy
+		}
 		return HealthStatusNotReady
 	}
 
