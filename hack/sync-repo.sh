@@ -15,13 +15,13 @@
 # Modes:
 #
 #   --mirror   Full duplicate: clone --bare, push --mirror. Use for an empty target or
-#              to reset the target from upstream. Requires SYNC_CONFIRM=yes.
+#              to reset the target from upstream. Prompts for confirmation before running.
 #
 #   (default)  Per-branch sync for SYNC_BRANCHES only (rebase / fast-forward / create +
 #              push). Skips when the branch is missing on upstream (target copy unchanged).
 #
 # Examples:
-#   SYNC_CONFIRM=yes ./hack/sync-repo.sh --mirror kiali kiali-custom
+#   ./hack/sync-repo.sh --mirror kiali kiali-custom
 #   ./hack/sync-repo.sh kiali my-org/kiali-custom
 #   SOURCE_REPO=kiali TARGET_REPO=kiali-custom TARGET_ORG=my-org ./hack/sync-repo.sh
 #
@@ -72,11 +72,11 @@ Environment:
   TARGET_ORG                 org when target argument is repo name only
   SYNC_BRANCHES              space-separated branch list
   GIT_SOURCE_URL, GIT_TARGET_URL   GitHub SSH or https URLs only
-  SYNC_CONFIRM               set to yes to allow --mirror (deletes extra target refs)
 
 Modes:
   Default sync updates only SYNC_BRANCHES (may rebase target-only commits, then push).
-  It never deletes branch or tag refs on the target. Only --mirror removes extra refs.
+  It never deletes branch or tag refs on the target. Only --mirror removes extra refs
+  (interactive confirmation required).
 EOF
 }
 
@@ -207,15 +207,35 @@ git_work_indented() {
   git_indented -C "${work_dir}" "$@"
 }
 
+confirm_mirror() {
+  local source_repo="$1"
+  local target_repo="$2"
+  local answer
+
+  if [[ ! -e /dev/tty ]]; then
+    die "--mirror requires an interactive terminal to confirm"
+  fi
+
+  cat >&2 <<EOF
+
+WARNING: --mirror will replace ${TARGET_ORG}/${target_repo} with ${KIALI_ORG}/${source_repo}.
+Every ref on the target that is not on the source will be DELETED (branches, tags, etc.).
+
+EOF
+  if ! read -r -p "Type yes to continue: " answer </dev/tty; then
+    die "mirror aborted (could not read confirmation)"
+  fi
+  if [[ "${answer}" != yes ]]; then
+    die "mirror aborted"
+  fi
+}
+
 mirror_whole_repo() {
   local source_repo="$1"
   local target_repo="$2"
   local bare_dir tmpdir
 
-  if [[ "${SYNC_CONFIRM:-}" != yes ]]; then
-    die "--mirror is destructive; set SYNC_CONFIRM=yes to proceed"
-  fi
-
+  confirm_mirror "${source_repo}" "${target_repo}"
   repo_urls "${source_repo}" "${target_repo}"
 
   tmpdir="$(mktemp -d)"
@@ -247,7 +267,7 @@ sync_branches() {
   echo "Syncing branches ${KIALI_ORG}/${source_repo} -> ${TARGET_ORG}/${target_repo}"
 
   if ! git clone "${TARGET_URL}" "${work_dir}" 2>/dev/null; then
-    die "cannot clone target (empty repo?). Bootstrap with: SYNC_CONFIRM=yes $0 --mirror <source-repo> <target-repo>"
+    die "cannot clone target (empty repo?). Bootstrap with: $0 --mirror <source-repo> <target-repo>"
   fi
 
   git -C "${work_dir}" remote add source "${SOURCE_URL}"
