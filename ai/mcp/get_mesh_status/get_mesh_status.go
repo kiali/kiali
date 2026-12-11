@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,10 +19,23 @@ import (
 	meshApi "github.com/kiali/kiali/mesh/api"
 	meshCommon "github.com/kiali/kiali/mesh/config/common"
 	"github.com/kiali/kiali/models"
-	"github.com/kiali/kiali/util"
 )
 
-func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(ki *mcputil.KialiInterface, _ map[string]any) (any, int) {
+	return meshStatus(ki, nil)
+}
+
+type namespaceScope struct {
+	cluster   string
+	namespace string
+}
+
+// ForTroubleshooting allows namespace checks to run when the caller cannot see mesh infrastructure.
+func ForTroubleshooting(ki *mcputil.KialiInterface, cluster, namespace string) (any, int) {
+	return meshStatus(ki, &namespaceScope{cluster: cluster, namespace: namespace})
+}
+
+func meshStatus(ki *mcputil.KialiInterface, scope *namespaceScope) (any, int) {
 	ctx := ki.Request.Context()
 
 	namespaces, nsErr := ki.BusinessLayer.Namespace.GetNamespaces(ctx)
@@ -35,6 +49,40 @@ func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface
 		return "Token does not have access to any namespace. Cannot retrieve mesh status.", http.StatusForbidden
 	}
 
+	if scope == nil {
+		return meshGraphStatus(ki)
+	}
+	// The mesh graph emits data-plane namespaces only for visible control planes.
+	// Skip building it altogether for callers with application-only access.
+	if slices.ContainsFunc(namespaces, func(ns models.Namespace) bool {
+		return ns.IsControlPlane && !ki.KialiCache.IsNamespaceRevoked(ns.Cluster, ns.Name)
+	}) {
+		if result, code := meshGraphStatus(ki); code != http.StatusForbidden {
+			return result, code
+		}
+	}
+
+	var monitored []MeshSummaryMonitoredNamespace
+	for _, ns := range namespaces {
+		if (scope.cluster != "" && ns.Cluster != scope.cluster) || (scope.namespace != "" && ns.Name != scope.namespace) {
+			continue
+		}
+		if ki.KialiCache.IsNamespaceRevoked(ns.Cluster, ns.Name) {
+			continue
+		}
+		monitored = append(monitored, MeshSummaryMonitoredNamespace{Cluster: ns.Cluster, IsAmbient: ns.IsAmbient, Name: ns.Name})
+	}
+	if len(monitored) == 0 {
+		return "Token does not have access to any namespace in the requested scope.", http.StatusForbidden
+	}
+	enrichNamespaceHealth(ctx, &ki.BusinessLayer.Health, monitored, string(ki.Conf.HealthConfig.Compute.Duration))
+	return MeshSummaryFormatted{
+		Components: MeshSummaryComponents{DataPlane: MeshSummaryDataPlane{MonitoredNamespaces: monitored}},
+	}, http.StatusOK
+}
+
+func meshGraphStatus(ki *mcputil.KialiInterface) (any, int) {
+	ctx := ki.Request.Context()
 	meshReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/ai/mesh-status", nil)
 	meshOpts := mesh.NewOptions(meshReq, &ki.BusinessLayer.Namespace)
 
@@ -55,7 +103,7 @@ func Execute(ki *mcputil.KialiInterface, args map[string]interface{}) (interface
 	if !hasAccessibleControlPlane(summary) {
 		return "No accessible control plane data found for this token. Cannot retrieve mesh status.", http.StatusForbidden
 	}
-	enrichNamespaceHealth(ctx, ki.BusinessLayer, summary.Components.DataPlane.MonitoredNamespaces)
+	enrichNamespaceHealth(ctx, &ki.BusinessLayer.Health, summary.Components.DataPlane.MonitoredNamespaces, string(ki.Conf.HealthConfig.Compute.Duration))
 
 	return summary, http.StatusOK
 }
@@ -346,43 +394,39 @@ func containsIgnoreCase(s, substr string) bool {
 	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
 
-const defaultRateInterval = "10m"
-
-func enrichNamespaceHealth(ctx context.Context, biz *business.Layer, namespaces []MeshSummaryMonitoredNamespace) {
+func enrichNamespaceHealth(ctx context.Context, healthService *business.HealthService, namespaces []MeshSummaryMonitoredNamespace, duration string) {
+	// Namespace names are unique within a cluster, so query each cluster separately.
+	byCluster := make(map[string][]*MeshSummaryMonitoredNamespace)
 	for i := range namespaces {
 		ns := &namespaces[i]
-		criteria := business.NamespaceHealthCriteria{
-			Cluster:        ns.Cluster,
-			IncludeMetrics: true,
-			Namespace:      ns.Name,
-			QueryTime:      util.Clock.Now(),
-			RateInterval:   defaultRateInterval,
+		ns.Health = "UNKNOWN"
+		byCluster[ns.Cluster] = append(byCluster[ns.Cluster], ns)
+	}
+
+	healthTypes := []string{"app", "service", "workload"}
+	for cluster, monitored := range byCluster {
+		names := make([]string, 0, len(monitored))
+		for _, ns := range monitored {
+			names = append(names, ns.Name)
 		}
 
-		worst := "HEALTHY"
-
-		appHealth, err := biz.Health.GetNamespaceAppHealth(ctx, criteria)
+		health, _, err := healthService.GetNamespaceHealth(ctx, names, cluster, healthTypes, duration)
 		if err != nil {
-			ns.Health = "UNKNOWN"
 			continue
 		}
-		worst = mergeStatus(worst, computeHealthFromApps(appHealth))
 
-		svcHealth, err := biz.Health.GetNamespaceServiceHealth(ctx, criteria)
-		if err != nil {
-			ns.Health = "UNKNOWN"
-			continue
+		for _, ns := range monitored {
+			apps := health.AppHealth[ns.Name]
+			services := health.ServiceHealth[ns.Name]
+			workloads := health.WorkloadHealth[ns.Name]
+			if health.UnavailableNamespaces[ns.Name] ||
+				apps == nil || *apps == nil || services == nil || *services == nil || workloads == nil || *workloads == nil {
+				continue
+			}
+
+			worst := mergeStatus(computeHealthFromApps(*apps), computeHealthFromServices(*services))
+			ns.Health = mergeStatus(worst, computeHealthFromWorkloads(*workloads))
 		}
-		worst = mergeStatus(worst, computeHealthFromServices(svcHealth))
-
-		wlHealth, err := biz.Health.GetNamespaceWorkloadHealth(ctx, criteria)
-		if err != nil {
-			ns.Health = "UNKNOWN"
-			continue
-		}
-		worst = mergeStatus(worst, computeHealthFromWorkloads(wlHealth))
-
-		ns.Health = worst
 	}
 }
 
@@ -509,22 +553,21 @@ func mergeStatus(a, b string) string {
 	return a
 }
 
-// extractZtunnelStatus collects ztunnel DaemonSet and pod information across Ambient-enabled clusters
+// extractZtunnelStatus reports both mesh-wide and per-cluster health from the same cached data.
 func extractZtunnelStatus(ctx context.Context, kialiCache cache.KialiCache, ambientClusters map[string]bool) *MeshSummaryZtunnel {
-	var allPods []MeshSummaryZtunnelPod
-	var totalDesired, totalReady int32
+	status := &MeshSummaryZtunnel{
+		ByCluster: make(map[string]MeshSummaryZtunnelCluster, len(ambientClusters)),
+	}
 
 	for cluster := range ambientClusters {
-		// Get DaemonSet status
+		var clusterStatus MeshSummaryZtunnelCluster
 		daemonsets := kialiCache.GetZtunnelDaemonset(ctx, cluster)
 		for _, ds := range daemonsets {
-			totalDesired += ds.Status.DesiredNumberScheduled
-			totalReady += ds.Status.NumberReady
+			clusterStatus.DaemonSet.DesiredPods += ds.Status.DesiredNumberScheduled
+			clusterStatus.DaemonSet.ReadyPods += ds.Status.NumberReady
 		}
 
-		// Get pod details
-		pods := kialiCache.GetZtunnelPods(ctx, cluster)
-		for _, pod := range pods {
+		for _, pod := range kialiCache.GetZtunnelPods(ctx, cluster) {
 			ready := false
 			for _, cond := range pod.Status.Conditions {
 				if cond.Type == corev1.PodReady && cond.Status == corev1.ConditionTrue {
@@ -532,32 +575,39 @@ func extractZtunnelStatus(ctx context.Context, kialiCache cache.KialiCache, ambi
 					break
 				}
 			}
-			allPods = append(allPods, MeshSummaryZtunnelPod{
+			clusterStatus.Pods = append(clusterStatus.Pods, MeshSummaryZtunnelPod{
 				Name:  pod.Name,
 				Node:  pod.Spec.NodeName,
 				Phase: string(pod.Status.Phase),
 				Ready: ready,
 			})
 		}
+
+		if len(daemonsets) > 0 || len(clusterStatus.Pods) > 0 {
+			clusterStatus.DaemonSet.Status = ztunnelDaemonSetStatus(clusterStatus.DaemonSet)
+			status.ByCluster[cluster] = clusterStatus
+		}
+		status.DaemonSet.DesiredPods += clusterStatus.DaemonSet.DesiredPods
+		status.DaemonSet.ReadyPods += clusterStatus.DaemonSet.ReadyPods
+		status.Pods = append(status.Pods, clusterStatus.Pods...)
 	}
 
-	if totalDesired == 0 {
+	if status.DaemonSet.DesiredPods == 0 {
 		return nil
 	}
+	status.DaemonSet.Status = ztunnelDaemonSetStatus(status.DaemonSet)
+	return status
+}
 
-	status := "HEALTHY"
-	if totalReady == 0 {
-		status = "UNHEALTHY"
-	} else if totalReady < totalDesired {
-		status = "DEGRADED"
-	}
-
-	return &MeshSummaryZtunnel{
-		DaemonSet: MeshSummaryZtunnelDaemonSet{
-			DesiredPods: totalDesired,
-			ReadyPods:   totalReady,
-			Status:      status,
-		},
-		Pods: allPods,
+func ztunnelDaemonSetStatus(daemonSet MeshSummaryZtunnelDaemonSet) string {
+	switch {
+	case daemonSet.DesiredPods == 0:
+		return "NA"
+	case daemonSet.ReadyPods == 0:
+		return "UNHEALTHY"
+	case daemonSet.ReadyPods < daemonSet.DesiredPods:
+		return "DEGRADED"
+	default:
+		return "HEALTHY"
 	}
 }

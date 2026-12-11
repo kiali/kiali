@@ -474,6 +474,8 @@ make cypress-selected   # Runs @selected tagged tests (tag a scenario with @sele
 
 #### Playwright e2e (Cypress migration — #9712)
 
+**No new Cypress tests.** All new e2e coverage must be written as Playwright tests in `frontend/e2e/`. Do not add Cypress scenarios, feature files, or step definitions under `frontend/cypress/` — that suite is frozen until cutover. If an existing Cypress test fails, fix it in place only to keep CI green, or better, port it to Playwright.
+
 **Before adding or porting Playwright tests, read [`frontend/e2e/README.md`](./frontend/e2e/README.md).** It is the living migration plan (conventions, CI, follow-ups). Work happens on `epic/playwright-migration` until cutover.
 
 **AI agents — do not repeat these mistakes:**
@@ -753,9 +755,95 @@ npx cypress run --browser chrome --headed --no-exit \
 
 With the Cypress browser on port 9222 and `--no-exit` keeping it open, use `cypress-debugger` MCP tools to inspect the Cypress Chrome browser, examine the DOM state, and understand why the assertion failed. Use `Ctrl+R` to re-run the test after making fixes. See [Debugging Cypress Tests with Playwright MCP](#debugging-cypress-tests-with-playwright-mcp) for full details.
 
-#### Writing New E2E Tests
+#### Writing New E2E Tests (Playwright)
 
-AI agents can write new Cypress e2e tests, run them against a local cluster, and iterate until they pass.
+**Do not write new Cypress tests.** All new e2e coverage goes into `frontend/e2e/` as Playwright tests; the Cypress suite under `frontend/cypress/` is frozen until cutover (see [Maintaining Existing Cypress Tests](#maintaining-existing-cypress-tests-frozen--no-new-tests) below for fixing/porting legacy tests). Before writing tests, read [`frontend/e2e/README.md`](./frontend/e2e/README.md) and the agent rules in the [Playwright e2e](#playwright-e2e-cypress-migration--9712) section above.
+
+**Test file structure:**
+
+```
+frontend/e2e/
+├── pages/        # Page Object Models (extend BasePage: getBySel, waitForLoad)
+├── tests/        # Spec files, grouped by feature area (apps/, graph/, istio_config/, …)
+├── fixtures/     # kialiFixtures.ts — shared Playwright fixtures (pages, auth helpers)
+├── global-setup/ # auth.setup.ts — storageState persistence
+└── utils/        # suite-tags.ts, linkSelector.ts, kialiUrl.ts, demoApps.ts, …
+```
+
+**Writing a new test — step by step:**
+
+1. **Add or extend a page object** in `frontend/e2e/pages/` — extend `BasePage`, expose locators via `getByRole` / `getByTestId` (`testIdAttribute` is `data-test`). Add `data-test` attributes to the React source when no stable selector exists.
+
+2. **Write the spec** in the matching `frontend/e2e/tests/<area>/` directory:
+   ```typescript
+   import { test, expect } from '../fixtures/kialiFixtures';
+   import { core1 } from '../utils/suite-tags';
+
+   test.describe('Services list', () => {
+     test('productpage appears in the services list', core1, async ({ servicesPage }) => {
+       await servicesPage.gotoListPage('bookinfo');
+       await expect(servicesPage.row('productpage')).toBeVisible();
+     });
+   });
+   ```
+
+3. **Tag the suite** — use Playwright's native `tag` option with values from [`frontend/e2e/utils/suite-tags.ts`](./frontend/e2e/utils/suite-tags.ts) (`core1`, `smokeAndCoreCaching`, …) so the CI projects pick the test up. Never embed suite membership only in test titles.
+
+4. **Trust auto-wait** — no `waitForTimeout`, no retry loops, no Cypress patterns. Use web-first assertions (`await expect(locator).…`).
+
+5. **Auth strategy** — branch on `getAuthStrategy(page)` (`/api/auth/info`), never on `process.env` from setup.
+
+**Running your new test:**
+
+Ensure the cluster and Kiali are running (see [Prerequisites](#debugging-cypress-tests-with-playwright-mcp) in the MCP debugging section above).
+
+```bash
+# 1. Setup cluster (if not already running — check with `kind get clusters`)
+hack/run-integration-tests.sh --test-suite local --setup-only true
+
+# 2. Start Kiali (if not already running — check with `curl -s http://localhost:20001/kiali/api`)
+$(go env GOPATH)/bin/kiali \
+  -c hack/ci-yaml/ci-test-config-no-cache.yaml run \
+  --cluster-name-overrides kind-ci=cluster-default \
+  --port-forward-tracing --enable-tracing \
+  --port-forward-prom --port-forward-grafana --no-browser &
+
+# 3. Run your test
+cd frontend
+yarn playwright:install chromium       # once
+
+# The default PLAYWRIGHT_BASE_URL is http://localhost:3001 (frontend dev server).
+# Either run the frontend dev server against the backend (make run-backend + make run-frontend),
+# or point the tests at the local kiali binary's embedded UI:
+export PLAYWRIGHT_BASE_URL=http://localhost:20001/kiali
+
+yarn playwright:test --grep "productpage appears"   # single test
+yarn playwright:ui                      # interactive UI mode (watch mode, trace viewer, locator picker)
+yarn playwright:run:local               # smoke project
+```
+
+Or do all of the above in one command (creates the KinD cluster, starts the local binary, sets the base URL): `hack/run-integration-tests.sh --test-suite playwright-local`.
+
+`yarn playwright:ui` is the debugging workhorse: re-runs on save, shows the action log, and lets you copy working locator expressions directly. On failure, Playwright writes a trace and screenshot under `frontend/playwright-results/` / `frontend/test-results/` — open them with `yarn playwright:show-report`.
+
+**Iteration loop:**
+
+1. Write or modify the test
+2. Run it with `--grep` or in UI mode — if it fails, read the error and the trace/report
+3. Determine if the failure is a **test issue** (wrong selector, wrong assertion) or a **code issue** (feature not working)
+4. Fix the test or the code accordingly
+5. Verify the test passes in its real project (`yarn playwright:run:core1`, etc.)
+
+**Before committing:**
+
+- Ensure the test has the correct suite tag from `suite-tags.ts`
+- If it depends on demo apps, follow the existing demo-app setup patterns (see other specs in the same area)
+- Run `make format lint` on any changed Go code
+- Verify the test passes headless in its real project: `yarn playwright:run:<suite>`
+
+#### Maintaining Existing Cypress Tests (frozen — no new tests)
+
+The Cypress suite under `frontend/cypress/` is **frozen**: do not add new scenarios, feature files, or step definitions — new coverage belongs in Playwright (see above). The rest of this section applies only when debugging or fixing an existing failing Cypress test, or when porting it to Playwright.
 
 **Test file structure:**
 
@@ -778,143 +866,33 @@ frontend/cypress/integration/
 
 Step definitions are **global** — any `.ts` file in `cypress/integration/` is loaded for all feature files (configured via `"stepDefinitions": "cypress/integration/**/*.{js,ts}"` in `package.json`). This means steps defined in `table.ts` or `navigation.ts` are available to every feature file.
 
-**Writing a new test — step by step:**
+**Key patterns for step definitions (needed when porting to Playwright):**
 
-1. **Choose the right feature file** — add scenarios to an existing `.feature` file if the feature area matches. Only create a new file for an entirely new feature area.
+- `cy.getBySel('name')` → selects `[data-test="name"]` (custom Kiali command)
+- `cy.get('td[data-label="Name"]')` → table cells by column header
+- `getColWithRowText(rowText, colName)` → find a cell by row content and column name (from `table.ts`)
+- `ensureKialiFinishedLoading()` → wait for loading spinners to disappear (from `transition.ts`)
+- `openTab(tabName)` → click a tab in the details page (from `transition.ts`)
+- Tags: `@core-1`, `@core-2`, `@smoke` select the CI suite; `@bookinfo-app`, `@error-rates-app`, `@sleep-app` ensure demo apps are installed; `@selected` runs only the tagged scenario during debugging
 
-2. **Tag the scenario** — use the appropriate tag(s) for the test suite it belongs to:
-   ```gherkin
-   @bookinfo-app
-   @core-2
-   Scenario: My new test scenario
-     Given user is at administrator perspective
-     And user is at the "services" page
-     When user selects the "bookinfo" namespace
-     Then user sees "productpage" in the table
-   ```
-   - `@bookinfo-app`, `@error-rates-app`, `@sleep-app` — hooks use these to ensure demo apps are installed
-   - `@core-1`, `@core-2`, `@smoke` — which CI suite runs this test
-   - Use `@selected` temporarily during development to run only your test
-
-3. **Reuse existing step definitions** — check what's already available before writing new steps:
-   - `navigation.ts`: `user is at the {string} page`, `user is at administrator perspective`
-   - `table.ts`: `user selects the {string} namespace`, `user sees {string} in the table`, `table length should be {int}`, `the {string} column on the {string} row has a link ending in {string}`
-   - `transition.ts`: `ensureKialiFinishedLoading()` — wait for loading spinners to disappear
-   - `services.ts`, `apps.ts`, `workloads.ts` — domain-specific steps
-
-4. **Write new step definitions** if needed — add them to the appropriate file in `cypress/integration/common/`:
-   ```typescript
-   import { Then, When } from '@badeball/cypress-cucumber-preprocessor';
-   import { ensureKialiFinishedLoading } from './transition';
-
-   Then('the service details page shows {string}', (expectedText: string) => {
-     cy.get('[data-test="service-details"]').should('contain.text', expectedText);
-   });
-   ```
-
-5. **Key patterns for step definitions:**
-   - `cy.getBySel('name')` → selects `[data-test="name"]` (custom Kiali command)
-   - `cy.get('td[data-label="Name"]')` → table cells by column header
-   - `getColWithRowText(rowText, colName)` → find a cell by row content and column name (from `table.ts`)
-   - `ensureKialiFinishedLoading()` → wait for Kiali to finish loading (from `transition.ts`)
-   - `openTab(tabName)` → click a tab in the details page (from `transition.ts`)
-   - Use `data-test` attributes on React components for reliable selectors
-
-6. **OSSMC compatibility — required patterns:**
-
-   Cypress tests must work in both standalone Kiali and OSSMC (OpenShift Service Mesh Console plugin). OSSMC runs Kiali in kiosk mode behind a proxy, which changes how links render and how API URLs are routed. Follow these three rules:
-
-   **a) `cy.request` must use object format:**
-
-   OSSMC proxies API calls, so `cy.request` needs the object form to let Cypress resolve the base URL correctly.
-
-   ```typescript
-   // ❌ BAD — breaks under OSSMC proxy
-   cy.request('/api/config')
-
-   // ✅ GOOD — works in both standalone and OSSMC
-   cy.request({ url: '/api/config' })
-   ```
-
-   **b) `cy.intercept` patterns must start with `**`:**
-
-   In OSSMC the API path is prefixed by the console proxy, so intercept patterns must use a leading wildcard glob to match regardless of prefix.
-
-   ```typescript
-   // ❌ BAD — only matches standalone Kiali
-   cy.intercept('/api/namespaces').as('namespaces')
-
-   // ✅ GOOD — matches both /api/namespaces and /proxy/.../api/namespaces
-   cy.intercept('**/api/namespaces').as('namespaces')
-   ```
-
-   **c) Use `linkSelector` for Kiali navigation links:**
-
-   In OSSMC kiosk mode, `KialiLink` renders `<button data-href="...">` instead of `<a href="...">`. The `linkSelector` utility (from `utils.ts`) builds a CSS selector that matches both.
-
-   ```typescript
-   import { linkSelector } from './utils';
-
-   // ❌ BAD — only matches standalone Kiali <a> links
-   cy.get('a[href*="/namespaces/bookinfo/services"]')
-
-   // ✅ GOOD — matches <a href> and <button data-href>
-   cy.get(linkSelector('/namespaces/bookinfo/services'))
-
-   // Match by endsWith (useful for partial paths)
-   cy.get(linkSelector('/services/productpage', 'endsWith'))
-
-   // Match any link-like element (no pattern)
-   cy.get(linkSelector())
-   ```
-
-**Running your new test:**
-
-Ensure the cluster and Kiali are running (see [Prerequisites](#debugging-cypress-tests-with-playwright-mcp) in the MCP debugging section above).
+**Running an existing Cypress test (debugging only):**
 
 ```bash
-# 1. Setup cluster (if not already running — check with `kind get clusters`)
-hack/run-integration-tests.sh --test-suite local --setup-only true
-
-# 2. Start Kiali (if not already running — check with `curl -s http://localhost:20001/kiali/api`)
-$(go env GOPATH)/bin/kiali \
-  -c hack/ci-yaml/ci-test-config-no-cache.yaml run \
-  --cluster-name-overrides kind-ci=cluster-default \
-  --port-forward-tracing --enable-tracing \
-  --port-forward-prom --port-forward-grafana --no-browser &
-
-# 3. Run just your test with debug browser (use @selected tag for fast iteration)
+# Cluster setup and local Kiali: same steps as above
 cd frontend
 CYPRESS_BASE_URL=http://localhost:20001 \
-CYPRESS_REMOTE_DEBUGGING_PORT=9222 \
-npx cypress run --browser chrome --headed --no-exit \
-  -e TAGS="@selected" \
-  --spec "cypress/integration/featureFiles/<your-feature>.feature"
-
-# Or run headless for quick pass/fail (no debug browser)
-CYPRESS_BASE_URL=http://localhost:20001 \
-npx cypress run -e TAGS="@selected"
+npx cypress run -e TAGS="@selected" --spec "cypress/integration/featureFiles/<feature>.feature"
 ```
 
-With `CYPRESS_REMOTE_DEBUGGING_PORT=9222` and `--no-exit`, the `cypress-debugger` MCP tools can connect to inspect the browser, debug failures, and re-run the test with `Ctrl+R`. See the [Debugging Cypress Tests with Playwright MCP](#debugging-cypress-tests-with-playwright-mcp) section for details.
+See [Debugging Cypress Tests with Playwright MCP](#debugging-cypress-tests-with-playwright-mcp) for the debug-browser workflow (CDP port 9222, `cypress-debugger` MCP tools, `Ctrl+R` re-run).
 
-**Iteration loop:**
+**OSSMC compatibility (needed when porting to Playwright):**
 
-1. Write or modify the test
-2. Run it with the debug browser flags above — if it fails, examine the error message
-3. Use `cypress-debugger` MCP tools to inspect the browser state if the error isn't clear
-4. Determine if the failure is a **test issue** (wrong selector, wrong assertion) or a **code issue** (feature not working)
-5. Fix the test or the code accordingly
-6. Re-run with `Ctrl+R` via `browser_press_key` if the debug browser is still open, or re-launch the cypress command
-7. Remove the `@selected` tag and verify the test passes with its real suite tag
+Cypress tests must work in both standalone Kiali and OSSMC (OpenShift Service Mesh Console plugin). OSSMC runs Kiali in kiosk mode behind a proxy, which changes how links render and how API URLs are routed. The Playwright equivalents of these rules: `page.route('**/api/…')` patterns and `linkSelector()` for navigation links.
 
-**Before committing:**
-
-- Remove the `@selected` tag
-- Ensure the test has the correct suite tag (`@core-1`, `@core-2`, etc.)
-- Ensure the test has the correct demo app tag (`@bookinfo-app`, `@error-rates-app`, etc.) if it depends on demo apps
-- Run `make format lint` on any changed Go code
-- Verify the test passes headless: `npx cypress run -e TAGS="@your-suite-tag" --spec "your-feature.feature"`
+- `cy.request({ url: '/api/config' })` (object form) — plain string URLs break under the OSSMC proxy
+- `cy.intercept('**/api/namespaces')` — intercept patterns must start with `**` because OSSMC prefixes the API path with the console proxy
+- `linkSelector()` (from `utils.ts`) — matches both `<a href>` (standalone) and `<button data-href>` (OSSMC kiosk mode)
 
 #### Common Options
 

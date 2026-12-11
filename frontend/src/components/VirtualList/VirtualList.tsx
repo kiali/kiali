@@ -97,6 +97,7 @@ type VirtualListProps<R> = ReduxProps & {
   refreshInterval?: IntervalInMilliseconds;
   rows: R[];
   sort?: (sortField: SortField<NamespaceInfo>, isAscending: boolean) => void;
+  sortBy?: { direction: SortByDirection; param: string };
   statefulProps?: StatefulFiltersRef;
   type: string;
 };
@@ -184,7 +185,13 @@ class VirtualListComponent<R extends RenderResource> extends React.Component<Vir
 
   render(): React.ReactNode {
     const { rows } = this.props;
-    const { sortBy, columns, conf } = this.state;
+    const { columns, conf } = this.state;
+    const sortBy = this.props.sortBy
+      ? {
+          direction: this.props.sortBy.direction,
+          index: columns.findIndex(column => column.param === this.props.sortBy?.param)
+        }
+      : this.state.sortBy;
 
     const typeDisplay = this.props.type === 'istio' ? t('Istio Config') : this.props.type;
 

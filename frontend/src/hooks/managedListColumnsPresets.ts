@@ -1,6 +1,7 @@
 import { AppsListActions } from '../actions/AppsListActions';
 import { NamespacesListActions } from '../actions/NamespacesListActions';
 import { ServicesListActions } from '../actions/ServicesListActions';
+import { TroubleshootingListActions } from '../actions/TroubleshootingListActions';
 import { WorkloadsListActions } from '../actions/WorkloadsListActions';
 import type { URLParam } from 'app/History';
 import type { ManagedListPageType } from './useManagedListColumns';
@@ -32,6 +33,15 @@ export const workloadsListColumnsPreset = {
   hideClusterColumnInModal: true,
   listType: 'workloads' as ManagedListPageType,
   untoggleableColumnId: 'name'
+};
+
+export const troubleshootingListColumnsPreset = {
+  actions: TroubleshootingListActions,
+  columnOrderUrlParam: 'tsorder' as URLParam,
+  hiddenColumnsUrlParam: 'tshide' as URLParam,
+  hideClusterColumnInModal: true,
+  listType: 'troubleshooting' as ManagedListPageType,
+  untoggleableColumnId: 'problem'
 };
 
 export const namespacesListColumnsPreset = {

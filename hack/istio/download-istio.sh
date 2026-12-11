@@ -277,7 +277,31 @@ if [ ! -d "./istio-${VERSION_WE_WANT}" ]; then
   fi
   if [ -z "${DEV_ISTIO_VERSION}" ]; then
     export ISTIO_VERSION
-    curl -L --retry 4 --retry-delay 5 https://istio.io/downloadIstio | sh -
+    # istio's downloadIstio script probes the release tarball with a single
+    # retry-less HEAD request. From CI runners that request is occasionally
+    # throttled or dropped by the GitHub release CDN and the script then
+    # reports the release as "not found" even though the tarball exists,
+    # failing the whole job. Retry the pipeline a few times before giving up.
+    DOWNLOAD_ATTEMPTS=5
+    DOWNLOAD_OK="false"
+    for ((download_attempt=1; download_attempt<=DOWNLOAD_ATTEMPTS; download_attempt++)); do
+      if curl -L --retry 4 --retry-delay 5 https://istio.io/downloadIstio | sh -; then
+        DOWNLOAD_OK="true"
+        break
+      fi
+      echo "WARNING: Istio download attempt ${download_attempt}/${DOWNLOAD_ATTEMPTS} failed."
+      if [ "${download_attempt}" -lt "${DOWNLOAD_ATTEMPTS}" ]; then
+        # Remove partial artifacts so the retry starts clean.
+        rm -f "./istio-${VERSION_WE_WANT}-linux-amd64.tar.gz" 2>/dev/null || true
+        rm -rf "./istio-${VERSION_WE_WANT}" 2>/dev/null || true
+        echo "Will retry in 30 seconds... (attempt ${download_attempt}/${DOWNLOAD_ATTEMPTS})"
+        sleep 30
+      fi
+    done
+    if [ "${DOWNLOAD_OK}" != "true" ]; then
+      echo "ERROR: Failed to download Istio ${VERSION_WE_WANT} after ${DOWNLOAD_ATTEMPTS} attempts."
+      exit 1
+    fi
   else
     # See https://github.com/istio/istio/wiki/Dev%20Builds
     curl -L https://gcsweb.istio.io/gcs/istio-build/dev/${VERSION_WE_WANT}/istio-${VERSION_WE_WANT}-linux-amd64.tar.gz | tar xvfz -

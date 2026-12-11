@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/apimachinery/pkg/version"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/clientcmd/api"
@@ -351,7 +352,7 @@ func (in *K8SClient) checkIsIstioGateway(ctx context.Context) bool {
 		return false
 	}
 	return in.capabilityProbe(ctx, "istioGateway", &in.isIstioGateway, func() (bool, bool) {
-		res, err := serverResourcesForGroupVersion(ctx, in, NetworkingGroupVersionV1.String())
+		res, err := ServerResourcesForGroupVersion(ctx, in.k8s.Discovery(), NetworkingGroupVersionV1.String())
 		if err != nil {
 			if !errors.IsNotFound(err) {
 				// Could not tell (timeout, unreachable): not a definitive absence.
@@ -368,13 +369,13 @@ func (in *K8SClient) checkIsIstioGateway(ctx context.Context) bool {
 	})
 }
 
-// serverResourcesForGroupVersion fetches a group-version's resource list through the
+// ServerResourcesForGroupVersion fetches a group-version's resource list through the
 // discovery REST client under the caller's deadline. Discovery's own
 // ServerResourcesForGroupVersion takes no context, so a stalled peer would otherwise hold
 // the probe (and the client mutex) until the request timeout. The fake discovery client
 // used in tests has no REST client; its (context-free) resource lists are used there.
-func serverResourcesForGroupVersion(ctx context.Context, in *K8SClient, groupVersion string) (*meta_v1.APIResourceList, error) {
-	if rc := in.k8s.Discovery().RESTClient(); rc != nil {
+func ServerResourcesForGroupVersion(ctx context.Context, client discovery.DiscoveryInterface, groupVersion string) (*meta_v1.APIResourceList, error) {
+	if rc := client.RESTClient(); rc != nil {
 		body, err := rc.Get().AbsPath("/apis/" + groupVersion).Do(ctx).Raw()
 		if err != nil {
 			return nil, err
@@ -385,7 +386,7 @@ func serverResourcesForGroupVersion(ctx context.Context, in *K8SClient, groupVer
 		}
 		return list, nil
 	}
-	return in.k8s.Discovery().ServerResourcesForGroupVersion(groupVersion)
+	return client.ServerResourcesForGroupVersion(groupVersion)
 }
 
 // checkGatewayAPIs reports whether the types are present in the group version, and whether
@@ -393,7 +394,7 @@ func serverResourcesForGroupVersion(ctx context.Context, in *K8SClient, groupVer
 // "not installed", e.g. a timeout).
 func checkGatewayAPIs(ctx context.Context, in *K8SClient, version string, types map[string]string, isExperimental bool) (present, transient bool) {
 	found := 0
-	res, err := serverResourcesForGroupVersion(ctx, in, version)
+	res, err := ServerResourcesForGroupVersion(ctx, in.k8s.Discovery(), version)
 	if err != nil {
 		if !errors.IsNotFound(err) {
 			// Could not tell (timeout, unreachable): not a definitive absence.
@@ -423,7 +424,7 @@ func checkGatewayAPIs(ctx context.Context, in *K8SClient, version string, types 
 // the answer is transient. See checkGatewayAPIs.
 func checkInferenceAPIs(ctx context.Context, in *K8SClient, version string, types map[string]string) (present, transient bool) {
 	found := 0
-	res, err := serverResourcesForGroupVersion(ctx, in, version)
+	res, err := ServerResourcesForGroupVersion(ctx, in.k8s.Discovery(), version)
 	if err != nil {
 		if !errors.IsNotFound(err) {
 			return false, true

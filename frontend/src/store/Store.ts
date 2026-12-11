@@ -31,8 +31,14 @@ import type { TracingState } from 'reducers/TracingState';
 import type { MetricsStatsState } from 'reducers/MetricsStatsState';
 import type { MeshCluster, MeshDefinition, MeshTarget } from '../types/Mesh';
 import type { MeshLayout } from 'pages/Mesh/layouts/LayoutFactory';
-import type { ChatInteractionMode, ChatResourceHealth, ProviderAI } from 'types/Chatbot';
-import type { ChatbotDisplayMode } from '@patternfly/chatbot';
+import type {
+  ChatInteractionMode,
+  ChatResourceHealth,
+  PendingChatPrompt,
+  ProviderAI,
+  TroubleshootingHideRules,
+  TroubleshootingProblem
+} from 'types/Chatbot';
 
 // Store is the Redux Data store
 
@@ -44,6 +50,7 @@ export interface GlobalState {
   readonly kioskData?: KioskData;
   readonly language: string;
   readonly loadingCounter: number;
+  readonly preferencesOpen: boolean;
   readonly systemAppearanceRevision: number;
   readonly theme: string;
 }
@@ -85,6 +92,12 @@ export interface ServicesListState {
 
 /** Apps list page: column visibility and order */
 export interface AppsListState {
+  readonly columnOrder: string[];
+  readonly hiddenColumnIds: string[];
+}
+
+/** Troubleshooting list page: column visibility and order */
+export interface TroubleshootingListState {
   readonly columnOrder: string[];
   readonly hiddenColumnIds: string[];
 }
@@ -205,6 +218,17 @@ export interface AIState {
   chat: ChatAIState;
   consumption: AIRightView;
   enabled: boolean;
+  troubleshooting: TroubleshootingAIState;
+}
+
+export interface TroubleshootingAIState {
+  error: string;
+  // Rules the user chose to hide (by problem id, rule id, namespace, or resource type).
+  // Survives troubleshooting refetches within the same login, but is cleared on logout/login/session expiry.
+  hideRules: TroubleshootingHideRules;
+  // True after the first scan attempt, including a failed one.
+  loaded: boolean;
+  problems: TroubleshootingProblem[];
 }
 
 export interface AIRightView {
@@ -217,18 +241,23 @@ export interface ChatAIState {
   alwaysNavigate: boolean;
   chatContext: string;
   chatHistory: ImmutableList<ImmutableMap<string, unknown>>;
-  chatbotVisible: boolean;
   conversationID: string;
   defaultProvider: string;
-  displayMode: ChatbotDisplayMode;
   enabled: boolean;
   interactionMode: ChatInteractionMode;
   openTool: ImmutableMap<string, any>;
+  // Prompt requested from outside the panel. A new nonce lets the same text be sent again.
+  pendingPrompt?: PendingChatPrompt & {
+    nonce: number;
+  };
   providers: ProviderAI[];
   query: string;
   resourceHealth?: ChatResourceHealth;
+  // When true, UI-started prompts are placed in the chat input instead of being sent immediately.
+  reviewPromptBeforeSend: boolean;
   selectedModel: string;
   selectedProvider: string;
+  visible: boolean;
 }
 
 // This defines the Kiali Global Application State
@@ -255,6 +284,7 @@ export interface KialiAppState {
   statusState: StatusState;
   tourState: TourState;
   tracingState: TracingState;
+  troubleshootingList: TroubleshootingListState;
   /** User Settings */
   userSettings: UserSettings;
   workloadsList: WorkloadsListState;

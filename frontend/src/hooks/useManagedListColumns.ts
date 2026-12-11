@@ -15,7 +15,7 @@ export type ManagedListColumnActions = {
   setHiddenColumns: (hidden: string[]) => KialiAppAction;
 };
 
-export type ManagedListPageType = 'applications' | 'namespaces' | 'services' | 'workloads';
+export type ManagedListPageType = 'applications' | 'namespaces' | 'services' | 'troubleshooting' | 'workloads';
 
 export type ManagedListColumnsConfig = {
   actions: ManagedListColumnActions;

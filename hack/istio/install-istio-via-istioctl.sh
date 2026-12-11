@@ -316,6 +316,10 @@ Valid command line arguments:
        When true some Istio components (such as the sidecar proxies) will be given
        a smaller amount of resources (CPU and memory) which will allow you
        to run Istio on a cluster that does not have a large amount of resources.
+       This also disables the istiod/gateway HPAs (with the tiny requests they
+       otherwise scale straight to max replicas), trims the gateway default
+       requests, trims ztunnel requests, and gives the prometheus and jaeger
+       addons CI-sized storage and resources.
        Default: false
   -rs|--require-scc (true|false):
        Required when running Istio < 1.20 in OpenShift
@@ -521,13 +525,30 @@ if [ "${NAMESPACE}" != "istio-system" ]; then
 fi
 
 if [ "${REDUCE_RESOURCES}" == "true" ]; then
+  # NOTE: the autoscale settings are as important as the tiny requests.
+  # Istio ships HPAs for istiod (max 5) and the istioctl-managed gateways
+  # (max 5) that compute utilization against these tiny requests, so without
+  # disabling them the HPAs immediately scale every deployment to its max —
+  # several idle istiod/gateway replicas per cluster is a real memory and
+  # api-server cost on a small CI runner. The gateway requests also need an
+  # explicit trim because the gateway chart defaults (100m / 128Mi each, with
+  # 2 CPU / 1Gi limits) are not covered by the 1m global proxy values.
   REDUCE_RESOURCES_OPTIONS=" \
+    --set values.pilot.autoscaleEnabled=false \
     --set values.global.proxy.resources.requests.cpu=1m \
     --set values.global.proxy.resources.requests.memory=1Mi \
     --set values.global.proxy_init.resources.requests.cpu=1m \
     --set values.global.proxy_init.resources.requests.memory=1Mi \
     --set components.pilot.k8s.resources.requests.cpu=1m \
-    --set components.pilot.k8s.resources.requests.memory=1Mi"
+    --set components.pilot.k8s.resources.requests.memory=1Mi \
+    --set values.gateways.istio-ingressgateway.autoscaleEnabled=false \
+    --set values.gateways.istio-ingressgateway.resources.requests.cpu=1m \
+    --set values.gateways.istio-ingressgateway.resources.requests.memory=1Mi \
+    --set values.gateways.istio-egressgateway.autoscaleEnabled=false \
+    --set values.gateways.istio-egressgateway.resources.requests.cpu=1m \
+    --set values.gateways.istio-egressgateway.resources.requests.memory=1Mi \
+    --set values.ztunnel.resources.requests.cpu=10m \
+    --set values.ztunnel.resources.requests.memory=50Mi"
 fi
 
 if [ "${CLUSTER_NAME}" != "" ]; then
@@ -782,10 +803,19 @@ else
   fi
 
   echo "Installing Addons: [${ADDONS}]"
+  # apply_addon <addon>: applies the sample addon manifest; when --reduce-resources
+  # is on, the heavy addons (prometheus, jaeger) get CI-sized storage/requests.
+  apply_addon() {
+    if [ "${REDUCE_RESOURCES}" == "true" ]; then
+      cat ${ISTIO_DIR}/samples/addons/$1.yaml | sed "s/istio-system/${NAMESPACE}/g" | reduce_addon_resources "$1" | ${CLIENT_EXE} apply -n ${NAMESPACE} -f -
+    else
+      cat ${ISTIO_DIR}/samples/addons/$1.yaml | sed "s/istio-system/${NAMESPACE}/g" | ${CLIENT_EXE} apply -n ${NAMESPACE} -f -
+    fi
+  }
   for addon in ${ADDONS}; do
     echo "Installing addon: [${addon}]"
     retry_count=0
-    while ! (cat ${ISTIO_DIR}/samples/addons/${addon}.yaml | sed "s/istio-system/${NAMESPACE}/g" | ${CLIENT_EXE} apply -n ${NAMESPACE} -f -); do
+    while ! apply_addon "${addon}"; do
       retry_count=$((retry_count + 1))
       if [ "${retry_count}" -ge "${INSTALL_MAX_RETRIES}" ]; then
         echo "Failed to install addon [${addon}] after ${INSTALL_MAX_RETRIES} attempts"

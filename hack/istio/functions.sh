@@ -22,6 +22,41 @@ ensure_gateway_api_crds() {
     { ${client} kustomize "github.com/kubernetes-sigs/gateway-api/config/crd?ref=${version}" | ${client} apply -f - ${context_args}; }
 }
 
+# reduce_addon_resources <addon>
+# Reads an Istio sample addon manifest (multi-doc YAML stream) on stdin and
+# rewrites it on stdout with footprints suited to CI-sized clusters:
+#   - prometheus: 15d retention is far more than a CI test run needs (the
+#     longest test lookback is 6h); cut it to 6h, cap tsdb size at 1GB, and
+#     give the server modest requests plus a memory limit so it cannot grow
+#     unbounded on a small runner (multicluster federation on the east
+#     cluster doubles its series count).
+#   - jaeger: set modest requests and a memory limit — the sample stores
+#     traces in badger on an emptyDir with no retention, so over a full test
+#     run (100% sampling of continuous demo traffic) its disk and memory
+#     grow without bound until the node is pressured.
+# All other addons pass through unchanged.
+reduce_addon_resources() {
+  local addon="$1"
+  case "${addon}" in
+    prometheus)
+      yq 'with(select(.kind == "Deployment" and .metadata.name == "prometheus");
+          (.spec.template.spec.containers[] | select(.name == "prometheus-server").args) |=
+            (map(sub("--storage\.tsdb\.retention\.time=.*"; "--storage.tsdb.retention.time=6h"))
+             + ["--storage.tsdb.retention.size=1GB"]),
+          (.spec.template.spec.containers[] | select(.name == "prometheus-server").resources) |=
+            {"requests": {"cpu": "100m", "memory": "256Mi"}, "limits": {"memory": "2Gi"}})' -
+      ;;
+    jaeger)
+      yq 'with(select(.kind == "Deployment" and .metadata.name == "jaeger");
+          (.spec.template.spec.containers[] | select(.name == "jaeger").resources) |=
+            {"requests": {"cpu": "10m", "memory": "128Mi"}, "limits": {"memory": "1Gi"}})' -
+      ;;
+    *)
+      cat
+      ;;
+  esac
+}
+
 # Returns 0 if a smcp in given namespaces contains .spec.mode=ClusterWide, 1 otherwise.
 is_cluster_wide() {
   local mode=$(${CLIENT_EXE} get smcp -n ${ISTIO_NAMESPACE} -o=jsonpath='{.items[0].spec.mode}' 2> /dev/null || true)

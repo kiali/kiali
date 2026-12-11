@@ -8,18 +8,11 @@ test.describe('AI chatbot toggle and theme', () => {
     await overviewPage.open();
   });
 
-  test(
-    'Changing display mode updates the chatbot layout class and CSS variables',
-    aiChatbotOnly,
-    async ({ aiChatbotPage }) => {
-      await aiChatbotPage.open();
-      await aiChatbotPage.clickDock();
-      await aiChatbotPage.expectDisplayMode('docked');
-      await aiChatbotPage.expectDockedHeightCssVariable();
-      await aiChatbotPage.clickOverlay();
-      await aiChatbotPage.expectDisplayMode('default');
-    }
-  );
+  test('The chatbot opens in a resizable inline drawer', aiChatbotOnly, async ({ aiChatbotPage }) => {
+    await aiChatbotPage.open();
+    await aiChatbotPage.expectDisplayMode('drawer');
+    await aiChatbotPage.expectResizableInlineDrawer();
+  });
 
   test('The Minimize button hides the chatbot', aiChatbotOnly, async ({ aiChatbotPage }) => {
     await aiChatbotPage.open();
@@ -65,7 +58,7 @@ test.describe('AI chatbot toggle and theme', () => {
       await aiChatbotPage.expectToggleVisible();
 
       await aiChatbotPage.toggle().hover();
-      await expect(page.locator('.pf-v6-c-tooltip__content')).toContainText('Chatbot is not allowed for this user');
+      await expect(page.getByRole('tooltip')).toContainText('Chatbot is not allowed for this user');
 
       await aiChatbotPage.clickToggle();
       await aiChatbotPage.expectClosed();

@@ -84,6 +84,15 @@ func TestConfigHandler(t *testing.T) {
 
 	require.True(confResp.Prometheus.Enabled, "Prometheus should be enabled by default")
 	require.False(confResp.HealthStatusMetricsEnabled, "Health status metrics should be disabled by default")
+	require.True(confResp.TroubleshootingEnabled, "Troubleshooting should be enabled by default")
+
+	conf.KialiInternal.Troubleshooting.Enabled = false
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/config", nil))
+	require.Equal(http.StatusOK, recorder.Code)
+	var publicConfig map[string]any
+	require.NoError(json.Unmarshal(recorder.Body.Bytes(), &publicConfig))
+	require.Equal(false, publicConfig["troubleshootingEnabled"])
 }
 
 func TestConfigHandlerHealthStatusMetricsEnabled(t *testing.T) {

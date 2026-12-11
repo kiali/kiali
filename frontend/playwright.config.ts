@@ -233,6 +233,18 @@ export default defineConfig({
       grep: /@ai-chatbot/,
       dependencies: ['setup'],
       use: { ...kialiProjectUse, storageState: AUTH_FILE }
+    },
+    {
+      name: 'troubleshooting-dashboard',
+      grep: /@troubleshooting-dashboard/,
+      dependencies: ['setup'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
+    },
+    {
+      name: 'ai-usage',
+      grep: /@ai-usage/,
+      dependencies: ['setup'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     }
   ]
 });

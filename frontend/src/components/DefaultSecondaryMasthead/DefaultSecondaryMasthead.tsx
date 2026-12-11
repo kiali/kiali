@@ -7,7 +7,17 @@ import { kindToStringIncludeK8s } from '../../utils/IstioConfigUtils';
 import { getPagePath } from '../../utils/NavigationUtils';
 import { useKialiTranslation } from 'utils/I18nUtils';
 
-const titles = ['applications', 'istio', 'istio/new', 'mesh', 'namespaces', 'overview', 'services', 'workloads'];
+const titles = [
+  'applications',
+  'istio',
+  'istio/new',
+  'mesh',
+  'namespaces',
+  'overview',
+  'services',
+  'troubleshooting',
+  'workloads'
+];
 
 const resolvePageTitleKey = (path: string): string => {
   if (path.startsWith('istio')) {
@@ -34,6 +44,10 @@ const resolvePageTitleKey = (path: string): string => {
     return 'Namespaces';
   }
 
+  if (path.startsWith('troubleshooting')) {
+    return 'Troubleshooting';
+  }
+
   if (path.startsWith('overview')) {
     return 'Overview';
   }
@@ -41,13 +55,6 @@ const resolvePageTitleKey = (path: string): string => {
   const basePath = path.split('/')[0];
   return `${basePath.charAt(0).toUpperCase()}${basePath.slice(1)}`;
 };
-
-const titleSuffixStyle = kialiStyle({
-  fontSize: '0.875rem',
-  fontWeight: 400,
-  marginLeft: '0.75rem',
-  color: PFColors.Color200
-});
 
 const containerStyle = kialiStyle({
   borderBottom: `1px solid ${PFColors.BorderColor100}`,
@@ -80,7 +87,6 @@ type Props = {
   actionsToolbar?: JSX.Element;
   hideNamespaceSelector?: boolean;
   rightToolbar?: JSX.Element;
-  titleSuffix?: React.ReactNode;
 };
 
 export const DefaultSecondaryMasthead: React.FC<Props> = (props: Props) => {
@@ -123,10 +129,7 @@ export const DefaultSecondaryMasthead: React.FC<Props> = (props: Props) => {
       </div>
 
       <div className={flexStyle}>
-        <div className={titleStyle}>
-          {title}
-          {props.titleSuffix && <span className={titleSuffixStyle}>{props.titleSuffix}</span>}
-        </div>
+        <div className={titleStyle}>{title}</div>
 
         {props.actionsToolbar && <div className={actionsToolbarStyle}>{props.actionsToolbar}</div>}
       </div>

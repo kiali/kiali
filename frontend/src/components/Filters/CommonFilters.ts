@@ -1,13 +1,8 @@
 import { t } from 'utils/I18nUtils';
-import {
-  FILTER_ACTION_APPEND,
-  FilterType,
-  FILTER_ACTION_UPDATE,
-  FilterValue,
-  ActiveFiltersInfo,
-  AllFilterTypes
-} from '../../types/Filters';
-import { HEALTHY, DEGRADED, FAILURE, NA, NOT_READY, Status } from '../../types/Health';
+import type { FilterType, FilterValue, ActiveFiltersInfo } from '../../types/Filters';
+import { FILTER_ACTION_APPEND, FILTER_ACTION_UPDATE, AllFilterTypes, filterText } from '../../types/Filters';
+import type { Status } from '../../types/Health';
+import { HEALTHY, DEGRADED, FAILURE, NA, NOT_READY } from '../../types/Health';
 import { removeDuplicatesArray } from '../../utils/Common';
 
 const allStatuses: Status[] = [HEALTHY, DEGRADED, FAILURE, NOT_READY, NA];
@@ -24,16 +19,16 @@ export const presenceValues: FilterValue[] = [
 ];
 
 export const istioSidecarFilter: FilterType = {
-  category: 'Istio Sidecar',
-  placeholder: 'Filter by Istio Sidecar Validation',
+  category: filterText('Istio Sidecar'),
+  placeholder: filterText('Filter by Istio Sidecar Validation'),
   filterType: AllFilterTypes.select,
   action: FILTER_ACTION_UPDATE,
   filterValues: presenceValues
 };
 
 export const healthFilter: FilterType = {
-  category: 'Health',
-  placeholder: 'Filter by Health',
+  category: filterText('Health'),
+  placeholder: filterText('Filter by Health'),
   filterType: AllFilterTypes.select,
   action: FILTER_ACTION_APPEND,
   filterValues: [
@@ -61,8 +56,8 @@ export const healthFilter: FilterType = {
 };
 
 export const labelFilter: FilterType = {
-  category: 'Label',
-  placeholder: 'Filter by Label',
+  category: filterText('Label'),
+  placeholder: filterText('Filter by Label'),
   filterType: AllFilterTypes.label,
   action: FILTER_ACTION_APPEND,
   filterValues: []

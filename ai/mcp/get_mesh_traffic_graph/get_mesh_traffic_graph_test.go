@@ -730,7 +730,8 @@ func TestTransformGraph_WithEdges_ExtractsTraffic(t *testing.T) {
 	edge := resp.Traffic[0]
 	assert.Equal(t, "productpage (v1)", edge.Source)
 	assert.Equal(t, "reviews (v2)", edge.Target)
-	assert.True(t, edge.MTLS)
+	require.NotNil(t, edge.MTLS)
+	assert.True(t, *edge.MTLS)
 	assert.Equal(t, 45, edge.ResponseTimeMs)
 	assert.Equal(t, "1024", edge.Throughput)
 	assert.Equal(t, "http", edge.Protocol)
@@ -829,7 +830,34 @@ func TestTransformGraph_EdgeMTLS_NonHundredPercent(t *testing.T) {
 	resp := TransformGraph(raw, "app", []string{"ns1"}, nil, nil)
 
 	require.Len(t, resp.Traffic, 1)
-	assert.False(t, resp.Traffic[0].MTLS, "mTLS should be false when not 100%%")
+	require.NotNil(t, resp.Traffic[0].MTLS)
+	assert.False(t, *resp.Traffic[0].MTLS, "mTLS should be false when not 100%%")
+}
+
+func TestTransformGraph_EdgeMTLS_EmptyIsUnknown(t *testing.T) {
+	cfg := graphCommon.Config{
+		Elements: graphCommon.Elements{
+			Nodes: []*graphCommon.NodeWrapper{
+				{Data: &graphCommon.NodeData{ID: "n0", App: "a"}},
+				{Data: &graphCommon.NodeData{ID: "n1", App: "b"}},
+			},
+			Edges: []*graphCommon.EdgeWrapper{
+				{Data: &graphCommon.EdgeData{
+					ID:      "e0",
+					Source:  "n0",
+					Target:  "n1",
+					Traffic: graphCommon.ProtocolTraffic{Protocol: "http"},
+				}},
+			},
+		},
+	}
+	raw, err := json.Marshal(cfg)
+	require.NoError(t, err)
+
+	resp := TransformGraph(raw, "app", []string{"ns1"}, nil, nil)
+
+	require.Len(t, resp.Traffic, 1)
+	assert.Nil(t, resp.Traffic[0].MTLS, "missing isMTLS must stay unknown, not plaintext")
 }
 
 // ========================================================================

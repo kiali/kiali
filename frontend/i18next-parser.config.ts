@@ -1,5 +1,7 @@
 // I18next parser configuration
 
+const translationFunctions = ['t', 'translateFn', 'filterText'];
+
 const i18nextParserConfig = {
   createOldCatalogs: false,
   // Save the \_old files
@@ -27,9 +29,9 @@ const i18nextParserConfig = {
 
     mjs: ['JavascriptLexer'],
     js: ['JavascriptLexer'], // if you're writing jsx inside .js files, change this to JsxLexer
-    ts: ['JavascriptLexer'],
+    ts: [{ lexer: 'JavascriptLexer', functions: translationFunctions }],
     jsx: ['JsxLexer'],
-    tsx: ['JsxLexer'],
+    tsx: [{ lexer: 'JsxLexer', functions: translationFunctions }],
 
     default: ['JavascriptLexer']
   },

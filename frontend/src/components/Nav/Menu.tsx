@@ -6,6 +6,7 @@ import { navMenuItems } from '../../routes';
 import { kialiStyle } from 'styles/StyleUtils';
 import type { ExternalServiceInfo } from '../../types/StatusState';
 import { KialiIcon } from 'config/KialiIcon';
+import { serverConfig } from 'config/ServerConfig';
 import { GetTracingUrlProvider } from '../../utils/tracing/UrlProviders';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { isControlPlaneAccessible } from '../../utils/MeshUtils';
@@ -108,6 +109,22 @@ export const Menu: React.FC<MenuProps> = (props: MenuProps) => {
       return baseUrl;
     };
 
+    const isItemVisible = (item: MenuItem): boolean => {
+      if (item.id === 'mesh') {
+        return isControlPlaneAccessible();
+      }
+
+      if (item.id === 'troubleshooting') {
+        return serverConfig.troubleshootingEnabled !== false;
+      }
+
+      if (item.id === 'tracing') {
+        return Boolean(baseTracingUrl);
+      }
+
+      return true;
+    };
+
     const renderNavItem = (item: MenuItem): React.ReactNode => {
       const title = item.title;
 
@@ -128,20 +145,22 @@ export const Menu: React.FC<MenuProps> = (props: MenuProps) => {
       );
     };
 
-    return allNavMenuItems
-      .filter(item => {
-        if (item.id === 'mesh') {
-          return isControlPlaneAccessible();
-        }
+    const renderedItems: React.ReactNode[] = [];
+    let pendingSeparatorKey: string | null = null;
 
-        return true;
-      })
-      .flatMap(item => {
-        if (item.separator) {
-          return [renderNavItem(item), <Divider key={`${item.id}-divider`} />];
+    for (const item of allNavMenuItems) {
+      if (isItemVisible(item)) {
+        if (pendingSeparatorKey && renderedItems.length > 0) {
+          renderedItems.push(<Divider key={pendingSeparatorKey} />);
         }
-        return renderNavItem(item);
-      });
+        renderedItems.push(renderNavItem(item));
+        pendingSeparatorKey = item.separator ? `${item.id}-divider` : null;
+      } else if (item.separator) {
+        pendingSeparatorKey = `${item.id}-divider`;
+      }
+    }
+
+    return renderedItems;
   };
 
   return (

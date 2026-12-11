@@ -1,8 +1,20 @@
-import type { MessageProps } from '@patternfly/chatbot';
 import type { Map as ImmutableMap } from 'immutable';
 import type { HealthStatusId } from 'types/Health';
 
 export type ChatInteractionMode = 'ask' | 'troubleshoot';
+
+// A prompt requested from outside the chatbot. intro is a bot message shown before the query is sent.
+export type PendingChatPrompt = {
+  /** When true, skip review-before-send and submit immediately (e.g. after Yes on intro confirm). */
+  forceSend?: boolean;
+  /** Hide the user bubble when the query is submitted (typical after an intro confirmation). */
+  hideUser?: boolean;
+  interactionMode?: ChatInteractionMode;
+  intro?: string;
+  /** Reuse an existing AI history entry (confirm card → starting investigation). */
+  reuseEntryId?: string;
+  text: string;
+};
 
 export type ErrorType = {
   message?: string;
@@ -52,22 +64,9 @@ export type ModelResponse = {
   embedding_model: string;
 };
 
-export type AlertMessage = {
-  message: string;
-  title: string;
-  variant: 'success' | 'danger' | 'warning' | 'info' | 'custom';
-};
-
 export type ReferencedDoc = {
   doc_title: string;
   doc_url: string;
-};
-
-export type ExtendedMessage = Omit<MessageProps, 'ref'> & {
-  actions?: Action[];
-  collapse?: boolean;
-  referenced_docs: ReferencedDoc[];
-  scrollToHere?: boolean;
 };
 
 export type Prompt = {
@@ -130,24 +129,44 @@ export type Tool = {
 
 type ChatEntryUser = {
   hidden?: boolean;
+  id?: string;
   text: string;
   who: 'user';
 };
 
+export type ChatEntryDeepThinking = {
+  body?: string;
+  isLoading?: boolean;
+  subheading?: string;
+  toggleContent?: string;
+};
+
 type ChatEntryAI = {
   actions?: Array<Action>;
+  /** When set with awaitingConfirm, Start investigation sends this prompt. */
+  awaitingConfirm?: boolean;
+  confirmPrompt?: string;
+  deepThinking?: ChatEntryDeepThinking;
   error?: ErrorType;
   id: string;
   isCancelled: boolean;
   isStreaming: boolean;
   isTruncated: boolean;
   references?: Array<ReferencedDoc>;
+  /** Hide Message copy/share actions (confirm intros, investigation thinking). */
+  suppressCopy?: boolean;
   text?: string;
   tools?: ImmutableMap<string, Tool>;
   who: 'ai';
 };
 
-export type ChatEntry = ChatEntryAI | ChatEntryUser;
+type ChatEntryDivider = {
+  id: string;
+  mode: ChatInteractionMode;
+  who: 'divider';
+};
+
+export type ChatEntry = ChatEntryAI | ChatEntryDivider | ChatEntryUser;
 
 export type ChatResourceHealth = {
   clusterName?: string;
@@ -179,6 +198,7 @@ export type ChatSessionUsageMetric = {
   model: string;
   prompt_tokens: number;
   provider: string;
+  request?: string;
   request_count: number;
   since: string;
   total_tokens: number;
@@ -229,6 +249,8 @@ export type AITimeSeriesEntry = {
 
 export type TokenMetric = 'totalTokens' | 'promptTokens' | 'completionTokens';
 
+export type AIRequestKind = 'all' | 'chat' | 'troubleshooting';
+
 export type UsageValueKind = 'cost' | 'tokens';
 
 export type AITopModelRow = {
@@ -262,4 +284,64 @@ export type AIUsageResponse = {
   };
   tokenUnit: 'millions';
   topSummary?: AITopSummary;
+};
+
+export type TroubleshootingSuggestedAction = {
+  command?: string;
+  description: string;
+  prompt?: string;
+  type: string;
+  yaml?: string;
+};
+
+export type TroubleshootingValidationCheck = {
+  code: string;
+  message: string;
+  path?: string;
+  severity?: string;
+  suggestedPrompt?: string;
+};
+
+export type TroubleshootingIstioObject = {
+  group: string;
+  kind: string;
+  name: string;
+  namespace: string;
+  version: string;
+};
+
+export type TroubleshootingResourceRef = {
+  group?: string;
+  kind?: string;
+  name: string;
+  namespace?: string;
+  type: string;
+  version?: string;
+};
+
+export type TroubleshootingHideRules = {
+  clusters: string[];
+  namespaces: string[];
+  problemIds: string[];
+  resourceTypes: string[];
+  ruleIds: string[];
+};
+
+/** Flat troubleshooting finding returned by POST /api/ai/troubleshooting. */
+export type TroubleshootingProblem = {
+  category: string;
+  checks?: TroubleshootingValidationCheck[];
+  cluster?: string;
+  id: string;
+  impact: string;
+  istioObject?: TroubleshootingIstioObject;
+  namespace?: string;
+  problem: string;
+  resource?: TroubleshootingResourceRef;
+  ruleId: string;
+  severity?: string;
+  suggestedActions?: TroubleshootingSuggestedAction[];
+  suggestedPrompt?: string;
+  target: string;
+  title: string;
 };
