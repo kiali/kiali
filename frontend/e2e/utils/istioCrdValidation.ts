@@ -1,7 +1,8 @@
 import { execSync } from 'child_process';
 
 import { withDemoAppLock } from './demoApps';
-import { kubectlDelete, kubectlExec, kubectlNamespaceExists } from './kubectl';
+import { kubectlDelete, kubectlExec, kubectlHasNamespace, KUBECTL_TIMEOUT, runKubectl } from './kubectl';
+import { withSetupTime } from './workerLock';
 
 function labelsStringToJson(labelsString: string): string {
   if (labelsString.length === 0) {
@@ -20,7 +21,12 @@ function labelsStringToJson(labelsString: string): string {
 }
 
 function kubectlApplyManifest(manifest: string): void {
-  execSync('kubectl apply -f -', { input: manifest, encoding: 'utf-8' });
+  execSync('kubectl apply -f - --request-timeout=30s', {
+    input: manifest,
+    encoding: 'utf-8',
+    timeout: KUBECTL_TIMEOUT,
+    killSignal: 'SIGKILL'
+  });
 }
 
 function waitForResourceDeleted(getCommand: string, timeoutMs = 30_000): void {
@@ -407,13 +413,27 @@ export function cleanIstioSystemMeshResources(): void {
 /** Alpha/beta Envoy reload during istio-system cleanup (post mTLS mutation). */
 export async function restartAlphaBetaEnvoyConfig(): Promise<void> {
   await withDemoAppLock('error-rates', async () => {
-    for (const namespace of ['alpha', 'beta']) {
-      if (!kubectlNamespaceExists(namespace)) {
-        continue;
+    const rolloutTimeout = 125_000;
+    await withSetupTime(3 * KUBECTL_TIMEOUT + rolloutTimeout, async () => {
+      const results = await Promise.allSettled(
+        ['alpha', 'beta'].map(async namespace => {
+          if (!(await kubectlHasNamespace(namespace))) {
+            return;
+          }
+          const output = await runKubectl(['get', 'deployments', '-n', namespace, '-o', 'name']);
+          const deployments = output.split(/\s+/).filter(Boolean);
+          if (!deployments.length) {
+            return;
+          }
+          await runKubectl(['rollout', 'restart', ...deployments, '-n', namespace]);
+          await runKubectl(['rollout', 'status', ...deployments, '-n', namespace, '--timeout=120s'], rolloutTimeout);
+        })
+      );
+      const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+      if (failures.length) {
+        throw new AggregateError(failures, `Could not restart every Error Rates deployment: ${failures.join(', ')}`);
       }
-      kubectlExec(`kubectl rollout restart deployment -n ${namespace}`, false);
-      kubectlExec(`kubectl rollout status deployment -n ${namespace} --timeout=60s`, false);
-    }
+    });
   });
 }
 

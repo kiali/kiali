@@ -1,21 +1,18 @@
 import { expect } from '@playwright/test';
 
-import { test } from '../../fixtures/kialiFixtures';
-import { useBookinfoRoutingLockPerTest } from '../../utils/bookinfoRoutingLock';
-import { ensureDemoApp } from '../../utils/demoApps';
+import { bookinfoRoutingTest } from '../../utils/bookinfoRoutingLock';
 import { deleteIstioGateway, deleteServiceEntry, deleteSidecar } from '../../utils/istioConfigResources';
 import { selectNamespace } from '../../utils/namespace';
 import { coreCachingOnly } from '../../utils/suite-tags';
 
 const namespace = 'bookinfo';
 
+const test = bookinfoRoutingTest();
+
 test.describe.serial('Istio Config wizard core-caching', () => {
   test.describe.configure({ timeout: 180_000 });
 
-  useBookinfoRoutingLockPerTest();
-
   test.beforeEach(async ({ istioConfigPage, page }) => {
-    await ensureDemoApp('bookinfo');
     await istioConfigPage.open();
     await selectNamespace(page, namespace);
   });

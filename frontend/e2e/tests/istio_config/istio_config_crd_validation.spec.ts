@@ -1,5 +1,6 @@
 import { test } from '../../fixtures/kialiFixtures';
 import { crdResourceName } from '../../utils/crdValidationTest';
+import { bookinfoRoutingTest } from '../../utils/bookinfoRoutingLock';
 import { ensureDemoApp } from '../../utils/demoApps';
 import { ensureGatewayApiCrds, isGatewayApiCrdInstalled } from '../../utils/gatewayApi';
 import { isGatewayApiEnabled } from '../../utils/kialiConfig';
@@ -51,6 +52,8 @@ function requireGatewayApiCrds(): void {
   test.skip(!isGatewayApiCrdInstalled(), 'Gateway API CRDs not available on cluster');
   test.skip(true, 'Gateway API CRDs were installed during this run; restart Kiali and re-run');
 }
+
+const bookinfoTest = bookinfoRoutingTest();
 
 test.describe('Istio Config CRD validation', () => {
   test.describe.configure({ timeout: 180_000 });
@@ -522,22 +525,21 @@ test.describe('Istio Config CRD validation', () => {
   });
 
   // Deletes the bookinfo demo VirtualService — must not run concurrently with other bookinfo tests.
-  test.describe('bookinfo networking', () => {
-    test.describe.configure({ mode: 'serial' });
+  bookinfoTest.describe('bookinfo networking', () => {
+    bookinfoTest.describe.configure({ mode: 'serial' });
 
     // The test deletes the demo VirtualService up front. Restore it in afterEach so a failed
     // assertion cannot leak the deletion: Jenkins runs every suite sequentially against one
     // cluster, and all later suites would run without bookinfo traffic.
-    test.afterEach(async ({ page }, testInfo) => {
+    bookinfoTest.afterEach(async ({ page }, testInfo) => {
       // Playwright requires the first hook argument to be a destructuring pattern.
       void page;
       deleteIstioConfig('AuthorizationPolicy', crdResourceName(testInfo, 'foo'), 'bookinfo');
       await restoreBookinfoNetworking();
     });
 
-    test('KIA0104 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
+    bookinfoTest('KIA0104 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      await ensureDemoApp('bookinfo');
       deleteIstioConfig('VirtualService', 'bookinfo', 'bookinfo');
       applyAuthorizationPolicy(name, 'bookinfo');
       // Single-dot hosts whose suffix is not a known namespace are treated as HTTP Host

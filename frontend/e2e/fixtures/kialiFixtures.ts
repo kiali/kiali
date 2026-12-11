@@ -81,12 +81,15 @@ export const test = base.extend<KialiFixtures>({
   overviewPage: async ({ page }, use) => {
     await use(new OverviewPage(page));
   },
-  scaledDownDeployment: async ({ demoToScaleDown }, use) => {
-    if (!demoToScaleDown) {
-      throw new Error('Set demoToScaleDown with test.use() before requesting scaledDownDeployment');
-    }
-    await withScaledDownDemoDeployment(demoToScaleDown, use);
-  },
+  scaledDownDeployment: [
+    async ({ demoToScaleDown }, use) => {
+      if (!demoToScaleDown) {
+        throw new Error('Set demoToScaleDown with test.use() before requesting scaledDownDeployment');
+      }
+      await withScaledDownDemoDeployment(demoToScaleDown, use);
+    },
+    { timeout: 60_000 }
+  ],
   serviceDetailsPage: async ({ page }, use) => {
     await use(new ServiceDetailsPage(page));
   },

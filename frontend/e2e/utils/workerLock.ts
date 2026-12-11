@@ -1,71 +1,53 @@
 import { test, type TestInfo } from '@playwright/test';
-import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'timers/promises';
 
-export const LOCK_TIMEOUT = 120_000;
+const LOCK_TIMEOUT = 120_000;
+// SQLite primary result codes PERM, BUSY, LOCKED, READONLY, and CANTOPEN.
+const RETRYABLE_LOCK_ERRORS = new Set([3, 5, 6, 8, 14]);
 
-function hasCode(error: unknown, ...codes: string[]): boolean {
-  return codes.includes((error as NodeJS.ErrnoException).code ?? '');
-}
-
-function releaseOwner(directory: string, owner: string): void {
+function closeLock(db: DatabaseSync, name: string): void {
   try {
-    fs.unlinkSync(path.join(directory, owner));
-    fs.rmdirSync(directory);
+    db.close();
   } catch (error) {
-    // Another waiter can replace the empty directory as soon as the owner is removed.
-    if (!hasCode(error, 'ENOENT', 'ENOTEMPTY', 'EEXIST')) {
-      throw error;
-    }
+    console.warn(`Could not close ${name} lock: ${error}`);
   }
 }
 
-function releaseDeadOwner(directory: string): void {
-  let owner: string | undefined;
-  try {
-    [owner] = fs.readdirSync(directory);
-  } catch (error) {
-    if (!hasCode(error, 'ENOENT')) {
-      throw error;
-    }
-  }
-  if (owner) {
-    try {
-      process.kill(Number(owner.split('-')[0]), 0);
-    } catch (error) {
-      if (hasCode(error, 'ESRCH')) {
-        releaseOwner(directory, owner);
-      }
-    }
-  }
-}
-
-/** Publish a nonempty directory atomically. Only the worker's unique marker can release its claim. */
+/**
+ * Hold an OS-backed SQLite write lock on a local file. The OS releases it when
+ * the worker exits, even after SIGKILL or PID reuse. Keep the file in place so
+ * every waiter locks the same inode, regardless of its age.
+ */
 export async function acquireWorkerLock(name: string, timeout = LOCK_TIMEOUT): Promise<() => void> {
-  const directory = path.join(os.tmpdir(), `kiali-playwright-${name}.lockdir`);
-  const claim = fs.mkdtempSync(`${directory}-`);
-  const owner = `${process.pid}-${path.basename(claim)}`;
-  try {
-    fs.writeFileSync(path.join(claim, owner), '');
-    const deadline = Date.now() + timeout;
-    do {
-      try {
-        fs.renameSync(claim, directory);
-        return () => releaseOwner(directory, owner);
-      } catch (error) {
-        if (!hasCode(error, 'ENOTEMPTY', 'EEXIST')) {
-          throw error;
-        }
+  const filename = path.join(os.tmpdir(), `kiali-playwright-${name}.sqlite-lock`);
+  const deadline = performance.now() + timeout;
+  let lastError: unknown;
+  do {
+    let db: DatabaseSync | undefined;
+    try {
+      db = new DatabaseSync(filename);
+      db.exec('BEGIN IMMEDIATE');
+      const owner = db;
+      return () => closeLock(owner, name);
+    } catch (error) {
+      if (db) {
+        closeLock(db, name);
       }
-      releaseDeadOwner(directory);
-      await delay(250);
-    } while (Date.now() < deadline);
-    throw new Error(`Timed out acquiring ${name} lock`);
-  } finally {
-    fs.rmSync(claim, { recursive: true, force: true });
-  }
+      // A busy database or an unwritable lock file (including one owned by
+      // another user) must never allow the caller into the critical section.
+      const { errcode, code } = error as { errcode?: number; code?: string };
+      const sqliteCode = (errcode ?? 0) & 0xff;
+      if (!RETRYABLE_LOCK_ERRORS.has(sqliteCode) && code !== 'EACCES' && code !== 'EPERM') {
+        throw new Error(`Could not acquire ${name} lock`, { cause: error });
+      }
+      lastError = error;
+    }
+    await delay(Math.max(0, Math.min(250, deadline - performance.now())));
+  } while (performance.now() < deadline);
+  throw new Error(`Timed out acquiring ${name} lock: ${lastError}`, { cause: lastError });
 }
 
 // Playwright exposes the test timeout even when setTimeout targets a separate hook or fixture.
@@ -91,14 +73,5 @@ export async function withSetupTime<T>(timeout: number, run: () => Promise<T>): 
       hookSetupTime.set(info, elapsed);
     }
     info.setTimeout(original + elapsed);
-  }
-}
-
-export async function withWorkerLock(name: string, run: () => Promise<void>, timeout = LOCK_TIMEOUT): Promise<void> {
-  const release = await withSetupTime(timeout, () => acquireWorkerLock(name, timeout));
-  try {
-    await run();
-  } finally {
-    release();
   }
 }

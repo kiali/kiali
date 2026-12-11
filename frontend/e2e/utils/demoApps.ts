@@ -1,9 +1,9 @@
-import { execFileSync, execSync } from 'child_process';
+import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { expect } from '@playwright/test';
-import { kubectlScale, kubectlScaleDeployment } from './kubectl';
-import { withSetupTime, withWorkerLock } from './workerLock';
+import { setTimeout as delay } from 'timers/promises';
+import { kubectlHasNamespace, KUBECTL_TIMEOUT, runKubectl } from './kubectl';
+import { acquireWorkerLock, withSetupTime } from './workerLock';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
@@ -12,15 +12,16 @@ const HACK_ISTIO = path.join(REPO_ROOT, 'hack/istio');
 export type DemoApp = 'bookinfo' | 'error-rates' | 'sleep' | 'loggers';
 
 type DemoAppConfig = {
+  deleteArg: string;
   namespace: string;
   optionalNamespace?: string;
   workloads: string[];
   installArgs: string[];
 };
 
-// The first workload identifies an existing installation during suite setup.
 const DEMO_APP_CONFIG: Record<DemoApp, DemoAppConfig> = {
   bookinfo: {
+    deleteArg: '--delete-bookinfo',
     namespace: 'bookinfo',
     workloads: [
       'deployment/productpage-v1',
@@ -34,6 +35,7 @@ const DEMO_APP_CONFIG: Record<DemoApp, DemoAppConfig> = {
     installArgs: ['-tg', '-in', 'istio-system']
   },
   'error-rates': {
+    deleteArg: '--delete',
     namespace: 'alpha',
     optionalNamespace: 'beta',
     workloads: [
@@ -51,94 +53,126 @@ const DEMO_APP_CONFIG: Record<DemoApp, DemoAppConfig> = {
     ],
     installArgs: ['-in', 'istio-system']
   },
-  sleep: { namespace: 'sleep', workloads: ['deployment/sleep'], installArgs: [] },
-  loggers: { namespace: 'loggers', workloads: ['deployment/custom-logger', 'deployment/json-logger'], installArgs: [] }
+  sleep: { deleteArg: '--delete-sleep', namespace: 'sleep', workloads: ['deployment/sleep'], installArgs: [] },
+  loggers: {
+    deleteArg: '--delete',
+    namespace: 'loggers',
+    workloads: ['deployment/custom-logger', 'deployment/json-logger'],
+    installArgs: []
+  }
 };
 
-function isOpenShift(): boolean {
-  try {
-    execSync('kubectl api-versions | grep --quiet "route.openshift.io"', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+const READY_TIMEOUT = 120_000;
+const SCRIPT_TIMEOUT = 300_000;
+const NAMESPACE_WAIT_TIMEOUT = 400_000;
+const ARCH_TIMEOUT = 60_000;
+const RESTORE_ATTEMPT_TIMEOUT = 10_000;
+
+const SNAPSHOT_TIMEOUT = 2 * KUBECTL_TIMEOUT;
+const READINESS_BUDGET = READY_TIMEOUT + SNAPSHOT_TIMEOUT + KUBECTL_TIMEOUT;
+const INSTALL_BUDGET = 2 * SCRIPT_TIMEOUT + 2 * NAMESPACE_WAIT_TIMEOUT + ARCH_TIMEOUT + 5 * KUBECTL_TIMEOUT;
+const INSTALL_LOCK_TIMEOUT = INSTALL_BUDGET + 5_000;
+const DEMO_LOCK_TIMEOUT = 5 * 60_000;
+
+// Kill the process group too, since the scripts can start children that mutate
+// the cluster. Keep holding the installer lock until the script closes.
+async function runInstaller(script: string, args: string[], timeout: number): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(path.join(HACK_ISTIO, script), args, {
+      cwd: REPO_ROOT,
+      detached: true,
+      stdio: 'inherit'
+    });
+    let expired = false;
+    const stop = (): void => {
+      if (child.pid) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+            console.warn(`Could not stop ${script}: ${error}`);
+          }
+        }
+      }
+    };
+    process.once('exit', stop);
+    const timer = setTimeout(() => {
+      expired = true;
+      stop();
+    }, timeout);
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      process.off('exit', stop);
+    };
+    child.once('error', error => {
+      cleanup();
+      reject(error);
+    });
+    child.once('close', (code, signal) => {
+      cleanup();
+      if (code === 0 && !expired) {
+        resolve();
+      } else {
+        reject(new Error(`${script} ${expired ? `timed out after ${timeout}ms` : `exited with ${signal ?? code}`}`));
+      }
+    });
+  });
 }
 
-function mapProcessArch(): string {
-  return process.arch === 'x64' ? 'amd64' : process.arch;
-}
-
-/** Resolve worker-node arch for demo image selection. Retries under API load; falls back to process.arch. */
-function getNodeArchitecture(): string {
-  const script = path.join(HACK_ISTIO, 'demos/get-node-architecture.sh');
-  const deadline = Date.now() + 60_000;
-  let lastErr: unknown;
-
-  while (Date.now() < deadline) {
+async function getNodeArchitecture(): Promise<string> {
+  const deadline = performance.now() + ARCH_TIMEOUT;
+  let lastError: unknown;
+  do {
     try {
-      const arch = execSync(script, { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+      const arch = await runKubectl(
+        [
+          'get',
+          'nodes',
+          '-l',
+          '!node-role.kubernetes.io/control-plane',
+          '-o',
+          'jsonpath={.items[0].metadata.labels.kubernetes\\.io/arch}'
+        ],
+        Math.min(5_000, Math.max(1, Math.ceil(deadline - performance.now())))
+      );
       if (arch) {
         return arch;
       }
-    } catch (e) {
-      // kubectl can miss worker-node labels while the API is busy with parallel installs
-      lastErr = e;
+    } catch (error) {
+      lastError = error;
     }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_000);
-  }
-
-  const fallback = mapProcessArch();
-  const detail = lastErr instanceof Error ? ` (last attempt: ${lastErr.message})` : '';
-  console.warn(`Could not detect node architecture via kubectl${detail}; falling back to ${fallback}`);
-  return fallback;
+    await delay(Math.max(0, Math.min(1_000, deadline - performance.now())));
+  } while (performance.now() < deadline);
+  const arch = process.arch === 'x64' ? 'amd64' : process.arch;
+  console.warn(`Could not detect node architecture${lastError ? `: ${lastError}` : ''}. Using ${arch}.`);
+  return arch;
 }
 
-function hasKialiCr(): boolean {
-  try {
-    execSync('kubectl get crd kialis.kiali.io', { stdio: 'ignore' });
-    const names = execSync('kubectl get kiali --all-namespaces -o name', {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim();
-    return names.length > 0;
-  } catch {
-    return false;
-  }
+async function hasKialiCr(): Promise<boolean> {
+  const crd = await runKubectl(['get', 'crd', 'kialis.kiali.io', '--ignore-not-found', '-o', 'name']);
+  return Boolean(crd && (await runKubectl(['get', 'kiali', '--all-namespaces', '-o', 'name'])));
 }
 
-const READY_TIMEOUT = 120_000;
-const INSTALL_LOCK_TIMEOUT = 20 * 60_000;
-
-function kubectlGet(...args: string[]): string {
-  return execFileSync('kubectl', ['get', ...args, '--request-timeout=30s'], {
-    encoding: 'utf8',
-    timeout: 35_000,
-    maxBuffer: 16 * 1024 * 1024
-  }).trim();
-}
-
-function demoNamespaces(config: DemoAppConfig): string[] {
-  const { namespace, optionalNamespace } = config;
-  return optionalNamespace && kubectlGet('namespace', optionalNamespace, '--ignore-not-found', '-o', 'name')
-    ? [namespace, optionalNamespace]
-    : [namespace];
-}
-
-function installDemoApp(demoapp: DemoApp): void {
+async function installDemoApp(demoapp: DemoApp): Promise<void> {
   const config = DEMO_APP_CONFIG[demoapp];
-  const client = isOpenShift() ? [] : ['-c', 'kubectl'];
-  execFileSync(
-    path.join(HACK_ISTIO, `install-${demoapp}-demo.sh`),
-    [...client, ...config.installArgs, '-a', getNodeArchitecture()],
-    { cwd: REPO_ROOT, stdio: 'inherit', timeout: 300_000 }
-  );
-  if (hasKialiCr()) {
-    for (const namespace of demoNamespaces(config)) {
-      execFileSync(path.join(HACK_ISTIO, 'wait-for-namespace.sh'), ['-n', namespace], {
-        cwd: REPO_ROOT,
-        stdio: 'inherit',
-        timeout: 400_000
-      });
+  const [primaryExists, namespaces, apiVersions, arch] = await Promise.all([
+    kubectlHasNamespace(config.namespace),
+    demoNamespaces(config),
+    runKubectl(['api-versions']),
+    getNodeArchitecture()
+  ]);
+  const clientArgs = apiVersions.includes('route.openshift.io/') ? [] : ['-c', 'kubectl'];
+  // Preserve a deployment that deliberately uses only the alpha namespace.
+  const betaArgs =
+    config.optionalNamespace && primaryExists && namespaces.length === 1 ? ['--install-beta', 'false'] : [];
+  const script = `install-${demoapp}-demo.sh`;
+  if (primaryExists || namespaces.length > 1) {
+    await runInstaller(script, [...clientArgs, ...betaArgs, config.deleteArg, 'true'], SCRIPT_TIMEOUT);
+  }
+  await runInstaller(script, [...clientArgs, ...betaArgs, ...config.installArgs, '-a', arch], SCRIPT_TIMEOUT);
+  if (await hasKialiCr()) {
+    for (const namespace of await demoNamespaces(config)) {
+      await runInstaller('wait-for-namespace.sh', ['-n', namespace], NAMESPACE_WAIT_TIMEOUT);
     }
   }
 }
@@ -150,68 +184,108 @@ type Workload = {
   status?: { observedGeneration?: number; readyReplicas?: number; replicas?: number; updatedReplicas?: number };
 };
 
-async function checkDemoAppStatus(demoapp: DemoApp): Promise<void> {
-  const config = DEMO_APP_CONFIG[demoapp];
-  const namespaces = demoNamespaces(config);
+async function demoNamespaces(config: DemoAppConfig): Promise<string[]> {
+  const { namespace, optionalNamespace } = config;
+  return optionalNamespace && (await kubectlHasNamespace(optionalNamespace))
+    ? [namespace, optionalNamespace]
+    : [namespace];
+}
+
+type DemoStatus = {
+  unavailable: string[];
+  pending: string[];
+};
+
+async function demoStatus(config: DemoAppConfig, namespaces: string[]): Promise<DemoStatus> {
   const kinds = [...new Set(config.workloads.map(resource => resource.split('/')[0]))].join(',');
-  await expect
-    .poll(
-      () => {
-        const pending: string[] = [];
-        for (const namespace of namespaces) {
-          const { items }: { items: Workload[] } = JSON.parse(kubectlGet(kinds, '-n', namespace, '-o', 'json'));
-          const workloads = new Map(items.map(item => [`${item.kind.toLowerCase()}/${item.metadata.name}`, item]));
-          for (const resource of config.workloads) {
-            const workload = workloads.get(resource);
-            const label = `${demoapp} demo (${namespace}/${resource})`;
-            if (!workload) {
-              throw new Error(`Required ${label} is missing`);
-            }
-            const { spec, status } = workload;
-            if (spec.replicas === 0) {
-              throw new Error(`Required ${label} is scaled to zero`);
-            }
-            if (
-              status?.observedGeneration !== workload.metadata.generation ||
-              status?.readyReplicas !== spec.replicas ||
-              status?.replicas !== spec.replicas ||
-              (workload.kind === 'Deployment' && status?.updatedReplicas !== spec.replicas)
-            ) {
-              pending.push(`${label}: ${status?.readyReplicas ?? 0}/${spec.replicas} replicas ready`);
-            }
+  const status: DemoStatus = { unavailable: [], pending: [] };
+  await Promise.all(
+    namespaces.map(async namespace => {
+      const { items }: { items: Workload[] } = JSON.parse(
+        await runKubectl(['get', kinds, '-n', namespace, '-o', 'json'])
+      );
+      const workloads = new Map(items.map(item => [`${item.kind.toLowerCase()}/${item.metadata.name}`, item]));
+      for (const resource of config.workloads) {
+        const workload = workloads.get(resource);
+        const label = `${namespace}/${resource}`;
+        if (!workload) {
+          status.unavailable.push(`${label} is missing`);
+        } else if (workload.spec.replicas === 0) {
+          status.unavailable.push(`${label} is scaled to zero`);
+        } else {
+          const { spec, status: observed } = workload;
+          if (
+            observed?.observedGeneration !== workload.metadata.generation ||
+            observed?.readyReplicas !== spec.replicas ||
+            observed?.replicas !== spec.replicas ||
+            (workload.kind === 'Deployment' && observed?.updatedReplicas !== spec.replicas)
+          ) {
+            status.pending.push(
+              `${label} has ${observed?.readyReplicas ?? 0}/${spec.replicas} replicas ready for the rollout`
+            );
           }
         }
-        return pending;
-      },
-      { timeout: READY_TIMEOUT, message: `Waiting for the ${demoapp} demo to be ready` }
-    )
-    .toEqual([]);
+      }
+    })
+  );
+  return status;
+}
+
+async function waitForDemo(demoapp: DemoApp): Promise<string[]> {
+  const config = DEMO_APP_CONFIG[demoapp];
+  const namespaces = await demoNamespaces(config);
+  const deadline = performance.now() + READY_TIMEOUT;
+  while (true) {
+    const { unavailable, pending } = await demoStatus(config, namespaces);
+    if (unavailable.length || !pending.length || performance.now() >= deadline) {
+      return [...unavailable, ...pending];
+    }
+    await delay(Math.max(0, Math.min(1_000, deadline - performance.now())));
+  }
+}
+
+function acquireDemoLock(demoapp: DemoApp): Promise<() => void> {
+  return withSetupTime(DEMO_LOCK_TIMEOUT, () => acquireWorkerLock(`demo-${demoapp}`, DEMO_LOCK_TIMEOUT));
 }
 
 // Cleanup may restart an optional demo in a suite that does not require it to be installed.
-export function withDemoAppLock(demoapp: DemoApp, use: () => Promise<void>, timeout = 5 * 60_000): Promise<void> {
-  return withWorkerLock(`demo-${demoapp}`, use, timeout);
+export async function withDemoAppLock(demoapp: DemoApp, use: () => Promise<void>): Promise<void> {
+  const release = await acquireDemoLock(demoapp);
+  try {
+    await use();
+  } finally {
+    release();
+  }
 }
 
-/** Install a missing demo before dependent projects start. Installers share Istio assets and the OpenShift project. */
-export async function prepareDemoApp(demoapp: DemoApp): Promise<void> {
-  const config = DEMO_APP_CONFIG[demoapp];
-  await withDemoAppLock(
-    demoapp,
-    async () => {
-      if (!kubectlGet(config.workloads[0], '-n', config.namespace, '--ignore-not-found', '-o', 'name')) {
-        await withWorkerLock('demo-installer', async () => installDemoApp(demoapp), INSTALL_LOCK_TIMEOUT);
-      }
-      await checkDemoAppStatus(demoapp);
-    },
-    INSTALL_LOCK_TIMEOUT
-  );
-}
-
-/** Hold the demo's lock through the readiness check and any use that needs stable replicas. */
+/** A snapshot suffices for read-only callers. Repair and callbacks always own the demo lock. */
 export async function ensureDemoApp(demoapp: DemoApp, use?: () => Promise<void>): Promise<void> {
+  if (!use) {
+    const config = DEMO_APP_CONFIG[demoapp];
+    const status = await withSetupTime(SNAPSHOT_TIMEOUT, async () => demoStatus(config, await demoNamespaces(config)));
+    if (!status.unavailable.length && !status.pending.length) {
+      return;
+    }
+  }
   await withDemoAppLock(demoapp, async () => {
-    await withSetupTime(READY_TIMEOUT + 35_000, () => checkDemoAppStatus(demoapp));
+    // The demo can be deliberately scaled down while another worker owns the lock.
+    // API errors propagate from waitForDemo. Only confirmed demo problems allow repair.
+    const problems = await withSetupTime(READINESS_BUDGET, () => waitForDemo(demoapp));
+    if (problems.length) {
+      console.warn(`Repairing the ${demoapp} demo: ${problems.join(', ')}`);
+      await withSetupTime(INSTALL_LOCK_TIMEOUT + INSTALL_BUDGET + READINESS_BUDGET, async () => {
+        const releaseInstaller = await acquireWorkerLock('demo-installer', INSTALL_LOCK_TIMEOUT);
+        try {
+          await installDemoApp(demoapp);
+        } finally {
+          releaseInstaller();
+        }
+        const remaining = await waitForDemo(demoapp);
+        if (remaining.length) {
+          throw new Error(`The ${demoapp} demo is unready after repair: ${remaining.join(', ')}`);
+        }
+      });
+    }
     await use?.();
   });
 }
@@ -237,15 +311,34 @@ export async function withScaledDownDemoDeployment(
     throw new Error(`${namespace}/${resource} is outside the ${target.app} demo`);
   }
   await ensureDemoApp(target.app, async () => {
-    const replicas = Number(kubectlGet(resource, '-n', namespace, '-o', 'jsonpath={.spec.replicas}'));
+    const replicas = Number(
+      await withSetupTime(KUBECTL_TIMEOUT, () =>
+        runKubectl(['get', resource, '-n', namespace, '-o', 'jsonpath={.spec.replicas}'])
+      )
+    );
     if (!Number.isSafeInteger(replicas) || replicas < 1) {
       throw new Error(`Expected a positive replica count for ${namespace}/${resource}`);
     }
+    const scale = (count: number) =>
+      runKubectl(['scale', resource, '-n', namespace, `--replicas=${count}`], RESTORE_ATTEMPT_TIMEOUT);
     try {
-      kubectlScale(namespace, deployment, 0);
+      await withSetupTime(RESTORE_ATTEMPT_TIMEOUT, () => scale(0));
       await use({ deployment, namespace });
     } finally {
-      kubectlScaleDeployment(namespace, deployment, replicas);
+      // Once scale-up is accepted, the readiness check can wait for the rollout.
+      // Keep fixture teardown short and preserve the original test error.
+      await withSetupTime(2 * RESTORE_ATTEMPT_TIMEOUT + 1_000, async () => {
+        try {
+          await scale(replicas);
+        } catch (error) {
+          console.warn(`Restoring ${namespace}/${resource} failed, retrying: ${error}`);
+          try {
+            await scale(replicas);
+          } catch (retryError) {
+            console.warn(`Could not restore ${namespace}/${resource} to ${replicas} replicas: ${retryError}`);
+          }
+        }
+      });
     }
   });
 }

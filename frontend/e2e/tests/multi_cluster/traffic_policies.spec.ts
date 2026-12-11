@@ -1,4 +1,3 @@
-import { test } from '../../fixtures/kialiFixtures';
 import {
   EAST,
   WEST,
@@ -9,7 +8,9 @@ import {
 } from '../../utils/multiCluster';
 import { selectNamespace } from '../../utils/namespace';
 import { multiClusterOnly } from '../../utils/suite-tags';
-import { useBookinfoRoutingLockPerTest } from '../../utils/bookinfoRoutingLock';
+import { bookinfoRoutingTest } from '../../utils/bookinfoRoutingLock';
+
+const test = bookinfoRoutingTest({ checkDemo: false });
 
 // The AuthorizationPolicy editor tests live here, not in wizards.spec.ts: the namespace
 // traffic-policy update/delete actions wipe every AuthorizationPolicy in bookinfo on the
@@ -21,7 +22,6 @@ test.describe.serial('Traffic policies multi-cluster (east local)', () => {
   test.describe.configure({ timeout: 480_000 });
   // These tests mutate shared bookinfo routing/policies on EAST; serialize across
   // parallel workers (graph.spec.ts / wizards.spec.ts touch the same objects).
-  useBookinfoRoutingLockPerTest();
 
   test(
     'Create traffic policy on east only',
