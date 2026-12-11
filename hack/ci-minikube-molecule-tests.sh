@@ -9,6 +9,9 @@
 
 set -u
 
+# whether dev images should be built and used instead of the published ones
+USE_DEV_IMAGES="${USE_DEV_IMAGES:-false}"
+
 # Where this script is - all our hack files are assumed to be in here
 script_root="$( cd "$(dirname "$0")" || exit ; pwd -P )"
 hack_dir="$script_root"
@@ -104,7 +107,8 @@ done
 
 CLIENT_EXE="${CLIENT_EXE:-kubectl}"
 DORP="${DORP:-docker}"
-MINIKUBE_EXE="${MINIKUBE_EXE:-minikube}"
+# resolve to an absolute path - downstream make targets test for executability
+MINIKUBE_EXE="${MINIKUBE_EXE:-$(command -v minikube || echo minikube)}"
 OLM_ENABLED="${OLM_ENABLED:-false}"
 REBUILD_CLUSTER="${REBUILD_CLUSTER:-false}"
 
@@ -169,7 +173,13 @@ fi
 
 if ! ${minikube_sh} status; then
 
-  ${minikube_sh} start --hydra-enabled true ${olm_enabled_arg}
+  # check the start command itself, not just the resulting cluster status: the
+  # cluster can be running even when start failed partway (e.g. the OLM install
+  # failed), and proceeding then leads to confusing failures later
+  if ! ${minikube_sh} start --hydra-enabled true ${olm_enabled_arg}; then
+    echo "Failed to install the minikube cluster."
+    exit 1
+  fi
   if ! ${minikube_sh} status; then
     echo "Failed to install the minikube cluster."
     exit 1
@@ -207,8 +217,58 @@ if ! ${minikube_sh} status; then
       fi
     done
 
-    echo "Waiting for the Kiali Operator to be ready."
-    ${CLIENT_EXE} wait -n ${operator_namespace} --for=condition=ready --timeout=300s "$(${CLIENT_EXE} get pod -n ${operator_namespace} -l app.kubernetes.io/name=kiali-operator -o name)"
+    # Configure the CR namespace allow-list for the external-operator molecule tests:
+    # istio-system is approved (the external-mode CR namespace) and everything else -
+    # including the rejection fixture namespace (default) - is not. Set the value by
+    # name: the CSV already declares this env var (with an empty value, which approves
+    # only the operator namespace), so adding it only when absent would change nothing.
+    echo "Configuring the Kiali operator allow-list (KIALI_CR_ALLOWED_NAMESPACES=istio-system)."
+    allowlist_env_index="$(echo "${csv_env_names}" | tr ' ' '\n' | nl -ba | awk -v name="KIALI_CR_ALLOWED_NAMESPACES" '$2 == name {print $1; exit}')"
+    if [ -n "${allowlist_env_index}" ]; then
+      allowlist_env_index=$((allowlist_env_index - 1))
+      ${CLIENT_EXE} -n ${operator_namespace} patch "${csv_name}" --type=json -p "[{\"op\":\"replace\",\"path\":\"/spec/install/spec/deployments/0/spec/template/spec/containers/0/env/${allowlist_env_index}/value\",\"value\":\"istio-system\"}]"
+    else
+      ${CLIENT_EXE} -n ${operator_namespace} patch "${csv_name}" --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/install/spec/deployments/0/spec/template/spec/containers/0/env/-\",\"value\":{\"name\":\"KIALI_CR_ALLOWED_NAMESPACES\",\"value\":\"istio-system\"}}]"
+    fi
+
+    # The published CSV runs the released operator; when testing dev images, build and
+    # push the dev operator image to the cluster registry and point the CSV at it so
+    # the operator under test (the one with the allow-list support) is exercised.
+    intended_operator_image="$(${CLIENT_EXE} -n ${operator_namespace} get "${csv_name}" -o jsonpath='{.spec.install.spec.deployments[0].spec.template.spec.containers[0].image}')"
+    if [ "${USE_DEV_IMAGES}" == "true" ]; then
+      echo "Building and pushing the dev operator image."
+      # MINIKUBE must be an absolute path - the make targets test for executability
+      if ! make -e CLIENT_EXE="${CLIENT_EXE}" -e DORP="${DORP}" -e CLUSTER_TYPE="minikube" -e MINIKUBE="$(command -v "${MINIKUBE_EXE}")" -e MINIKUBE_PROFILE="${minikube_profile}" cluster-push-operator; then
+        echo "ERROR: Failed to build and push the dev operator image."
+        exit 1
+      fi
+      intended_operator_image="localhost:5000/kiali/kiali-operator:dev"
+      ${CLIENT_EXE} -n ${operator_namespace} patch "${csv_name}" --type=json -p "[{\"op\":\"replace\",\"path\":\"/spec/install/spec/deployments/0/spec/template/spec/containers/0/image\",\"value\":\"${intended_operator_image}\"}]"
+    fi
+
+    # A pod-readiness check alone can pass against the previous operator revision
+    # while OLM rolls out the patched CSV: wait until the deployment template really
+    # carries the intended image and allow-list, then wait for that rollout to finish.
+    echo "Waiting for the Kiali operator deployment to run the intended configuration."
+    operator_config_ok="false"
+    for _ in $(seq 1 200); do
+      operator_image="$(${CLIENT_EXE} -n ${operator_namespace} get deployment kiali-operator -o jsonpath='{.spec.template.spec.containers[0].image}')"
+      operator_allowlist="$(${CLIENT_EXE} -n ${operator_namespace} get deployment kiali-operator -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KIALI_CR_ALLOWED_NAMESPACES")].value}')"
+      if [ "${operator_image}" == "${intended_operator_image}" ] && [ "${operator_allowlist}" == "istio-system" ]; then
+        operator_config_ok="true"
+        break
+      fi
+      sleep 3
+    done
+    if [ "${operator_config_ok}" != "true" ]; then
+      echo "ERROR: The Kiali operator deployment never reached the intended configuration (image=${intended_operator_image}, allow-list=istio-system)."
+      exit 1
+    fi
+    echo "Waiting for the Kiali operator rollout to finish."
+    if ! ${CLIENT_EXE} -n ${operator_namespace} rollout status deployment kiali-operator --timeout=300s; then
+      echo "ERROR: The Kiali operator rollout did not finish."
+      exit 1
+    fi
   fi
 else
   ${minikube_sh} resetclock
@@ -228,7 +288,7 @@ else
 fi
 
 # Run the tests!
-${hack_dir}/run-molecule-tests.sh --cluster-type minikube --minikube-profile ${minikube_profile} --color false --minikube-exe ${MINIKUBE_EXE} --client-exe ${CLIENT_EXE} -dorp ${DORP} --all-tests "${ALL_TESTS:-}" ${operator_installer_arg} ${test_logs_dir_arg} > ${redirect_output_to}
+${hack_dir}/run-molecule-tests.sh --cluster-type minikube --minikube-profile ${minikube_profile} --color false --minikube-exe ${MINIKUBE_EXE} --client-exe ${CLIENT_EXE} -dorp ${DORP} --use-dev-images "${USE_DEV_IMAGES}" --all-tests "${ALL_TESTS:-}" ${operator_installer_arg} ${test_logs_dir_arg} > ${redirect_output_to}
 
 # Upload the logs if requested
 if [ "${UPLOAD_LOGS}" == "true" ]; then
