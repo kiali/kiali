@@ -8,7 +8,7 @@ test.describe('Workloads list caching', () => {
   test.beforeEach(async ({ workloadsPage }) => {
     // Offline runs serve bookinfo from the must-gather; there may be no cluster to install into.
     if (!isOfflineProject(test.info())) {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
     }
     await workloadsPage.openList();
   });

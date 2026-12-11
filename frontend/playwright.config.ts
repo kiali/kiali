@@ -39,6 +39,19 @@ const reporters: ReporterDescription[] = [
 ];
 
 /**
+ * Project defaults derived from the Chrome desktop profile. devices['Desktop
+ * Chrome'] bundles its own 1280x720 viewport which would silently override the
+ * top-level 1920x1080 viewport when spread — re-assert the wider viewport:
+ * Kiali's wizards need it (at 1280px the TLS/HTTPS columns render with their
+ * values cut off and the wizard footer never reaches a stable layout, so
+ * Playwright clicks like 'create' time out on 'element is not stable').
+ */
+const kialiProjectUse = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1920, height: 1080 }
+} as const;
+
+/**
  * Projects mirror hack/run-integration-tests.sh suites.
  * Suite membership is controlled by Playwright test tags (e.g. `{ tag: '@smoke' }`).
  * Project `grep` matches those tags (and titles if tags are embedded there).
@@ -75,6 +88,13 @@ export default defineConfig({
     navigationTimeout: 90_000
   },
   projects: [
+    ...(['bookinfo', 'sleep', 'error-rates'] as const).map(demoApp => ({
+      name: `demo-${demoApp}`,
+      testDir: './e2e/global-setup',
+      testMatch: /demo-apps\.setup\.ts/,
+      metadata: { demoApp },
+      timeout: 15 * 60_000
+    })),
     {
       name: 'setup',
       testMatch: /auth\.setup\.ts/,
@@ -85,93 +105,93 @@ export default defineConfig({
       testMatch: /caching\.setup\.ts/,
       testDir: './e2e/global-setup',
       // Must run after auth: enabling cache restarts in-cluster Kiali; parallel auth hits ECONNREFUSED.
-      dependencies: ['setup']
+      dependencies: ['setup', 'demo-bookinfo']
     },
     {
       name: 'smoke',
       grep: /@smoke/,
       dependencies: ['setup'],
       use: {
-        ...devices['Desktop Chrome'],
+        ...kialiProjectUse,
         storageState: AUTH_FILE
       }
     },
     {
       name: 'core-1',
       grep: /@core-1/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      dependencies: ['setup', 'demo-bookinfo', 'demo-sleep', 'demo-error-rates'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'core-2',
       grep: /@core-2/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      dependencies: ['setup', 'demo-bookinfo', 'demo-sleep', 'demo-error-rates'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'core-caching',
       grep: /@core-caching/,
       dependencies: ['caching-setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'crd-validation',
       grep: /@crd-validation/,
-      dependencies: ['setup'],
+      dependencies: ['setup', 'demo-bookinfo', 'demo-sleep'],
       // CRD tests mutate shared namespaces (sleep, istio-system, bookinfo); run sequentially.
       fullyParallel: false,
       timeout: 180_000,
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'perses',
       grep: /@perses/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      dependencies: ['setup', 'demo-bookinfo'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'ambient',
       grep: /@ambient(?!-)/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      dependencies: ['setup', 'demo-sleep'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'waypoint-setup',
       testMatch: /waypoint\.setup\.ts/,
       testDir: './e2e/global-setup',
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      dependencies: ['setup', 'demo-bookinfo'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'waypoint',
       grep: /@waypoint(?!-)/,
       dependencies: ['waypoint-setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'waypoint-tracing',
       grep: /@waypoint-tracing/,
       dependencies: ['waypoint-setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'ambient-multi-primary',
       grep: /@ambient-multi-primary/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'waypoint-multicluster',
       grep: /@waypoint-multicluster/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'multi-cluster',
       grep: /@multi-cluster(?!-mutations)/,
       grepInvert: /@multi-primary/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'multi-cluster-mutations',
@@ -182,56 +202,56 @@ export default defineConfig({
       // on the other worker.
       dependencies: ['setup', 'multi-cluster'],
       fullyParallel: false,
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'multi-primary',
       grep: /@multi-primary/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'multi-mesh',
       grep: /@multi-mesh/,
       dependencies: ['setup'],
       timeout: 180_000,
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'external-kiali',
       grep: /@external-kiali/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'tracing',
       grep: /(?<!waypoint-)@tracing/,
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      dependencies: ['setup', 'demo-bookinfo'],
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: OFFLINE_PROJECT_NAME,
       grep: /@offline/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'ai-chatbot',
       grep: /@ai-chatbot/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'troubleshooting-dashboard',
       grep: /@troubleshooting-dashboard/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     },
     {
       name: 'ai-usage',
       grep: /@ai-usage/,
       dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'], storageState: AUTH_FILE }
+      use: { ...kialiProjectUse, storageState: AUTH_FILE }
     }
   ]
 });

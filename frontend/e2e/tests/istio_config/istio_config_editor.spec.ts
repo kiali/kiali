@@ -6,7 +6,7 @@ import { core2, coreCachingOnly } from '../../utils/suite-tags';
 
 test.describe('Istio Config editor', () => {
   test.beforeEach(async ({ istioConfigPage, page }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await istioConfigPage.open();
     await selectNamespace(page, 'bookinfo');
   });

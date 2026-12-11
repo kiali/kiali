@@ -9,7 +9,7 @@ test.describe('Mesh waypoint tracing', () => {
   test.describe.configure({ timeout: 240_000 });
 
   test('User enables waypoints', waypointTracingOnly, async ({ meshPage }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await meshPage.open();
     await meshPage.toggleMeshDisplayMenu(true);
     await meshPage.setMeshDisplayOption('waypoints', true);

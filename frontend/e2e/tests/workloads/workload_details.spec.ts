@@ -7,7 +7,7 @@ test.describe('Workload details core-caching', () => {
   test.beforeEach(async ({ workloadDetailsPage }) => {
     // Offline runs serve bookinfo from the must-gather; there may be no cluster to install into.
     if (!isOfflineProject(test.info())) {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
     }
     await workloadDetailsPage.open('bookinfo', 'details-v1');
   });
@@ -67,7 +67,7 @@ test.describe('Workload details Envoy memory overview', () => {
   test.beforeEach(async ({ workloadDetailsPage }) => {
     // Offline runs serve bookinfo from the must-gather; there may be no cluster to install into.
     if (!isOfflineProject(test.info())) {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
     }
     await workloadDetailsPage.open('bookinfo', 'details-v1');
   });

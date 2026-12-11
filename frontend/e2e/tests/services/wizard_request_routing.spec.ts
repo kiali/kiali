@@ -1,5 +1,4 @@
-import { test } from '../../fixtures/kialiFixtures';
-import { useBookinfoRoutingLockPerTest } from '../../utils/bookinfoRoutingLock';
+import { bookinfoRoutingTest } from '../../utils/bookinfoRoutingLock';
 import { ensureDemoApp } from '../../utils/demoApps';
 import { deleteBookinfoReviewsIstioRouting } from '../../utils/istioConfigResources';
 import { expectEditorMatchesRegex } from '../../utils/monacoEditor';
@@ -8,14 +7,13 @@ import { coreCachingOnly } from '../../utils/suite-tags';
 const namespace = 'bookinfo';
 const service = 'reviews';
 
+const test = bookinfoRoutingTest();
+
 test.describe.serial('Service Details Wizard: Request Routing', () => {
   test.describe.configure({ timeout: 180_000 });
 
-  useBookinfoRoutingLockPerTest();
-
-  test.beforeAll(() => {
-    deleteBookinfoReviewsIstioRouting();
-    ensureDemoApp('bookinfo');
+  test.beforeAll(async () => {
+    await ensureDemoApp('bookinfo', async () => deleteBookinfoReviewsIstioRouting());
   });
 
   test('Create a Request Routing scenario', coreCachingOnly, async ({ serviceDetailsPage, k8sRoutingWizardPage }) => {

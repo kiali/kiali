@@ -16,7 +16,7 @@ test.describe('App details tracing', () => {
   test.describe.configure({ timeout: 180_000 });
 
   test('See tracing info after selecting a trace', tracingOnly, async ({ appDetailsPage, page, request }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     const traces = await waitForTracesViaApi(request, 'app', 'bookinfo', 'details');
     await appDetailsPage.openApp('bookinfo', 'details');
     await openTracesTab(page);
@@ -26,7 +26,7 @@ test.describe('App details tracing', () => {
   });
 
   test('See span info after selecting app span', tracingOnly, async ({ appDetailsPage, page, request }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     const traces = await waitForTracesViaApi(request, 'app', 'bookinfo', 'details', 6);
     await appDetailsPage.openApp('bookinfo', 'details');
     await openTracesTab(page);

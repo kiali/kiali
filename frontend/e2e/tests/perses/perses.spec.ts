@@ -23,7 +23,7 @@ test.describe('Perses integration', () => {
 
   test('See workload Perses link', persesOnly, async ({ workloadDetailsPage, request }) => {
     test.skip(!(await hasPersesExternalLinks(request)), 'Perses external links are not configured in Kiali');
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await workloadDetailsPage.open('bookinfo', 'details-v1');
     await workloadDetailsPage.expectPersesLinkInInboundMetrics();
   });

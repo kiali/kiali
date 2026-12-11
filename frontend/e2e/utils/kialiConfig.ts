@@ -1,5 +1,5 @@
 import type { APIRequestContext } from '@playwright/test';
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { kubectlExec } from './kubectl';
 import { kialiUrl } from './kialiUrl';
 
@@ -18,11 +18,16 @@ type ServiceListItem = {
 };
 
 export async function getKialiConfig(request: APIRequestContext): Promise<KialiConfig> {
-  const response = await request.get(kialiUrl('/api/config'));
-  if (!response.ok()) {
-    return {};
-  }
-  return (await response.json()) as KialiConfig;
+  // /api/config can stall for minutes when the Kiali server hangs (recurring on
+  // QE clusters); without a per-attempt timeout the call burns the caller's
+  // full test budget. Retry briefly so a short stall recovers transparently.
+  let config: KialiConfig | undefined;
+  await expect(async () => {
+    const response = await request.get(kialiUrl('/api/config'), { timeout: 15_000 });
+    expect(response.ok(), `GET /api/config responded ${response.status()}`).toBeTruthy();
+    config = (await response.json()) as KialiConfig;
+  }).toPass({ timeout: 45_000 });
+  return config ?? {};
 }
 
 export async function isGatewayApiEnabled(request: APIRequestContext): Promise<boolean> {

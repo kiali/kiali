@@ -7,7 +7,7 @@ test.describe('Workload logs spans', () => {
   test.describe.configure({ timeout: 180_000 });
 
   test('The log pane of the logs tab should show spans', tracingOnly, async ({ page, workloadDetailsPage }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await workloadDetailsPage.openLogsTab('bookinfo', 'ratings-v1');
     await enableSpansInLogs(page);
     await expectLogPaneShowsSpans(page);
