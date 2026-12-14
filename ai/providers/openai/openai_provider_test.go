@@ -11,6 +11,38 @@ import (
 	"github.com/kiali/kiali/config"
 )
 
+func TestApplyReasoningEffort(t *testing.T) {
+	params := openai.ChatCompletionNewParams{}
+	(&OpenAIProvider{}).applyReasoningEffort(&params)
+	assert.Empty(t, params.ReasoningEffort)
+
+	params = openai.ChatCompletionNewParams{}
+	(&OpenAIProvider{reasoningEffort: "medium"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffortMedium, params.ReasoningEffort)
+
+	params = openai.ChatCompletionNewParams{}
+	(&OpenAIProvider{reasoningEffort: "max"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffort("max"), params.ReasoningEffort)
+
+	params = openai.ChatCompletionNewParams{
+		Tools: []openai.ChatCompletionToolUnionParam{{}},
+	}
+	(&OpenAIProvider{model: "gpt-6-luna", reasoningEffort: "medium"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffortNone, params.ReasoningEffort, "models that accept none must send none with tools")
+
+	params = openai.ChatCompletionNewParams{
+		Tools: []openai.ChatCompletionToolUnionParam{{}},
+	}
+	(&OpenAIProvider{model: "gpt-6.2-sol", reasoningEffort: "medium"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffortMedium, params.ReasoningEffort, "gpt-6.2-sol rejects none; send configured medium")
+
+	params = openai.ChatCompletionNewParams{
+		Tools: []openai.ChatCompletionToolUnionParam{{}},
+	}
+	(&OpenAIProvider{model: "gpt-4o"}).applyReasoningEffort(&params)
+	assert.Empty(t, params.ReasoningEffort, "non-reasoning models must omit the parameter even with tools")
+}
+
 func TestGetProviderOptions_NilConfig(t *testing.T) {
 	provider := &config.ProviderConfig{
 		Name: "test-provider",

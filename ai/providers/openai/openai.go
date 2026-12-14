@@ -25,6 +25,9 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 		providers.StreamError(onChunk, "query is required")
 		return types.TokenUsage{}
 	}
+	if p.usesResponsesAPI() {
+		return p.sendChatResponses(onChunk, req, kialiInterface, aiStore)
+	}
 
 	ctx := kialiInterface.Request.Context()
 	ptr, sessionID := providers.GetStoreConversation(kialiInterface.Request, &req, aiStore, p.InitializeConversation)
@@ -65,6 +68,7 @@ func (p *OpenAIProvider) SendChat(onChunk func(chunk string), r *http.Request, r
 		ParallelToolCalls: openai.Bool(false),
 		StreamOptions:     openai.ChatCompletionStreamOptionsParam{IncludeUsage: openai.Bool(true)},
 	}
+	p.applyReasoningEffort(&params)
 
 	// streamTurn executes one OpenAI streaming request.
 	// Uses a manual ID-keyed accumulator to handle providers that return parallel
@@ -245,13 +249,15 @@ func (p *OpenAIProvider) ReduceConversation(ctx context.Context, ptr *types.Conv
 		return
 	}
 
-	resp, err := p.client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
+	reduceParams := openai.ChatCompletionNewParams{
 		Model: openai.ChatModel(p.model),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.SystemMessage("You are a technical assistant for Kiali (Istio Service Mesh). Summarize the preceding troubleshooting steps, tool outputs, and user intents into a concise technical summary. Preserve key findings like pod names, error codes, or metrics."),
 			openai.UserMessage(fmt.Sprintf("Summarize the following chat history: %+v", toSummarize)),
 		},
-	})
+	}
+	p.applyReasoningEffort(&reduceParams)
+	resp, err := p.client.Chat.Completions.New(ctx, reduceParams)
 	if err != nil {
 		log.Warningf("[Chat AI] Failed to reduce conversation: %v", err)
 		return // Return original if summary fails
@@ -325,14 +331,15 @@ func enrichAPIError(err error) error {
 	if !errors.As(err, &aerr) {
 		return err
 	}
-	if aerr.Message != "" {
-		return fmt.Errorf("API error %d (%s): %s", aerr.StatusCode, http.StatusText(aerr.StatusCode), aerr.Message)
-	}
-	if aerr.Response != nil && aerr.Response.Body != nil {
+	msg := aerr.Message
+	if msg == "" && aerr.Response != nil && aerr.Response.Body != nil {
 		body, readErr := io.ReadAll(aerr.Response.Body)
 		if readErr == nil && len(body) > 0 {
-			return fmt.Errorf("API error %d (%s): %s", aerr.StatusCode, http.StatusText(aerr.StatusCode), strings.TrimSpace(string(body)))
+			msg = strings.TrimSpace(string(body))
 		}
 	}
-	return err
+	if msg == "" {
+		return err
+	}
+	return fmt.Errorf("API error %d (%s): %s", aerr.StatusCode, http.StatusText(aerr.StatusCode), msg)
 }

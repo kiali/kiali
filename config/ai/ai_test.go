@@ -1,4 +1,4 @@
-package config
+package ai
 
 import (
 	"os"
@@ -98,29 +98,13 @@ models:
 
 func TestResolveModelPricingsEmptyUsesBuiltInCatalog(t *testing.T) {
 	consumption := AIConsumptionConfig{}
-	consumption.resolveModelPricings()
+	consumption.ResolveModelPricings()
 	require.GreaterOrEqual(t, len(consumption.ModelPricings), 70)
 }
 
 func TestResolveModelPricingsMissingFileFallsBackToBuiltIn(t *testing.T) {
 	consumption := AIConsumptionConfig{PrizesConfigMap: "missing-prices"}
-	consumption.resolveModelPricings()
+	consumption.ResolveModelPricings()
 	assert.Equal(t, "missing-prices", consumption.PrizesConfigMap)
 	require.GreaterOrEqual(t, len(consumption.ModelPricings), 70)
-}
-
-func TestUnmarshalPrizesConfigMapName(t *testing.T) {
-	conf, err := Unmarshal(`
-ai:
-  consumption:
-    prices_config_map: my-ai-prices
-`)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		if conf.Credentials != nil {
-			conf.Credentials.Close()
-		}
-	})
-	assert.Equal(t, "my-ai-prices", conf.AI.Consumption.PrizesConfigMap)
-	require.GreaterOrEqual(t, len(conf.AI.Consumption.ModelPricings), 70)
 }

@@ -287,16 +287,6 @@ type Server struct {
 	WriteTimeout   time.Duration `yaml:"write_timeout,omitempty"`
 }
 
-// Credential represents a credential value that may be a literal string or a file path.
-// To resolve the actual credential content, use conf.GetCredential(field).
-// File paths (starting with '/') are read with caching and automatic rotation support.
-type Credential string
-
-// String returns the credential value as a string.
-func (c Credential) String() string {
-	return string(c)
-}
-
 // Auth provides authentication data for external services
 type Auth struct {
 	CAFile             string       `yaml:"ca_file" json:"-"` // Deprecated: CAFile is ignored. Use kiali-cabundle ConfigMap instead.
@@ -952,19 +942,6 @@ type Rate struct {
 	Kind      string      `yaml:"kind,omitempty" json:"kind,omitempty"`
 	Name      string      `yaml:"name,omitempty" json:"name,omitempty"`
 	Tolerance []Tolerance `yaml:"tolerance,omitempty" json:"tolerance"`
-}
-
-// DurationString is a duration expressed as a string (e.g. "5m", "1h") for config and API responses.
-// Use ToDuration() to convert to time.Duration where needed.
-type DurationString string
-
-// ToDuration parses the duration string to time.Duration. Returns an error if the string is empty or invalid.
-func (d DurationString) ToDuration() (time.Duration, error) {
-	s := string(d)
-	if s == "" {
-		return 0, fmt.Errorf("duration string is empty")
-	}
-	return time.ParseDuration(s)
 }
 
 // HealthCompute provides configuration for health pre-computation and caching
@@ -1656,7 +1633,7 @@ func Unmarshal(yamlString string) (conf *Config, err error) {
 	}
 	conf.migrateDeprecatedChatAI(defaultChatAI)
 	conf.warnDeprecatedI18nShowSelector()
-	conf.AI.Consumption.resolveModelPricings()
+	conf.AI.Consumption.ResolveModelPricings()
 
 	// Validate tracing min and max values
 	if conf.KialiFeatureFlags.UIDefaults.Tracing.Limit < 10 || conf.KialiFeatureFlags.UIDefaults.Tracing.Limit > 1000 {

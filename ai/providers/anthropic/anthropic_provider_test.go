@@ -3,11 +3,22 @@ package anthropic_provider
 import (
 	"testing"
 
+	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kiali/kiali/config"
 )
+
+func TestApplyReasoningEffort(t *testing.T) {
+	params := anthropic.MessageNewParams{}
+	(&AnthropicProvider{}).applyReasoningEffort(&params)
+	assert.Empty(t, params.OutputConfig.Effort)
+
+	params = anthropic.MessageNewParams{}
+	(&AnthropicProvider{reasoningEffort: "high"}).applyReasoningEffort(&params)
+	assert.Equal(t, anthropic.OutputConfigEffortHigh, params.OutputConfig.Effort)
+}
 
 func TestGetProviderOptions_NilConfig(t *testing.T) {
 	provider := &config.ProviderConfig{

@@ -12,15 +12,17 @@ import (
 	"github.com/kiali/kiali/ai/providers"
 	"github.com/kiali/kiali/ai/types"
 	"github.com/kiali/kiali/config"
+	aiconfig "github.com/kiali/kiali/config/ai"
 )
 
 // OpenAIProvider implements AIProvider using openai-go.
 type OpenAIProvider struct {
-	client         openai.Client
-	conf           *config.Config
-	model          string
-	providerConfig config.ProviderConfigType
-	providerName   string
+	client          openai.Client
+	conf            *config.Config
+	model           string
+	providerConfig  config.ProviderConfigType
+	providerName    string
+	reasoningEffort string
 }
 
 type BaseURL string
@@ -38,11 +40,12 @@ func NewOpenAIProvider(conf *config.Config, provider *config.ProviderConfig, mod
 	}
 
 	p := &OpenAIProvider{
-		client:         openai.NewClient(opts...),
-		conf:           conf,
-		model:          model.Model,
-		providerConfig: provider.Config,
-		providerName:   provider.Name,
+		client:          openai.NewClient(opts...),
+		conf:            conf,
+		model:           model.Model,
+		providerConfig:  provider.Config,
+		providerName:    provider.Name,
+		reasoningEffort: model.ReasoningEffort,
 	}
 	providers.LogFilteredDefaultTools(p.GetName(), conf, provider.Name)
 	return p, nil
@@ -130,4 +133,20 @@ func (p *OpenAIProvider) TransformToolCallToToolsProcessor(toolCall any) ([]type
 		}
 	}
 	return tools, toolNames, nil
+}
+
+func (p *OpenAIProvider) applyReasoningEffort(params *openai.ChatCompletionNewParams) {
+	if p == nil || params == nil {
+		return
+	}
+	// GPT-6* chat uses the Responses API. Remaining Chat Completions models that
+	// accept none still need none when tools are attached (e.g. some gpt-5.1 paths).
+	if len(params.Tools) > 0 && aiconfig.AcceptsReasoningEffort(aiconfig.OpenAIProvider, p.model, "none") {
+		params.ReasoningEffort = openai.ReasoningEffortNone
+		return
+	}
+	if p.reasoningEffort == "" {
+		return
+	}
+	params.ReasoningEffort = openai.ReasoningEffort(p.reasoningEffort)
 }

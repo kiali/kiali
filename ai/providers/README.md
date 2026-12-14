@@ -4,6 +4,7 @@ Kiali AI providers are configured under `ai.chat.providers` in `config/config.go
 (Kiali CR `spec.ai.chat.providers`). Each provider defines a `type`, a `config` mode,
 a default model, and a list of models with credentials. Only enabled providers/models
 are used. The deprecated top-level `chat_ai` setting is migrated to `ai.chat`.
+`reasoning_effort` is documented in [Provider and model compatibility](../providers-model-compatibility.md).
 
 ## Available providers
 
@@ -35,6 +36,7 @@ These fields apply to all OpenAI config modes:
   - `enabled`: Enable/disable the model.
   - `endpoint`: Optional base URL override (required for Azure).
   - `key`: Optional per-model key override.
+  - `reasoning_effort`: Optional. Empty omits the parameter. Checked against the OpenAI model id.
 
 #### Config mode: `default`
 
@@ -104,6 +106,7 @@ These fields apply to the Google provider:
   - `model`: Provider-specific model identifier (sent to the API).
   - `enabled`: Enable/disable the model.
   - `key`: Optional per-model key override.
+  - `reasoning_effort`: Optional. Empty omits the parameter. Mapped to `thinkingConfig.thinkingLevel`. Gemini 2.5 does not accept it.
 
 #### Config mode: `gemini` (or `default`)
 
