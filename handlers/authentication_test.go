@@ -297,6 +297,9 @@ type fakeAuthController struct {
 	sessions     authentication.UserSessions
 	err          error
 	terminateErr error
+	// validatedUser, when set, simulates a real controller setting the
+	// Kiali-User header from a verified identity during ValidateSession.
+	validatedUser string
 }
 
 func (f *fakeAuthController) Authenticate(r *http.Request, w http.ResponseWriter) (*authentication.UserSessionData, error) {
@@ -308,6 +311,9 @@ func (f *fakeAuthController) TerminateSession(r *http.Request, w http.ResponseWr
 }
 
 func (f *fakeAuthController) ValidateSession(r *http.Request, w http.ResponseWriter) (authentication.UserSessions, error) {
+	if f.validatedUser != "" {
+		r.Header.Set("Kiali-User", f.validatedUser)
+	}
 	return f.sessions, f.err
 }
 
@@ -517,6 +523,108 @@ func TestHandleStripsImpersonationHeadersForOpenShift(t *testing.T) {
 	require.Empty(capturedHeaders.Get("Impersonate-User"), "Impersonate-User should be stripped")
 	require.Empty(capturedHeaders.Get("Impersonate-Group"), "Impersonate-Group should be stripped")
 	require.Empty(capturedHeaders.Get("Impersonate-Extra-Scopes"), "Impersonate-Extra-* should be stripped")
+}
+
+// TestHandleStripsClientSuppliedKialiUserHeader ensures the authentication
+// middleware never lets a client-supplied Kiali-User header reach the API
+// handlers, regardless of the auth strategy. Kiali-User is a server-internal
+// header set from verified identities; a client-supplied copy could otherwise
+// spoof the user for audit logging and AI access control.
+func TestHandleStripsClientSuppliedKialiUserHeader(t *testing.T) {
+	for _, strategy := range []string{
+		config.AuthStrategyToken,
+		config.AuthStrategyOpenId,
+		config.AuthStrategyOpenshift,
+		config.AuthStrategyHeader,
+	} {
+		t.Run(strategy, func(t *testing.T) {
+			require := require.New(t)
+
+			conf := config.NewConfig()
+			conf.Auth.Strategy = strategy
+			conf.KubernetesConfig.ClusterName = "test-cluster"
+			conf.LoginToken.SigningKey = config.Credential(util.RandomString(16))
+
+			var capturedKialiUser string
+			nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				capturedKialiUser = r.Header.Get("Kiali-User")
+				w.WriteHeader(http.StatusOK)
+			})
+
+			authController := &fakeAuthController{
+				sessions: authentication.UserSessions{
+					"test-cluster": &authentication.UserSessionData{
+						AuthInfo:  &api.AuthInfo{Token: "sa-token"},
+						ExpiresOn: time.Now().Add(time.Hour),
+						Username:  "testuser",
+					},
+				},
+			}
+
+			handler := NewAuthenticationHandler(
+				conf,
+				authController,
+				kubetest.NewFakeK8sClient(),
+				nil,
+				map[string]kubernetes.ClientInterface{},
+			)
+
+			r := httptest.NewRequest("GET", "/api/namespaces", nil)
+			r.Header.Set("Kiali-User", "spoofed-user")
+			w := httptest.NewRecorder()
+
+			handler.Handle(nextHandler).ServeHTTP(w, r)
+
+			require.Equal(http.StatusOK, w.Code)
+			require.Empty(capturedKialiUser, "client-supplied Kiali-User must not reach the next handler")
+		})
+	}
+}
+
+// TestHandlePreservesKialiUserSetDuringValidation ensures the strip happens
+// before session validation runs: a Kiali-User header legitimately set by an
+// auth controller from a verified identity must still reach the next handler.
+func TestHandlePreservesKialiUserSetDuringValidation(t *testing.T) {
+	require := require.New(t)
+
+	conf := config.NewConfig()
+	conf.Auth.Strategy = config.AuthStrategyHeader
+	conf.KubernetesConfig.ClusterName = "test-cluster"
+	conf.LoginToken.SigningKey = config.Credential(util.RandomString(16))
+
+	var capturedKialiUser string
+	nextHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedKialiUser = r.Header.Get("Kiali-User")
+		w.WriteHeader(http.StatusOK)
+	})
+
+	authController := &fakeAuthController{
+		validatedUser: "verified-user",
+		sessions: authentication.UserSessions{
+			"test-cluster": &authentication.UserSessionData{
+				AuthInfo:  &api.AuthInfo{Token: "sa-token"},
+				ExpiresOn: time.Now().Add(time.Hour),
+				Username:  "testuser",
+			},
+		},
+	}
+
+	handler := NewAuthenticationHandler(
+		conf,
+		authController,
+		kubetest.NewFakeK8sClient(),
+		nil,
+		map[string]kubernetes.ClientInterface{},
+	)
+
+	r := httptest.NewRequest("GET", "/api/namespaces", nil)
+	r.Header.Set("Kiali-User", "spoofed-user")
+	w := httptest.NewRecorder()
+
+	handler.Handle(nextHandler).ServeHTTP(w, r)
+
+	require.Equal(http.StatusOK, w.Code)
+	require.Equal("verified-user", capturedKialiUser, "verified identity set during validation must survive the strip")
 }
 
 func TestLogoutHandlerReturnsRedirectWhenControllerReturnsLogoutRedirect(t *testing.T) {
