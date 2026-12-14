@@ -386,7 +386,17 @@ func resolveChatAIUsername(r *http.Request, conf *config.Config, fallbackUserID 
 	if clusterAuth.Username != "" {
 		return clusterAuth.Username
 	}
-	return subjectFromK8sToken(clusterAuth.Token)
+	// The header strategy grants sessions without validating the token, so its
+	// JWT sub cannot be trusted (subjectFromK8sToken does not verify signatures).
+	// The other strategies validate the token against the cluster API in
+	// ValidateSession before handlers run, which makes the sub trustworthy by
+	// the time we get here.
+	if conf.Auth.Strategy != config.AuthStrategyHeader {
+		if sub := subjectFromK8sToken(clusterAuth.Token); sub != "" {
+			return sub
+		}
+	}
+	return ""
 }
 
 // subjectFromK8sToken reads the JWT "sub" claim and strips the Kubernetes
