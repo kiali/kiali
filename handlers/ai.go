@@ -526,8 +526,15 @@ func resolveChatAIUsername(r *http.Request, conf *config.Config, fallbackUserID 
 	if clusterAuth.Username != "" {
 		return clusterAuth.Username
 	}
-	if sub := subjectFromK8sToken(clusterAuth.Token); sub != "" {
-		return sub
+	// The header strategy grants sessions without validating the token, so its
+	// JWT sub cannot be trusted (subjectFromK8sToken does not verify signatures).
+	// The other strategies validate the token against the cluster API in
+	// ValidateSession before handlers run, which makes the sub trustworthy by
+	// the time we get here.
+	if conf.Auth.Strategy != config.AuthStrategyHeader {
+		if sub := subjectFromK8sToken(clusterAuth.Token); sub != "" {
+			return sub
+		}
 	}
 	// Use ClusterName as-is so it matches the authInfo / client-factory key
 	// (empty in tests; production resolves it before handlers run).
