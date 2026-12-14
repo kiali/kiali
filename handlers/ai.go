@@ -222,6 +222,16 @@ func ChatAI(
 			return
 		}
 
+		// AI budgets are enforced per user. A request whose identity could not
+		// be resolved matches no budget, so when budgets are configured it must
+		// be denied rather than allowed to proceed unbudgeted (fail-closed).
+		// This only applies while budget enforcement is active; without metrics
+		// budgets are not enforced at all.
+		if conf.AI.Metrics && len(conf.AI.Consumption.Budgets) > 0 && username == "" {
+			RespondWithError(w, http.StatusForbidden, "Unable to determine your user identity for AI budget enforcement")
+			return
+		}
+
 		sessionID := resolveChatAISessionID(r, conf, username)
 
 		if conf.AI.Metrics {
@@ -386,7 +396,17 @@ func resolveChatAIUsername(r *http.Request, conf *config.Config, fallbackUserID 
 	if clusterAuth.Username != "" {
 		return clusterAuth.Username
 	}
-	return subjectFromK8sToken(clusterAuth.Token)
+	// The header strategy grants sessions without validating the token, so its
+	// JWT sub cannot be trusted (subjectFromK8sToken does not verify signatures).
+	// The other strategies validate the token against the cluster API in
+	// ValidateSession before handlers run, which makes the sub trustworthy by
+	// the time we get here.
+	if conf.Auth.Strategy != config.AuthStrategyHeader {
+		if sub := subjectFromK8sToken(clusterAuth.Token); sub != "" {
+			return sub
+		}
+	}
+	return ""
 }
 
 // subjectFromK8sToken reads the JWT "sub" claim and strips the Kubernetes
