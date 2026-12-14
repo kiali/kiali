@@ -148,6 +148,11 @@ func (c headerAuthController) ValidateSession(r *http.Request, w http.ResponseWr
 	if err == nil {
 		r.Header.Set("Kiali-User", strings.TrimPrefix(tokenSubject, "system:serviceaccount:"))
 	} else {
+		// The identity could not be verified. Delete any client-supplied
+		// Kiali-User header rather than trusting it, so consumers of the
+		// header (audit logging, AI access control) resolve no identity
+		// instead of a client-asserted one.
+		r.Header.Del("Kiali-User")
 		log.Warningf("Could not verify token subject for audit header [client: %s]: %v", r.RemoteAddr, err)
 	}
 
