@@ -75,6 +75,12 @@ func NewAuthenticationHandler(
 
 func (aHandler *AuthenticationHandler) Handle(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Defense-in-depth: the Kiali-User header is server-internal; it is set
+		// by the auth controllers from verified identities. Strip any
+		// client-supplied copy so it can never be used to spoof a user for
+		// audit logging or AI feature access control.
+		r.Header.Del("Kiali-User")
+
 		// Defense-in-depth: strip user-supplied impersonation headers for all
 		// strategies except header, where a trusted proxy provides them.
 		if aHandler.conf.Auth.Strategy != config.AuthStrategyHeader {
