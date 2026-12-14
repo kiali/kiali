@@ -4,7 +4,7 @@ import { coreCachingOnly } from '../../utils/suite-tags';
 
 test.describe('Workload details graph core-caching', () => {
   test.beforeEach(async ({ workloadDetailsPage }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await workloadDetailsPage.open('bookinfo', 'details-v1');
   });
 

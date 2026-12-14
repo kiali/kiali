@@ -1,34 +1,27 @@
-import { test } from '../../fixtures/kialiFixtures';
 import { ensureDemoApp } from '../../utils/demoApps';
-import { useBookinfoRoutingLockPerTest } from '../../utils/bookinfoRoutingLock';
+import { bookinfoRoutingTest } from '../../utils/bookinfoRoutingLock';
 import {
   deleteBookinfoReviewsGateway,
   deleteBookinfoReviewsTrafficRouting,
   waitForK8sGateway
 } from '../../utils/istioConfigResources';
-import { isGatewayApiEnabled } from '../../utils/kialiConfig';
 import { expectEditorMatchesRegex } from '../../utils/monacoEditor';
 import { core2 } from '../../utils/suite-tags';
 
 const namespace = 'bookinfo';
 const service = 'reviews';
 
+const test = bookinfoRoutingTest({ requireGatewayApi: true });
+
 /**
  * HTTP and GRPC routing wizards share bookinfo/reviews and must not run in parallel.
- * Keep them in this single serial file; lock is per-test via useBookinfoRoutingLockPerTest().
+ * Keep them in this single serial file; the Bookinfo fixture locks each test.
  */
 test.describe.serial('Service Details Wizard: K8s Routing', () => {
   test.describe.configure({ timeout: 180_000 });
 
-  useBookinfoRoutingLockPerTest();
-
-  test.beforeAll(() => {
-    deleteBookinfoReviewsTrafficRouting();
-    ensureDemoApp('bookinfo');
-  });
-
-  test.beforeEach(async ({ request }) => {
-    test.skip(!(await isGatewayApiEnabled(request)), 'Gateway API is not enabled');
+  test.beforeAll(async () => {
+    await ensureDemoApp('bookinfo', async () => deleteBookinfoReviewsTrafficRouting());
   });
 
   test('Create a K8s HTTP Routing scenario', core2, async ({ serviceDetailsPage, k8sRoutingWizardPage }) => {

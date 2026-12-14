@@ -10,7 +10,7 @@ test.describe('Waypoint tracing workload logs', () => {
   test.describe.configure({ timeout: 240_000 });
 
   test('The log pane of the logs tab should show spans', waypointTracingOnly, async ({ page, workloadDetailsPage }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await workloadDetailsPage.openLogsTab('bookinfo', 'ratings-v1');
     await enableSpansInLogs(page);
     await expectLogPaneShowsSpans(page);

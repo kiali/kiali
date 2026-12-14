@@ -75,7 +75,7 @@ test.describe('Ambient mesh', () => {
   });
 
   test('Out of mesh', ambientOnly, async ({ workloadsPage }) => {
-    ensureDemoApp('sleep');
+    await ensureDemoApp('sleep');
     await workloadsPage.openListWithNamespace('sleep');
     await workloadsPage.expectTextInTable('Out of mesh');
   });

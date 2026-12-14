@@ -5,10 +5,10 @@ import { isOfflineProject } from '../../utils/projects';
 import { core2AndOffline, coreCachingAndOffline } from '../../utils/suite-tags';
 
 test.describe('Workload logs tab core-caching', () => {
-  test.beforeEach(() => {
+  test.beforeEach(async () => {
     // Offline runs serve bookinfo from the must-gather; there may be no cluster to install into.
     if (!isOfflineProject(test.info())) {
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
     }
   });
 

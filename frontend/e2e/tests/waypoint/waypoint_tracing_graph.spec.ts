@@ -11,7 +11,7 @@ test.describe('Waypoint tracing graph side panel', () => {
   test.describe.configure({ timeout: 240_000 });
 
   test('Traces tab contains traces', waypointTracingOnly, async ({ graphPage, page }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await graphPage.graphNamespaces('bookinfo');
     await graphPage.clickGraphNode('reviews', 'service');
     await expect(page.locator('#pfbadge-S')).toBeVisible();

@@ -5,7 +5,7 @@ import { coreCachingOnly } from '../../utils/suite-tags';
 
 test.describe('Service details core-caching', () => {
   test.beforeEach(async ({ serviceDetailsPage }) => {
-    ensureDemoApp('bookinfo');
+    await ensureDemoApp('bookinfo');
     await serviceDetailsPage.open('bookinfo', 'productpage');
   });
 

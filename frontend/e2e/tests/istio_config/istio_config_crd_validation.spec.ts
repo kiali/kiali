@@ -1,5 +1,6 @@
 import { test } from '../../fixtures/kialiFixtures';
 import { crdResourceName } from '../../utils/crdValidationTest';
+import { bookinfoRoutingTest } from '../../utils/bookinfoRoutingLock';
 import { ensureDemoApp } from '../../utils/demoApps';
 import { ensureGatewayApiCrds, isGatewayApiCrdInstalled } from '../../utils/gatewayApi';
 import { isGatewayApiEnabled } from '../../utils/kialiConfig';
@@ -52,12 +53,14 @@ function requireGatewayApiCrds(): void {
   test.skip(true, 'Gateway API CRDs were installed during this run; restart Kiali and re-run');
 }
 
+const bookinfoTest = bookinfoRoutingTest();
+
 test.describe('Istio Config CRD validation', () => {
   test.describe.configure({ timeout: 180_000 });
 
-  test.afterAll(() => {
+  test.afterAll(async () => {
     cleanSleepMtlsTestResources();
-    cleanIstioSystemTestResources();
+    await cleanIstioSystemTestResources();
   });
 
   test.describe('parallel', () => {
@@ -72,7 +75,7 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA0101 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       applyAuthorizationPolicy(name, 'bookinfo');
       patchAuthorizationPolicyFromSourceNamespace(name, 'bookinfo', 'bar');
 
@@ -86,7 +89,7 @@ test.describe('Istio Config CRD validation', () => {
     test('KIA0102 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const apName = crdResourceName(testInfo, 'foo');
       const drName = crdResourceName(testInfo, 'enable-mtls');
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       applyDestinationRule(drName, 'bookinfo', '*.bookinfo.svc.cluster.local');
       applyAuthorizationPolicy(apName, 'bookinfo');
       patchAuthorizationPolicyToOperationMethod(apName, 'bookinfo', 'non-fully-qualified-grpc');
@@ -101,7 +104,7 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA0106 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       applyAuthorizationPolicy(name, 'bookinfo');
       patchAuthorizationPolicyFromSourcePrincipal(name, 'bookinfo', 'cluster.local/ns/bookinfo/sa/sleep');
 
@@ -115,8 +118,8 @@ test.describe('Istio Config CRD validation', () => {
     test('KIA0201 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const foo = crdResourceName(testInfo, 'foo');
       const bar = crdResourceName(testInfo, 'bar');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyDestinationRule(foo, 'sleep', 'sleep');
       patchDestinationRuleSubset(foo, 'sleep', 'mysubset', 'version=v1');
       applyDestinationRule(bar, 'sleep', 'sleep');
@@ -133,8 +136,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA0202 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyDestinationRule(name, 'sleep', 'nonexistent');
 
       await istioConfigPage.open();
@@ -147,8 +150,8 @@ test.describe('Istio Config CRD validation', () => {
     test('KIA0203 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const drName = crdResourceName(testInfo, 'foo');
       const vsName = crdResourceName(testInfo, 'foo-route');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyDestinationRule(drName, 'sleep', 'sleep');
       patchDestinationRuleSubset(drName, 'sleep', 'v1', 'version=v1');
       applyVirtualServiceWithSubset(vsName, 'sleep', 'foo-route', 'sleep', 'v1');
@@ -162,8 +165,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA0209 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyDestinationRule(name, 'sleep', '*.sleep.svc.cluster.local');
       patchDestinationRuleSubset(name, 'sleep', 'v1', '');
 
@@ -175,8 +178,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA0301 wildcard validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyIstioGateway(name, 'bookinfo', 'productpage.local', 80, 'app=productpage');
       applyIstioGateway(name, 'sleep', '*', 80, 'app=productpage');
 
@@ -190,8 +193,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA0301 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyIstioGateway(name, 'bookinfo', 'productpage.local', 80, 'app=productpage');
       applyIstioGateway(name, 'sleep', 'productpage.local', 80, 'app=productpage');
 
@@ -205,8 +208,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA0302 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyIstioGateway(name, 'sleep', 'foo.local', 80, 'app=foo');
 
       await istioConfigPage.open();
@@ -217,8 +220,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA1004 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applySidecar(name, 'sleep', 'sleep/foo.sleep.svc.cluster.local');
       patchSidecarWorkloadSelector(name, 'sleep', 'app=sleep');
 
@@ -230,8 +233,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA1101 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyVirtualService(name, 'sleep', 'foo-route', 'foo');
 
       await istioConfigPage.open();
@@ -242,8 +245,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA1102 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       deleteIstioGateway(name, 'sleep');
       deleteIstioConfig('DestinationRule', name, 'sleep');
       applyVirtualService(name, 'sleep', 'foo-route', 'sleep');
@@ -260,8 +263,8 @@ test.describe('Istio Config CRD validation', () => {
     test('VirtualService references to Gateway', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const gwName = crdResourceName(testInfo, 'foo');
       const vsName = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyIstioGateway(gwName, 'bookinfo', 'productpage.local', 80, 'app=productpage');
       applyVirtualService(vsName, 'sleep', 'foo-route', 'sleep');
       patchVirtualServiceHosts(vsName, 'sleep', 'sleep');
@@ -276,8 +279,8 @@ test.describe('Istio Config CRD validation', () => {
 
     test('KIA1104 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyVirtualService(name, 'sleep', 'foo-route', 'sleep');
       patchVirtualServiceRouteWeight(name, 'sleep', 10);
 
@@ -290,8 +293,8 @@ test.describe('Istio Config CRD validation', () => {
     test('KIA1105 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const vsName = crdResourceName(testInfo, 'foo');
       const drName = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyVirtualServiceWithSubset(vsName, 'sleep', 'foo-route', 'sleep', 'v1');
       patchVirtualServiceRouteWeight(vsName, 'sleep', 50);
       patchVirtualServiceAdditionalDestination(vsName, 'sleep', 'sleep', 'v1', 50);
@@ -311,8 +314,8 @@ test.describe('Istio Config CRD validation', () => {
       async ({ istioConfigPage, page }, testInfo) => {
         const vsName = crdResourceName(testInfo, 'bar');
         const drName = crdResourceName(testInfo, 'bar');
-        ensureDemoApp('bookinfo');
-        ensureDemoApp('sleep');
+        await ensureDemoApp('bookinfo');
+        await ensureDemoApp('sleep');
         applyVirtualServiceWithSubset(vsName, 'sleep', 'bar-route', 'sleep', 'v1');
         patchVirtualServiceRouteWeight(vsName, 'sleep', 50);
         patchVirtualServiceAdditionalDestination(vsName, 'sleep', 'sleep', 'v1', 50);
@@ -333,8 +336,8 @@ test.describe('Istio Config CRD validation', () => {
     test('KIA1106 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const foo = crdResourceName(testInfo, 'foo');
       const bar = crdResourceName(testInfo, 'bar');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyVirtualService(foo, 'sleep', 'foo-route', 'sleep');
       patchVirtualServiceHosts(foo, 'sleep', 'sleep');
       applyVirtualService(bar, 'sleep', 'bar-route', 'sleep');
@@ -352,8 +355,8 @@ test.describe('Istio Config CRD validation', () => {
       const name = crdResourceName(testInfo, 'foo');
       // Unique host avoids false "success" when parallel tests create a DR with subset v1 for "sleep".
       const routeHost = crdResourceName(testInfo, 'missing-host');
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       applyVirtualServiceWithSubset(name, 'sleep', 'foo-route', routeHost, 'v1');
       deleteIstioConfig('DestinationRule', name, 'sleep');
       deleteIstioGateway(name, 'sleep');
@@ -373,7 +376,7 @@ test.describe('Istio Config CRD validation', () => {
 
       const foo = crdResourceName(testInfo, 'foo');
       const bar = crdResourceName(testInfo, 'bar');
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       deleteK8sGateway(foo, 'bookinfo');
       deleteK8sGateway(bar, 'bookinfo');
       applyK8sGateway(foo, 'bookinfo', 'google.com', 'HTTP', '80', 'istio');
@@ -397,7 +400,7 @@ test.describe('Istio Config CRD validation', () => {
       requireGatewayApiCrds();
 
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       deleteK8sGateway(name, 'bookinfo');
       applyK8sGateway(name, 'bookinfo', 'google.com', 'HTTP', '80', 'nonexistentname');
 
@@ -415,7 +418,7 @@ test.describe('Istio Config CRD validation', () => {
       requireGatewayApiCrds();
 
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
+      await ensureDemoApp('bookinfo');
       deleteK8sReferenceGrant(name, 'bookinfo');
       applyK8sReferenceGrant(name, 'bookinfo', 'nonexistent');
 
@@ -432,8 +435,8 @@ test.describe('Istio Config CRD validation', () => {
     test.describe.configure({ mode: 'serial' });
 
     test.beforeAll(async ({ request }) => {
-      ensureDemoApp('bookinfo');
-      ensureDemoApp('sleep');
+      await ensureDemoApp('bookinfo');
+      await ensureDemoApp('sleep');
       // ensureDemoApp proves the namespace exists in the cluster, not that
       // Kiali's cached namespace list includes it yet.
       await waitForNamespaceListed(request, 'sleep');
@@ -445,12 +448,12 @@ test.describe('Istio Config CRD validation', () => {
     });
 
     // Alpha/beta rollout only after KIA0208/KIA0506/KIA1006 (namespace cleanup gate).
-    test.afterEach(({ page }, testInfo) => {
+    test.afterEach(async ({ page }, testInfo) => {
       void page;
       cleanSleepMtlsTestResources();
       cleanIstioSystemMeshResources();
       if (/KIA0208|KIA0506|KIA1006/.test(testInfo.title)) {
-        restartAlphaBetaEnvoyConfig();
+        await restartAlphaBetaEnvoyConfig();
       }
     });
 
@@ -522,22 +525,21 @@ test.describe('Istio Config CRD validation', () => {
   });
 
   // Deletes the bookinfo demo VirtualService — must not run concurrently with other bookinfo tests.
-  test.describe('bookinfo networking', () => {
-    test.describe.configure({ mode: 'serial' });
+  bookinfoTest.describe('bookinfo networking', () => {
+    bookinfoTest.describe.configure({ mode: 'serial' });
 
     // The test deletes the demo VirtualService up front. Restore it in afterEach so a failed
     // assertion cannot leak the deletion: Jenkins runs every suite sequentially against one
     // cluster, and all later suites would run without bookinfo traffic.
-    test.afterEach(({ page }, testInfo) => {
+    bookinfoTest.afterEach(async ({ page }, testInfo) => {
       // Playwright requires the first hook argument to be a destructuring pattern.
       void page;
       deleteIstioConfig('AuthorizationPolicy', crdResourceName(testInfo, 'foo'), 'bookinfo');
-      restoreBookinfoNetworking();
+      await restoreBookinfoNetworking();
     });
 
-    test('KIA0104 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
+    bookinfoTest('KIA0104 validation', crdValidationOnly, async ({ istioConfigPage, page }, testInfo) => {
       const name = crdResourceName(testInfo, 'foo');
-      ensureDemoApp('bookinfo');
       deleteIstioConfig('VirtualService', 'bookinfo', 'bookinfo');
       applyAuthorizationPolicy(name, 'bookinfo');
       // Single-dot hosts whose suffix is not a known namespace are treated as HTTP Host
