@@ -8,6 +8,7 @@ import { acquireWorkerLock, withSetupTime } from './workerLock';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 const HACK_ISTIO = path.join(REPO_ROOT, 'hack/istio');
+const SUPERVISOR = path.join(__dirname, 'demo-installer-supervisor.mjs');
 
 export type DemoApp = 'bookinfo' | 'error-rates' | 'sleep' | 'loggers';
 
@@ -74,15 +75,22 @@ const INSTALL_BUDGET = 2 * SCRIPT_TIMEOUT + 2 * NAMESPACE_WAIT_TIMEOUT + ARCH_TI
 const INSTALL_LOCK_TIMEOUT = INSTALL_BUDGET + 5_000;
 const DEMO_LOCK_TIMEOUT = 5 * 60_000;
 
-// Kill the process group too, since the scripts can start children that mutate
-// the cluster. Keep holding the installer lock until the script closes.
+// Run every installer script through the demo-installer supervisor. The
+// supervisor — not this worker — owns the installer lock for the script's
+// lifetime, so a killed worker cannot release the lock while the script
+// still runs. The group kill below still reaches the whole script tree,
+// because the supervisor and the script share a process group.
 async function runInstaller(script: string, args: string[], timeout: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(path.join(HACK_ISTIO, script), args, {
-      cwd: REPO_ROOT,
-      detached: true,
-      stdio: 'inherit'
-    });
+    const child = spawn(
+      process.execPath,
+      [SUPERVISOR, String(timeout), '--', path.join(HACK_ISTIO, script), ...args],
+      {
+        cwd: REPO_ROOT,
+        detached: true,
+        stdio: 'inherit'
+      }
+    );
     let expired = false;
     const stop = (): void => {
       if (child.pid) {
@@ -148,9 +156,17 @@ async function getNodeArchitecture(): Promise<string> {
   return arch;
 }
 
+// --ignore-not-found does not suppress Forbidden: a restricted test account
+// can install the demo yet be unable to read cluster-scoped CRDs or Kiali CRs
+// across namespaces. Treat a failed discovery as "no Kiali CR" so the
+// workload-readiness check stays in charge instead of failing the repair.
 async function hasKialiCr(): Promise<boolean> {
-  const crd = await runKubectl(['get', 'crd', 'kialis.kiali.io', '--ignore-not-found', '-o', 'name']);
-  return Boolean(crd && (await runKubectl(['get', 'kiali', '--all-namespaces', '-o', 'name'])));
+  try {
+    const crd = await runKubectl(['get', 'crd', 'kialis.kiali.io', '--ignore-not-found', '-o', 'name']);
+    return Boolean(crd && (await runKubectl(['get', 'kiali', '--all-namespaces', '-o', 'name'])));
+  } catch {
+    return false;
+  }
 }
 
 async function installDemoApp(demoapp: DemoApp): Promise<void> {
