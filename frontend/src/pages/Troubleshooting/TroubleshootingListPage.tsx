@@ -16,7 +16,7 @@ import {
 import { ActionsColumn, SortByDirection } from '@patternfly/react-table';
 import type { IAction } from '@patternfly/react-table';
 import { ChatAIActions } from 'actions/ChatAIActions';
-import { HistoryManager, URLParam } from 'app/History';
+import { URLParam } from 'app/History';
 import { DefaultSecondaryMasthead } from 'components/DefaultSecondaryMasthead/DefaultSecondaryMasthead';
 import { getFiltersFromURL, runFilters, setFiltersToURL } from 'components/FilterList/FilterHelper';
 import type { ActiveFiltersInfo } from 'types/Filters';
@@ -35,7 +35,7 @@ import { useKialiDispatch, useKialiSelector } from 'hooks/redux';
 import { syncManagedListColumnsFromURL } from 'hooks/useManagedListColumns';
 import * as React from 'react';
 import { useStore } from 'react-redux';
-import { useLocation, useNavigationType } from 'react-router';
+import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { loadTroubleshootingScan } from 'services/AiTroubleshooting';
 import type { KialiAppState } from 'store/Store';
 import { kialiStyle } from 'styles/StyleUtils';
@@ -91,7 +91,8 @@ export const TroubleshootingListPage: React.FC = () => {
   const { t } = useKialiTranslation();
   const dispatch = useKialiDispatch();
   const store = useStore<KialiAppState>();
-  const { key, search } = useLocation();
+  const { key, pathname, search } = useLocation();
+  const navigate = useNavigate();
   const navigationType = useNavigationType();
   const loaded = useManualRefreshState();
   const { lastRefreshAt, refreshInterval } = useRefreshInterval();
@@ -463,11 +464,17 @@ export const TroubleshootingListPage: React.FC = () => {
                 isChecked={showIgnored}
                 label={t('Show only Hidden ({{count}})', { count: hiddenRows.length })}
                 onChange={(_event, checked) => {
+                  // Use the ambient React Router navigate (Console in OSSMC, Kiali
+                  // standalone otherwise). HistoryManager's separate createBrowserRouter
+                  // does not update Console's useLocation, so the switch looked stuck.
+                  const next = new URLSearchParams(search);
                   if (checked) {
-                    HistoryManager.setParam(URLParam.SHOW_IGNORED, 'true');
+                    next.set(URLParam.SHOW_IGNORED, 'true');
                   } else {
-                    HistoryManager.deleteParam(URLParam.SHOW_IGNORED);
+                    next.delete(URLParam.SHOW_IGNORED);
                   }
+                  const query = next.toString();
+                  navigate({ pathname, search: query ? `?${query}` : '' }, { replace: true });
                 }}
               />
             </div>

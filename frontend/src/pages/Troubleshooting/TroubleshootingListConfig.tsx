@@ -193,7 +193,7 @@ const renderSeverity = (item: TroubleshootingListItem): React.JSX.Element => {
   const label = troubleshootingSeverityLabels()[severity ?? ''] ?? severity ?? t('Unknown');
 
   return (
-    <Td dataLabel={t('Severity')} style={{ verticalAlign: 'middle' }}>
+    <Td dataLabel={t('Severity')} key={`VirtualItem_Severity_${item.rowKey}`} style={{ verticalAlign: 'middle' }}>
       <span className={resourceStyle}>
         {severity === 'critical' && <KialiIcon.ExclamationCircle status="danger" />}
         {severity === 'warning' && <KialiIcon.ExclamationTriangle status="warning" />}
@@ -216,7 +216,7 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
     name: 'Category',
     param: 'category',
     renderer: (item: TroubleshootingListItem): React.JSX.Element => (
-      <Td dataLabel={t('Category')} style={{ verticalAlign: 'middle' }}>
+      <Td dataLabel={t('Category')} key={`VirtualItem_Category_${item.rowKey}`} style={{ verticalAlign: 'middle' }}>
         {troubleshootingCategoryLabels()[item.problem.category] ?? item.problem.category}
       </Td>
     ),
@@ -230,7 +230,7 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
     renderer: (item: TroubleshootingListItem): React.JSX.Element => {
       const cluster = item.problem.cluster || homeCluster?.name;
       return (
-        <Td dataLabel={t('Cluster')} style={{ verticalAlign: 'middle' }}>
+        <Td dataLabel={t('Cluster')} key={`VirtualItem_Cluster_${item.rowKey}`} style={{ verticalAlign: 'middle' }}>
           {cluster ? (
             <span className={resourceStyle}>
               <PFBadge badge={PFBadges.Cluster} size="sm" />
@@ -253,7 +253,7 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
       const namespace = item.problem.namespace || item.target.namespace;
       const cluster = item.problem.cluster || homeCluster?.name;
       return (
-        <Td dataLabel={t('Namespace')} style={{ verticalAlign: 'middle' }}>
+        <Td dataLabel={t('Namespace')} key={`VirtualItem_Namespace_${item.rowKey}`} style={{ verticalAlign: 'middle' }}>
           {namespace ? (
             <KialiLink
               dataTest="troubleshooting-list-namespace-link"
@@ -275,7 +275,7 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
     name: 'Resource',
     param: 'resource',
     renderer: (item: TroubleshootingListItem): React.JSX.Element => (
-      <Td dataLabel={t('Resource')} style={{ verticalAlign: 'middle' }}>
+      <Td dataLabel={t('Resource')} key={`VirtualItem_Resource_${item.rowKey}`} style={{ verticalAlign: 'middle' }}>
         <FindingResource item={item} />
       </Td>
     ),
@@ -285,10 +285,16 @@ const columns: ResourceType<TroubleshootingListItem>[] = [
   {
     name: 'Problem',
     param: 'problem',
-    renderer: ({ problem }: TroubleshootingListItem): React.JSX.Element => {
+    renderer: (item: TroubleshootingListItem): React.JSX.Element => {
+      const { problem } = item;
       const headline = truncateLongHashes(problem.title || problem.problem);
       return (
-        <Td className={problemCellStyle} dataLabel={t('Problem')} style={{ verticalAlign: 'middle' }}>
+        <Td
+          className={problemCellStyle}
+          dataLabel={t('Problem')}
+          key={`VirtualItem_Problem_${item.rowKey}`}
+          style={{ verticalAlign: 'middle' }}
+        >
           <div className={problemRowStyle}>
             <span>{headline}</span>
             <FindingDetails problem={problem} />
