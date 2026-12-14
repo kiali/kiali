@@ -3088,3 +3088,158 @@ func TestChatAI_TokenAuthAllowlistStillAcceptsJwtSubUser(t *testing.T) {
 	assert.NotEqual(t, http.StatusForbidden, resp.StatusCode,
 		"a validated JWT sub identity must still pass the ChatAI allowlist")
 }
+
+// TestChatAI_BudgetsRequireResolvedIdentity ensures that when per-user AI
+// budgets are configured, a chat request whose identity cannot be resolved
+// is denied instead of proceeding unbudgeted. Under header auth an
+// unverified token resolves no identity, and an empty username matches no
+// budget, so without this check the request would bypass budget enforcement
+// entirely.
+func TestChatAI_BudgetsRequireResolvedIdentity(t *testing.T) {
+	conf := config.NewConfig()
+	conf.AI.Enabled = true
+	conf.AI.ChatAI.Enabled = true
+	// No allowlist: everyone is allowed, so only the budget gate can deny.
+	conf.AI.Metrics = true
+	conf.AI.Consumption.Budgets = []config.UserBudgetConfig{
+		{Usernames: []string{"budgeted-user"}, MaxTokens: 1_000_000},
+	}
+	conf.Auth.Strategy = config.AuthStrategyHeader
+	conf.KubernetesConfig.ClusterName = "primary-cluster"
+
+	k8s := kubetest.NewFakeK8sClient()
+	cf := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
+	kialiCache := cache.NewTestingCacheWithFactory(t, cf, *conf)
+	discovery := istio.NewDiscovery(cf.GetSAClients(), kialiCache, conf)
+	prom := &prometheustest.PromClientMock{}
+	grafanaSvc, err := grafana.NewService(conf, cf.GetSAHomeClusterClient())
+	require.NoError(t, err)
+	persesSvc, err := perses.NewService(conf, cf.GetSAHomeClusterClient())
+	require.NoError(t, err)
+	cpm := &business.FakeControlPlaneMonitor{}
+	traceLoader := &tracingtest.TracingClientMock{}
+	aiStore := ai.NewAIStore(context.Background(), nil)
+
+	handler := ChatAI(
+		conf, kialiCache, aiStore, cf, prom, cpm,
+		func() tracing.ClientInterface { return traceLoader },
+		grafanaSvc, persesSvc, discovery,
+	)
+
+	// The forged JWT resolves no identity under header auth.
+	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: unverifiedSubjectJwt}}
+	wrappedHandler := WithAuthInfo(authInfo, handler)
+
+	mr := mux.NewRouter()
+	mr.Handle("/api/chat/{provider}/{model}/ai", wrappedHandler)
+	ts := httptest.NewServer(mr)
+	t.Cleanup(ts.Close)
+
+	body := bytes.NewBufferString(`{"query": "hello", "conversation_id": "c1"}`)
+	resp, err := http.Post(ts.URL+"/api/chat/openai/gpt-4/ai", "application/json", body)
+	require.NoError(t, err)
+	t.Cleanup(func() { resp.Body.Close() })
+
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode,
+		"an unidentified request must not proceed unbudgeted when budgets are configured")
+}
+
+// TestChatAI_BudgetsDoNotBlockResolvedIdentity is the companion to the test
+// above: a request whose identity resolves to a user is not blocked by the
+// budget-identity gate, even when that user has no budget of their own
+// (existing behavior: unbudgeted users are unlimited).
+func TestChatAI_BudgetsDoNotBlockResolvedIdentity(t *testing.T) {
+	conf := config.NewConfig()
+	conf.AI.Enabled = true
+	conf.AI.ChatAI.Enabled = true
+	conf.AI.Metrics = true
+	conf.AI.Consumption.Budgets = []config.UserBudgetConfig{
+		{Usernames: []string{"budgeted-user"}, MaxTokens: 1_000_000},
+	}
+	conf.Auth.Strategy = config.AuthStrategyToken
+	conf.KubernetesConfig.ClusterName = "primary-cluster"
+
+	k8s := kubetest.NewFakeK8sClient()
+	cf := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
+	kialiCache := cache.NewTestingCacheWithFactory(t, cf, *conf)
+	discovery := istio.NewDiscovery(cf.GetSAClients(), kialiCache, conf)
+	prom := &prometheustest.PromClientMock{}
+	grafanaSvc, err := grafana.NewService(conf, cf.GetSAHomeClusterClient())
+	require.NoError(t, err)
+	persesSvc, err := perses.NewService(conf, cf.GetSAHomeClusterClient())
+	require.NoError(t, err)
+	cpm := &business.FakeControlPlaneMonitor{}
+	traceLoader := &tracingtest.TracingClientMock{}
+	aiStore := ai.NewAIStore(context.Background(), nil)
+
+	handler := ChatAI(
+		conf, kialiCache, aiStore, cf, prom, cpm,
+		func() tracing.ClientInterface { return traceLoader },
+		grafanaSvc, persesSvc, discovery,
+	)
+
+	// The same JWT resolves to k8s_user under the token strategy.
+	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: unverifiedSubjectJwt}}
+	wrappedHandler := WithAuthInfo(authInfo, handler)
+
+	mr := mux.NewRouter()
+	mr.Handle("/api/chat/{provider}/{model}/ai", wrappedHandler)
+	ts := httptest.NewServer(mr)
+	t.Cleanup(ts.Close)
+
+	body := bytes.NewBufferString(`{"query": "hello", "conversation_id": "c1"}`)
+	resp, err := http.Post(ts.URL+"/api/chat/openai/gpt-4/ai", "application/json", body)
+	require.NoError(t, err)
+	t.Cleanup(func() { resp.Body.Close() })
+
+	assert.NotEqual(t, http.StatusForbidden, resp.StatusCode,
+		"a request with a resolved identity must not be blocked by the budget-identity gate")
+}
+
+// TestChatAI_NoBudgetGateWithoutBudgets ensures the budget-identity gate only
+// applies when budgets are actually configured: with no budgets (or metrics
+// disabled) an unidentified request is not denied by the budget layer.
+func TestChatAI_NoBudgetGateWithoutBudgets(t *testing.T) {
+	conf := config.NewConfig()
+	conf.AI.Enabled = true
+	conf.AI.ChatAI.Enabled = true
+	conf.AI.Metrics = true
+	// No budgets configured.
+	conf.Auth.Strategy = config.AuthStrategyHeader
+	conf.KubernetesConfig.ClusterName = "primary-cluster"
+
+	k8s := kubetest.NewFakeK8sClient()
+	cf := kubetest.NewFakeClientFactoryWithClient(conf, k8s)
+	kialiCache := cache.NewTestingCacheWithFactory(t, cf, *conf)
+	discovery := istio.NewDiscovery(cf.GetSAClients(), kialiCache, conf)
+	prom := &prometheustest.PromClientMock{}
+	grafanaSvc, err := grafana.NewService(conf, cf.GetSAHomeClusterClient())
+	require.NoError(t, err)
+	persesSvc, err := perses.NewService(conf, cf.GetSAHomeClusterClient())
+	require.NoError(t, err)
+	cpm := &business.FakeControlPlaneMonitor{}
+	traceLoader := &tracingtest.TracingClientMock{}
+	aiStore := ai.NewAIStore(context.Background(), nil)
+
+	handler := ChatAI(
+		conf, kialiCache, aiStore, cf, prom, cpm,
+		func() tracing.ClientInterface { return traceLoader },
+		grafanaSvc, persesSvc, discovery,
+	)
+
+	authInfo := map[string]*api.AuthInfo{conf.KubernetesConfig.ClusterName: {Token: unverifiedSubjectJwt}}
+	wrappedHandler := WithAuthInfo(authInfo, handler)
+
+	mr := mux.NewRouter()
+	mr.Handle("/api/chat/{provider}/{model}/ai", wrappedHandler)
+	ts := httptest.NewServer(mr)
+	t.Cleanup(ts.Close)
+
+	body := bytes.NewBufferString(`{"query": "hello", "conversation_id": "c1"}`)
+	resp, err := http.Post(ts.URL+"/api/chat/openai/gpt-4/ai", "application/json", body)
+	require.NoError(t, err)
+	t.Cleanup(func() { resp.Body.Close() })
+
+	assert.NotEqual(t, http.StatusForbidden, resp.StatusCode,
+		"the budget-identity gate must not fire when no budgets are configured")
+}

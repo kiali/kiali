@@ -222,6 +222,16 @@ func ChatAI(
 			return
 		}
 
+		// AI budgets are enforced per user. A request whose identity could not
+		// be resolved matches no budget, so when budgets are configured it must
+		// be denied rather than allowed to proceed unbudgeted (fail-closed).
+		// This only applies while budget enforcement is active; without metrics
+		// budgets are not enforced at all.
+		if conf.AI.Metrics && len(conf.AI.Consumption.Budgets) > 0 && username == "" {
+			RespondWithError(w, http.StatusForbidden, "Unable to determine your user identity for AI budget enforcement")
+			return
+		}
+
 		sessionID := resolveChatAISessionID(r, conf, username)
 
 		if conf.AI.Metrics {
