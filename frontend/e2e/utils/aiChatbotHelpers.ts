@@ -39,6 +39,8 @@ export async function mockChatAiResponse(
     status?: number;
     streamBody?: string;
     urlPattern?: string | RegExp;
+    /** Delays the mocked SSE fulfillment to simulate a slow streaming response. */
+    fulfillDelayMs?: number;
   } = {}
 ): Promise<void> {
   const urlPattern = options.urlPattern ?? '**/api/chat/**/ai';
@@ -72,6 +74,9 @@ export async function mockChatAiResponse(
       return;
     }
 
+    if (options.fulfillDelayMs) {
+      await new Promise(resolve => setTimeout(resolve, options.fulfillDelayMs));
+    }
     await route.fulfill({
       status: 200,
       headers: SSE_HEADERS,
@@ -219,7 +224,7 @@ export async function mockTroubleshootingEnabled(page: Page, enabled: boolean): 
 }
 
 export type AiUsageApiCapture = {
-  clusterRequests: Array<{ limit?: string; request?: string; window?: string }>;
+  clusterRequests: Array<{ from?: string; limit?: string; request?: string; since?: string; window?: string }>;
   userRequests: Array<{ request?: string }>;
 };
 
@@ -261,8 +266,10 @@ export async function mockAiUsageApis(
     const windowParam = url.searchParams.get('window') ?? 'weekly';
     const limitParam = url.searchParams.get('limit') ?? '5';
     options.capture?.clusterRequests.push({
+      from: url.searchParams.get('from') ?? undefined,
       limit: limitParam,
       request: requestKind,
+      since: url.searchParams.get('since') ?? undefined,
       window: windowParam
     });
     await route.fulfill({
@@ -296,6 +303,22 @@ export async function mockAiDashboardApis(
     const response = await route.fetch();
     const body = await response.json();
     const chat = body.ai?.chat ?? {};
+    let providers = flags.chatEnabled ? (chat.providers ?? []) : [];
+    let defaultProvider = flags.chatEnabled ? (chat.defaultProvider ?? '') : '';
+    // The chatbot UI needs a provider to render its message bar. Inject one when the
+    // backend config has none (e.g. clusters deployed without chat_ai), so the mocked
+    // flags alone control chatbot visibility.
+    if (flags.chatEnabled && providers.length === 0) {
+      providers = [
+        {
+          name: 'test-provider',
+          description: 'Test provider',
+          defaultModel: 'test-model',
+          models: [{ name: 'test-model', model: 'test-model', description: 'test-model' }]
+        }
+      ];
+      defaultProvider = 'test-provider';
+    }
     body.ai = {
       ...(body.ai ?? {}),
       enabled: flags.aiEnabled,
@@ -303,8 +326,8 @@ export async function mockAiDashboardApis(
         ...chat,
         allowed: flags.chatAllowed,
         enabled: flags.chatEnabled,
-        providers: flags.chatEnabled ? (chat.providers ?? []) : [],
-        defaultProvider: flags.chatEnabled ? (chat.defaultProvider ?? '') : ''
+        providers,
+        defaultProvider
       },
       consumption: {
         enabled: flags.consumptionEnabled,
