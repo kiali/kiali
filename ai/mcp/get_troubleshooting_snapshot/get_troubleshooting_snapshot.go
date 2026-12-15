@@ -1201,7 +1201,7 @@ func observabilityHealthFromMesh(statuses istioStatusProvider, ctx context.Conte
 // target refers to, using the same IstioStatus source as the mesh component status.
 func collectObservabilityStack(ki *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, target *observabilityTarget, response *TroubleshootingSnapshotResponse) {
 	status := SourceStatus{Enabled: true, Included: false}
-	if target == nil {
+	if ki == nil || ki.Conf == nil || response == nil || target == nil {
 		return
 	}
 	target.fillURLs(ki.Conf)
@@ -1213,10 +1213,7 @@ func collectObservabilityStack(ki *mcputil.KialiInterface, args TroubleshootingS
 		URL:            target.url,
 	}
 
-	homeCluster := ""
-	if ki != nil && ki.Conf != nil {
-		homeCluster = ki.Conf.KubernetesConfig.ClusterName
-	}
+	homeCluster := ki.Conf.KubernetesConfig.ClusterName
 	source.Health, source.Error = observabilityHealthFromMesh(istioStatusFromKI(ki), observabilitySnapshotContext(ki), target.configKey, args.ClusterName, homeCluster)
 	if source.Health == "Unreachable" {
 		log.Tracef("snapshot observability health check failed: component=[%v], url=[%v]", target.component, source.URL)
