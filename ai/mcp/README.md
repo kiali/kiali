@@ -353,7 +353,7 @@ The Kiali UI calls this through `POST /api/ai/troubleshooting`. An empty body ru
 
 ### 14. `get_troubleshooting_snapshot`
 
-Returns one time-scoped troubleshooting snapshot for a workload, service, External Service, or observability stack component (Prometheus, Grafana, Perses, Tempo/Jaeger). The tool calls Kiali's internal business, graph, tracing, and log services directly, aggregating Kiali workload/service health, Istio config validations related to the target, logs, Istio metrics, namespace traffic topology, and distributed traces. Health and metrics require Prometheus; topology requires Prometheus; traces are omitted when tracing is disabled. Validations use Kiali's validation cache and do not require Prometheus. This is the preferred first tool for workload and service diagnostics.
+Returns one time-scoped troubleshooting snapshot for a workload, service, External Service, or observability stack component (Prometheus, Grafana, Perses, Tempo/Jaeger). The tool calls Kiali's internal business, graph, tracing, and log services directly, aggregating Kiali workload/service health, Istio config validations related to the target, pod logs summarized to error and warning lines, pod CPU/memory vs requests/limits, Istio metrics, namespace traffic topology, and distributed traces. Health, metrics, topology, and pod performance require Prometheus when enabled; traces are omitted when tracing is disabled. Validations use Kiali's validation cache and do not require Prometheus. This is the preferred first tool for workload and service diagnostics.
 
 External Services (ServiceEntry-backed services, addressed by any of their hosts) have no pods of their own: logs and pod performance are skipped with an explanatory reason, and the snapshot includes the backing ServiceEntry definition (`target.serviceEntry`: hosts, location, resolution). Because external destinations have no sidecar reporting telemetry, metrics default to `reporter=source` for these targets unless overridden.
 
@@ -367,9 +367,11 @@ When the target resolves to a configured observability integration (its `name.na
 - `workloadName` (string, optional): Target workload. Provide exactly one of `workloadName` or `serviceName`.
 - `serviceName` (string, optional): Target service. Can be a Kubernetes service, an External Service (any host of a ServiceEntry in the namespace), or an observability stack component (e.g. the Prometheus service). Provide exactly one of `workloadName` or `serviceName`.
 - `clusterName` (string, optional): Cluster name.
+- `direction` (string, optional): Metrics traffic direction. `"inbound"` or `"outbound"`. Default: `"outbound"`.
 - `graphType` (string, optional): `"versionedApp"` (default), `"app"`, `"service"`, or `"workload"`.
-- `includeHealth`, `includeValidations`, `includeLogs`, `includeMetrics`, `includeGraph`, `includeTraces` (boolean, optional): Source selectors. All default to `true`.
+- `includeHealth`, `includeValidations`, `includeLogs`, `includeMetrics`, `includeGraph`, `includePodPerformance`, `includeTraces` (boolean, optional): Source selectors. All default to `true`.
 - `maxLogPods` (integer, optional): Bound for high-cardinality targets. Default is `3`.
+- `reporter` (string, optional): Metrics reporter. Default: `"source"`.
 
 **Returns**: A structured snapshot with `target`, per-source status, and the collected data.
 
