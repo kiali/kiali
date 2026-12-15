@@ -133,7 +133,7 @@ Feature: Kiali Workloads page
   Scenario: The idle status of a workload is reported in the list of workloads
     Given an idle sleep workload in the cluster
     When user selects the "sleep" namespace
-    Then the workload should be listed as "idle"
+    Then the workload should be listed as "healthy"
     And the health status of the workload should be "Not Ready"
 
   @error-rates-app

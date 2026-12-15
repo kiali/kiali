@@ -288,13 +288,7 @@ func issueFromCachedStatus(cached *models.CalculatedHealthStatus, workloadStatus
 	})
 
 	for _, ws := range sorted {
-		if ws == nil {
-			continue
-		}
-		if ws.DesiredReplicas == 0 {
-			if !ws.ScaleToZeroExpected {
-				return "scaled to 0 replicas"
-			}
+		if ws == nil || ws.DesiredReplicas == 0 {
 			continue
 		}
 		if ws.AvailableReplicas < ws.DesiredReplicas {
