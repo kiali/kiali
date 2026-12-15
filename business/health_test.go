@@ -403,7 +403,7 @@ func TestGetNamespaceWorkloadsHealthMultiCluster(t *testing.T) {
 	assert.NotContains(workloadsHealth["httpbin"].Requests.Inbound["http"], "500")
 }
 
-func TestGetNamespaceHealthWithExpectedScaleToZero(t *testing.T) {
+func TestGetNamespaceHealthWithScaledToZeroWorkloads(t *testing.T) {
 	previousClock := util.Clock
 	util.Clock = util.RealClock{}
 	t.Cleanup(func() { util.Clock = previousClock })
@@ -414,10 +414,10 @@ func TestGetNamespaceHealthWithExpectedScaleToZero(t *testing.T) {
 	conf.KialiInternal.HealthCache.Enabled = false
 	config.Set(conf)
 
-	deployment := func(namespace string, desired int32, annotations map[string]string) *apps_v1.Deployment {
+	deployment := func(namespace string, desired int32) *apps_v1.Deployment {
 		labels := map[string]string{"app": "worker"}
 		return &apps_v1.Deployment{
-			ObjectMeta: meta_v1.ObjectMeta{Annotations: annotations, Labels: labels, Name: "worker", Namespace: namespace},
+			ObjectMeta: meta_v1.ObjectMeta{Labels: labels, Name: "worker", Namespace: namespace},
 			Spec: apps_v1.DeploymentSpec{
 				Replicas: &desired,
 				Selector: &meta_v1.LabelSelector{MatchLabels: labels},
@@ -426,15 +426,13 @@ func TestGetNamespaceHealthWithExpectedScaleToZero(t *testing.T) {
 		}
 	}
 
-	optIn := map[string]string{"health.kiali.io/scaled-to-zero": "expected"}
 	ciLabels := map[string]string{"app": "agent"}
 	client := kubetest.NewFakeK8sClient(
 		kubetest.FakeNamespace("ci"),
 		kubetest.FakeNamespace("idle"),
-		kubetest.FakeNamespace("unexpected"),
 		kubetest.FakeNamespace("broken"),
 		&apps_v1.DaemonSet{
-			ObjectMeta: meta_v1.ObjectMeta{Annotations: optIn, Labels: ciLabels, Name: "agent", Namespace: "ci"},
+			ObjectMeta: meta_v1.ObjectMeta{Labels: ciLabels, Name: "agent", Namespace: "ci"},
 			Spec: apps_v1.DaemonSetSpec{
 				Selector: &meta_v1.LabelSelector{MatchLabels: ciLabels},
 				Template: core_v1.PodTemplateSpec{
@@ -443,16 +441,15 @@ func TestGetNamespaceHealthWithExpectedScaleToZero(t *testing.T) {
 				},
 			},
 		},
-		deployment("idle", 0, optIn),
-		deployment("unexpected", 0, nil),
-		deployment("broken", 1, optIn),
+		deployment("idle", 0),
+		deployment("broken", 1),
 	)
 	prom := new(prometheustest.PromClientMock)
 	prom.On("GetAllRequestRates", mock.Anything, mock.Anything, conf.KubernetesConfig.ClusterName, "5m", mock.AnythingOfType("time.Time")).
 		Return(model.Vector{}, nil)
 
 	health := NewLayerBuilder(t, conf).WithClient(client).WithProm(prom).Build().Health
-	result, _, err := health.GetNamespaceHealth(context.Background(), []string{"ci", "idle", "unexpected", "broken"},
+	result, _, err := health.GetNamespaceHealth(context.Background(), []string{"ci", "idle", "broken"},
 		conf.KubernetesConfig.ClusterName, []string{"app", "workload"}, "5m")
 	require.NoError(t, err)
 	require.Empty(t, result.UnavailableNamespaces)
@@ -464,7 +461,6 @@ func TestGetNamespaceHealthWithExpectedScaleToZero(t *testing.T) {
 	}{
 		{namespace: "ci", resource: "agent", status: models.HealthStatusHealthy},
 		{namespace: "idle", resource: "worker", status: models.HealthStatusHealthy},
-		{namespace: "unexpected", resource: "worker", status: models.HealthStatusNotReady},
 		{namespace: "broken", resource: "worker", status: models.HealthStatusFailure},
 	} {
 		t.Run(tc.namespace, func(t *testing.T) {

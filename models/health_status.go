@@ -48,10 +48,7 @@ func WorkloadStatusHealth(ws *WorkloadStatus) HealthStatus {
 	synced := ws.SyncedProxies
 
 	if desired == 0 {
-		if ws.ScaleToZeroExpected {
-			return HealthStatusHealthy
-		}
-		return HealthStatusNotReady
+		return HealthStatusHealthy
 	}
 
 	// DEGRADED: Has available pods but less than desired

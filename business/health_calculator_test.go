@@ -153,13 +153,13 @@ func TestCalculateWorkloadHealthReplicaFailure(t *testing.T) {
 	assert.Equal(t, models.HealthStatusFailure, result.Status)
 }
 
-func TestCalculateWorkloadHealthWithExpectedZeroAndTrafficErrors(t *testing.T) {
+func TestCalculateWorkloadHealthWithZeroReplicasAndTrafficErrors(t *testing.T) {
 	calc := NewHealthCalculator(setupTestConfig())
 	health := &models.WorkloadHealth{
 		Requests: models.RequestHealth{
 			Inbound: map[string]map[string]float64{"http": {"200": 70, "500": 30}},
 		},
-		WorkloadStatus: &models.WorkloadStatus{ScaleToZeroExpected: true},
+		WorkloadStatus: &models.WorkloadStatus{DesiredReplicas: 0},
 	}
 
 	result := calc.CalculateWorkloadHealth("test", "idle-worker", health, nil)

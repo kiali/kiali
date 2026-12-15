@@ -99,7 +99,7 @@ Feature: Kiali Apps List page
   Scenario: The idle status of a logical mesh application is reported in the list of applications
     Given an idle sleep application in the cluster
     And user selects the "sleep" namespace
-    Then the application should be listed as "idle"
+    Then the application should be listed as "healthy"
     And the health status of the application should be "Not Ready"
 
   @bookinfo-app

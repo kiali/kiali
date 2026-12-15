@@ -4,7 +4,7 @@ import { createIcon } from '../../config/KialiIcon';
 import * as H from '../../types/Health';
 import { NA, HEALTHY } from '../../types/Health';
 import { HealthDetails } from './HealthDetails';
-import { t } from 'utils/I18nUtils';
+import { useKialiTranslation } from 'utils/I18nUtils';
 import { inlineIconRowStyle } from 'styles/FlexStyles';
 
 type HealthStatusPopoverProps = {
@@ -12,13 +12,15 @@ type HealthStatusPopoverProps = {
 };
 
 export const HealthStatusPopover: React.FC<HealthStatusPopoverProps> = ({ health }) => {
+  const { t } = useKialiTranslation();
   const status = health ? health.getStatus() : NA;
+  const statusLabel = health ? H.getHealthStatusLabel(health, status) : status.name;
   const isUnhealthy = health && status !== HEALTHY && status !== NA;
 
   const statusContent = (
     <span className={inlineIconRowStyle} style={isUnhealthy ? { cursor: 'pointer' } : undefined}>
       {createIcon(status)}
-      {status.name}
+      {statusLabel}
     </span>
   );
 
@@ -31,7 +33,7 @@ export const HealthStatusPopover: React.FC<HealthStatusPopoverProps> = ({ health
         showClose={true}
         headerContent={
           <span className={inlineIconRowStyle}>
-            {createIcon(status)} <strong>{status.name}</strong>
+            {createIcon(status)} <strong>{statusLabel}</strong>
           </span>
         }
         bodyContent={<HealthDetails health={health} />}
