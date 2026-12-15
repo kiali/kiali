@@ -141,7 +141,6 @@ type ObservabilityStackSource struct {
 	Health         string `json:"health"`
 	HealthCheckURL string `json:"healthCheckUrl,omitempty"`
 	Error          string `json:"error,omitempty"`
-	StatusCode     int    `json:"statusCode,omitempty"`
 	URL            string `json:"url,omitempty"`
 }
 

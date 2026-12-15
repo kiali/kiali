@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/config"
+	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/models"
 	jaegerModel "github.com/kiali/kiali/tracing/jaeger/model"
 	jaegerModels "github.com/kiali/kiali/tracing/jaeger/model/json"
@@ -578,58 +578,97 @@ func TestMatchObservabilityTarget_DisabledNotMatched(t *testing.T) {
 	assert.Nil(t, matchObservabilityTarget(conf, "", "prometheus", "istio-system"))
 }
 
-func TestCollectObservabilityStack_HealthCheck(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/-/healthy" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer server.Close()
+type stubIstioStatus struct {
+	statuses kubernetes.IstioComponentStatus
+	err      error
+}
 
+func (s *stubIstioStatus) GetStatus(context.Context) (kubernetes.IstioComponentStatus, error) {
+	return s.statuses, s.err
+}
+
+func withIstioStatus(t *testing.T, statuses kubernetes.IstioComponentStatus, err error) {
+	t.Helper()
+	prev := istioStatusFromKI
+	istioStatusFromKI = func(*mcputil.KialiInterface) istioStatusProvider {
+		return &stubIstioStatus{statuses: statuses, err: err}
+	}
+	t.Cleanup(func() { istioStatusFromKI = prev })
+}
+
+func TestObservabilityHealthFromMeshStatus_Matching(t *testing.T) {
+	statuses := kubernetes.IstioComponentStatus{
+		{Name: "tracing", Cluster: "east", Status: kubernetes.ComponentHealthy},
+		{Name: "tracing", Cluster: "west", Status: kubernetes.ComponentUnreachable},
+	}
+	health, found := observabilityHealthFromMeshStatus(statuses, "tracing", "east", "east")
+	assert.True(t, found)
+	assert.Equal(t, "Healthy", health)
+
+	health, found = observabilityHealthFromMeshStatus(statuses, "tracing", "west", "east")
+	assert.True(t, found)
+	assert.Equal(t, "Unreachable", health)
+
+	_, found = observabilityHealthFromMeshStatus(statuses, "tracing", "other", "east")
+	assert.False(t, found)
+}
+
+func TestObservabilityHealthFromMesh(t *testing.T) {
+	healthy := kubernetes.IstioComponentStatus{{Name: "prometheus", Cluster: "east", Status: kubernetes.ComponentHealthy}}
+
+	health, errMsg := observabilityHealthFromMesh(&stubIstioStatus{statuses: healthy}, context.Background(), "prometheus", "east", "east")
+	assert.Equal(t, "Healthy", health)
+	assert.Empty(t, errMsg)
+
+	health, errMsg = observabilityHealthFromMesh(nil, context.Background(), "prometheus", "east", "east")
+	assert.Equal(t, "Unknown", health)
+	assert.Equal(t, "mesh component status unavailable", errMsg)
+
+	health, errMsg = observabilityHealthFromMesh(&stubIstioStatus{err: errors.New("api down")}, context.Background(), "prometheus", "east", "east")
+	assert.Equal(t, "Unreachable", health)
+	assert.Equal(t, "api down", errMsg)
+
+	health, errMsg = observabilityHealthFromMesh(&stubIstioStatus{}, context.Background(), "prometheus", "east", "east")
+	assert.Equal(t, "Unknown", health)
+	assert.Contains(t, errMsg, "not reported")
+}
+
+func TestCollectObservabilityStack_HealthCheck(t *testing.T) {
 	conf := config.NewConfig()
 	conf.ExternalServices.Prometheus.Enabled = true
-	conf.ExternalServices.Prometheus.URL = server.URL
+	conf.ExternalServices.Prometheus.URL = "http://prometheus.istio-system:9090"
 	ki := testKialiInterface()
 	ki.Conf = conf
 
-	match := matchObservabilityTarget(conf, "", "prometheus", "istio-system")
-	require.Nil(t, match, "localhost URL should not match by namespace identity")
+	withIstioStatus(t, kubernetes.IstioComponentStatus{
+		{Name: "prometheus", Cluster: "east", Status: kubernetes.ComponentHealthy},
+	}, nil)
 
-	// Exercise the collector directly with an explicit target.
 	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
 	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
 	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, response)
 
 	require.NotNil(t, response.ObservabilityStack)
 	assert.Equal(t, "Healthy", response.ObservabilityStack.Health)
-	assert.Equal(t, http.StatusOK, response.ObservabilityStack.StatusCode)
-	assert.Equal(t, server.URL+"/-/healthy", response.ObservabilityStack.HealthCheckURL)
+	assert.Empty(t, response.ObservabilityStack.Error)
+	assert.Equal(t, conf.ExternalServices.Prometheus.URL+"/-/healthy", response.ObservabilityStack.HealthCheckURL)
 	status, ok := response.Sources["observabilityStack"]
 	require.True(t, ok)
 	assert.True(t, status.Included)
 }
 
 func TestCollectObservabilityStack_Unreachable(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer server.Close()
+	withIstioStatus(t, kubernetes.IstioComponentStatus{
+		{Name: "tracing", Cluster: "east", Status: kubernetes.ComponentUnreachable},
+	}, nil)
 
-	conf := config.NewConfig()
-	conf.ExternalServices.Prometheus.Enabled = true
-	conf.ExternalServices.Prometheus.URL = server.URL
 	ki := testKialiInterface()
-	ki.Conf = conf
-
-	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
+	target := &observabilityTarget{component: "Jaeger tracing", configKey: "tracing"}
 	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
 	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, response)
 
 	require.NotNil(t, response.ObservabilityStack)
 	assert.Equal(t, "Unreachable", response.ObservabilityStack.Health)
-	assert.Equal(t, http.StatusInternalServerError, response.ObservabilityStack.StatusCode)
 }
 
 func TestCollectObservabilityStack_NilTargetNoop(t *testing.T) {

@@ -25,6 +25,7 @@ import (
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/graph"
 	graphApi "github.com/kiali/kiali/graph/api"
+	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/log"
 	"github.com/kiali/kiali/models"
 	jaegerModel "github.com/kiali/kiali/tracing/jaeger/model"
@@ -976,7 +977,6 @@ func graphPanicMessage(r any) string {
 // component (Prometheus, Grafana, Perses, or the tracing backend) that the snapshot
 // target refers to.
 type observabilityTarget struct {
-	auth      *config.Auth
 	checkURL  string
 	component string
 	configKey string
@@ -1113,8 +1113,7 @@ func hostnameMatchesObservabilityTarget(host, name, fqdn string) bool {
 	return false
 }
 
-// fillURLs resolves the primary and health check URLs for the integration, mirroring
-// the addon status checks in business/istio_status.go.
+// fillURLs resolves the primary and health check URLs of the integration for reporting.
 func (t *observabilityTarget) fillURLs(conf *config.Config) {
 	switch t.configKey {
 	case "prometheus":
@@ -1125,27 +1124,81 @@ func (t *observabilityTarget) fillURLs(conf *config.Config) {
 			// https://github.com/kiali/kiali/issues/6966 - use the well-known Prom healthy endpoint
 			t.checkURL = es.URL + "/-/healthy"
 		}
-		t.auth = &es.Auth
 	case "grafana":
 		es := conf.ExternalServices.Grafana
 		t.url = firstNonEmpty(es.InternalURL, es.ExternalURL)
 		t.checkURL = firstNonEmpty(es.HealthCheckUrl, t.url)
-		t.auth = &es.Auth
 	case "perses":
 		es := conf.ExternalServices.Perses
 		t.url = firstNonEmpty(es.InternalURL, es.ExternalURL)
 		t.checkURL = firstNonEmpty(es.HealthCheckUrl, t.url)
-		t.auth = &es.Auth
 	case "tracing":
 		es := conf.ExternalServices.Tracing
 		t.url = firstNonEmpty(es.InternalURL, es.ExternalURL)
 		t.checkURL = firstNonEmpty(es.HealthCheckUrl, t.url)
-		t.auth = &es.Auth
 	}
 }
 
+// istioStatusProvider matches business.IstioStatusService, the source the mesh
+// status uses for addon reachability.
+type istioStatusProvider interface {
+	GetStatus(ctx context.Context) (kubernetes.IstioComponentStatus, error)
+}
+
+func observabilitySnapshotContext(ki *mcputil.KialiInterface) context.Context {
+	if ki != nil && ki.Request != nil {
+		return ki.Request.Context()
+	}
+	return context.Background()
+}
+
+// observabilityHealthFromMeshStatus maps Istio component status to snapshot observability health
+// (same source as mesh status / get_mesh_status observability stack).
+func observabilityHealthFromMeshStatus(statuses kubernetes.IstioComponentStatus, addonName, cluster, homeCluster string) (health string, found bool) {
+	for _, st := range statuses {
+		if st.Name != addonName {
+			continue
+		}
+		if cluster != "" && st.Cluster != "" && st.Cluster != cluster {
+			continue
+		}
+		if cluster == "" && homeCluster != "" && st.Cluster != "" && st.Cluster != homeCluster {
+			continue
+		}
+		switch st.Status {
+		case kubernetes.ComponentHealthy, "NA", "":
+			return "Healthy", true
+		default:
+			return "Unreachable", true
+		}
+	}
+	return "", false
+}
+
+// istioStatusFromKI resolves the mesh component status provider; overridable in tests.
+var istioStatusFromKI = func(ki *mcputil.KialiInterface) istioStatusProvider {
+	if ki == nil || ki.BusinessLayer == nil {
+		return nil
+	}
+	return &ki.BusinessLayer.IstioStatus
+}
+
+func observabilityHealthFromMesh(statuses istioStatusProvider, ctx context.Context, configKey, cluster, homeCluster string) (health, errMsg string) {
+	if statuses == nil {
+		return "Unknown", "mesh component status unavailable"
+	}
+	componentStatuses, err := statuses.GetStatus(ctx)
+	if err != nil {
+		return "Unreachable", err.Error()
+	}
+	if health, found := observabilityHealthFromMeshStatus(componentStatuses, configKey, cluster, homeCluster); found {
+		return health, ""
+	}
+	return "Unknown", fmt.Sprintf("%s status not reported by mesh component status", configKey)
+}
+
 // collectObservabilityStack checks the reachability of the configured integration the
-// target refers to, using the same health check the mesh component status uses.
+// target refers to, using the same IstioStatus source as the mesh component status.
 func collectObservabilityStack(ki *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, target *observabilityTarget, response *TroubleshootingSnapshotResponse) {
 	status := SourceStatus{Enabled: true, Included: false}
 	if target == nil {
@@ -1160,32 +1213,14 @@ func collectObservabilityStack(ki *mcputil.KialiInterface, args TroubleshootingS
 		URL:            target.url,
 	}
 
-	auth := config.Auth{}
-	if target.auth != nil {
-		auth = *target.auth
+	homeCluster := ""
+	if ki != nil && ki.Conf != nil {
+		homeCluster = ki.Conf.KubernetesConfig.ClusterName
 	}
-	if auth.UseKialiToken && ki.ClientFactory != nil {
-		if client, ok := ki.ClientFactory.GetSAClients()[args.ClusterName]; ok {
-			auth.Token = config.Credential(client.GetToken())
-		}
+	source.Health, source.Error = observabilityHealthFromMesh(istioStatusFromKI(ki), observabilitySnapshotContext(ki), target.configKey, args.ClusterName, homeCluster)
+	if source.Health == "Unreachable" {
+		log.Tracef("snapshot observability health check failed: component=[%v], url=[%v]", target.component, source.URL)
 	}
-
-	// Take the alternative health check url if present
-	checkURL := target.url
-	if target.checkURL != "" {
-		checkURL = target.checkURL
-	}
-	_, statusCode, _, err := httputil.HttpGet(checkURL, &auth, 10*time.Second, nil, nil, ki.Conf)
-	if err != nil || statusCode > 399 {
-		log.Tracef("snapshot observability health check failed: component=[%v], url=[%v], code=[%v]", target.component, checkURL, statusCode)
-		source.Health = "Unreachable"
-		if err != nil {
-			source.Error = err.Error()
-		}
-	} else {
-		source.Health = "Healthy"
-	}
-	source.StatusCode = statusCode
 
 	response.ObservabilityStack = &source
 	status.Included = true
