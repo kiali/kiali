@@ -130,11 +130,11 @@ Feature: Kiali Workloads page
   @sleep-app
   @sleep-app-scaleup-after
   @core-2
-  Scenario: The idle status of a workload is reported in the list of workloads
+  Scenario: A scaled-to-zero workload is listed as healthy
     Given an idle sleep workload in the cluster
     When user selects the "sleep" namespace
     Then the workload should be listed as "healthy"
-    And the health status of the workload should be "Not Ready"
+    And the health status of the workload should be "Scaled to 0"
 
   @error-rates-app
   @core-2

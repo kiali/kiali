@@ -96,11 +96,11 @@ Feature: Kiali Apps List page
   @sleep-app
   @sleep-app-scaleup-after
   @core-1
-  Scenario: The idle status of a logical mesh application is reported in the list of applications
+  Scenario: A scaled-to-zero application is listed as healthy
     Given an idle sleep application in the cluster
     And user selects the "sleep" namespace
     Then the application should be listed as "healthy"
-    And the health status of the application should be "Not Ready"
+    And the health status of the application should be "Scaled to 0"
 
   @bookinfo-app
   @error-rates-app
