@@ -158,7 +158,7 @@
     "react-markdown": "^9.1.0",
     "react-redux": "~9.2.0",
     "react-resize-detector": "^12.3.0",
-    "react-router": "~7.13.1",
+    "react-router": "~7.18.7",
     "react-syntax-highlighter": "^16.1.2",
     "react-virtualized": "^9.22.6",
     "redux": "~5.0.1",
