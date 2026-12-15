@@ -36,7 +36,7 @@ These fields apply to all OpenAI config modes:
   - `enabled`: Enable/disable the model.
   - `endpoint`: Optional base URL override (required for Azure).
   - `key`: Optional per-model key override.
-  - `reasoning_effort`: Optional. Empty omits the parameter. Checked against the OpenAI model id.
+  - `reasoning_effort`: Optional. Empty defaults to `medium` when the model accepts it; otherwise the parameter is omitted. Checked against the OpenAI model id.
 
 #### Config mode: `default`
 
@@ -106,7 +106,7 @@ These fields apply to the Google provider:
   - `model`: Provider-specific model identifier (sent to the API).
   - `enabled`: Enable/disable the model.
   - `key`: Optional per-model key override.
-  - `reasoning_effort`: Optional. Empty omits the parameter. Mapped to `thinkingConfig.thinkingLevel`. Gemini 2.5 does not accept it.
+  - `reasoning_effort`: Optional. Empty defaults to `medium` when the model accepts `thinkingLevel` (Gemini 3+); otherwise omitted. Mapped to `thinkingConfig.thinkingLevel`. Gemini 2.5 and earlier do not accept it.
 
 #### Config mode: `gemini` (or `default`)
 

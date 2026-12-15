@@ -137,7 +137,7 @@ Reference for every configuration key under `ai`, with type, allowed values, and
 | `description` | string | no | Human-readable description of the model (e.g. for UI). |
 | `endpoint` | string | conditional | Base URL for the API. Required for `config: azure`. Optional for `openai`/`gemini` (e.g. override for OpenAI or Gemini endpoint). Not used for `type: google`. |
 | `key` | string | conditional | Per-model API key. Overrides the provider `key` when set. Inline value or `secret:<secret-name>:<key-in-secret>`. Required when the provider has no `key`. |
-| `reasoning_effort` | string | no | Reasoning effort. Empty defaults to `medium` when the model accepts it; otherwise the parameter is omitted. Kiali checks the provider and model, then sends OpenAI `reasoning.effort` (Responses, for `gpt-6*`) or `reasoning_effort` (Chat Completions), Anthropic `output_config.effort`, or Google `thinkingConfig.thinkingLevel`. See [Provider and model compatibility](providers-model-compatibility.md). |
+| `reasoning_effort` | string | no | Reasoning effort. If the model does not accept the parameter, leave empty (Kiali omits it). If the model accepts it and this is empty, Kiali defaults to `medium`. If set, that value is validated and sent. Maps to OpenAI `reasoning.effort` (Responses, for `gpt-6*`) or `reasoning_effort` (Chat Completions), Anthropic `output_config.effort`, or Google `thinkingConfig.thinkingLevel`. See [Provider and model compatibility](providers-model-compatibility.md). |
 
 ### Store config keys (`ai.chat.store_config`)
 

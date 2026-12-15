@@ -1,6 +1,12 @@
 # Provider and model compatibility
 
-`ai.chat.providers[].models[].reasoning_effort` is optional. When it is empty, Kiali defaults it to `medium` if that value is accepted for the provider and model; otherwise the parameter is omitted (non-reasoning models, or models that support effort but not `medium`). When it is set, Kiali checks the value against the provider and the model id, then sends it through that provider's native client.
+`ai.chat.providers[].models[].reasoning_effort` is optional.
+
+- If the model does **not** accept the parameter (for example `gemini-2.5*`, `gpt-4o`, shut-down `gpt-5`, or an unknown Azure deployment name), Kiali leaves the value empty and **omits** the parameter.
+- If the model accepts it and the config is empty, Kiali defaults to `medium`.
+- If the user sets a value, Kiali validates it against the matrix and sends that value.
+
+When it is set, Kiali checks the value against the provider and the model id, then sends it through that provider's native client.
 
 The check lives in `config/ai/ai_compatibility.go`. This page is the source for those rules. Model families accept different subsets, and a value that is valid for the provider can still be rejected for one model.
 
@@ -29,10 +35,10 @@ Source: [Reasoning models](https://developers.openai.com/api/docs/guides/reasoni
 
 For `type: openai`, Kiali always attaches function tools in chat.
 
-- For `gpt-6*` models, Kiali uses the OpenAI Responses API (`/v1/responses`) and sets `reasoning.effort` from config (default `medium`). Tool results are returned with `previous_response_id` and `function_call_output` items.
-- For other OpenAI models, Kiali uses Chat Completions and sets `reasoning_effort`. Models that accept `none` get `reasoning_effort=none` when tools are attached; otherwise the configured effort is sent.
+- For `gpt-6*` models, Kiali uses the OpenAI Responses API (`/v1/responses`) and sets `reasoning.effort` from config (default `medium` when unset). Tool results are returned with `previous_response_id` and `function_call_output` items.
+- For other OpenAI models, Kiali uses Chat Completions and sends the configured `reasoning_effort` when set. It does not force `none` when tools are attached.
 
-On tool-free calls (for example conversation reduction), Kiali still uses Chat Completions with the configured effort.
+On tool-free calls (for example conversation reduction), Kiali still uses Chat Completions with the configured effort when the model accepts it.
 
 ### Reasoning effort values
 
@@ -53,22 +59,23 @@ Defaults are also model-dependent. `gpt-5.5` and GPT-5.6 default to `medium`. GP
 
 ### Model support
 
-Kiali enforces these subsets. A model id that matches none of the specific patterns uses the provider fallback (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), which is what an Azure deployment name needs. The API can still reject a value for a model that is not listed here.
+Kiali enforces these subsets. A model id that matches none of the specific patterns uses the OpenAI `"*"` fallback, which **omits** the parameter (empty Efforts). That covers opaque Azure deployment names, Ollama/vLLM ids, and Gemini-via-OpenAI. To send effort for an Azure GPT-6 deployment, set `model` to a `gpt-6*`-like id (for example `gpt-6.2-sol`), not only a custom deployment name.
+
+Shut-down OpenAI models (`gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, and the `o1` / `o3` / `o4` families as of Dec 2026) are treated as not supporting `reasoning_effort`. Prefer GPT-6 replacements.
 
 | Model id | Accepted `reasoning_effort` |
 | --- | --- |
 | `gpt-3.5*`, `gpt-4*`, `davinci-*`, `babbage-*`, `chat-latest`, `gpt-5-search-api*` | Not supported. These models reject the parameter. |
-| `gpt-5-pro*` | `high` |
+| Remaining `gpt-5*` (`gpt-5`, `gpt-5-mini*`, `gpt-5-nano*`, `gpt-5-pro*`) | Not supported (API shut down Dec 11, 2026). |
+| `o1*`, `o3*`, `o4*` | Not supported (API shut down). |
 | `gpt-5.1*` | `none`, `low`, `medium`, `high` |
-| `gpt-5`, `gpt-5-mini*`, `gpt-5-nano*` | `low`, `medium`, `high`. Models before `gpt-5.1` do not accept `none`. |
 | `gpt-5.*` (`gpt-5.2` and later, including `gpt-5.6-luna`) | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-| `o1-pro*`, `o3-pro*` | `high` |
-| `o1*`, `o3*`, `o4*` | `low`, `medium`, `high` |
 | `gpt-6.3-astra*` | `low`, `medium`, `high`, `xhigh`, `max`. `none` and `minimal` return HTTP 400. |
-| `gpt-6.1*` (GPT-6.1 Sol) | `low`, `medium`, `high`, `xhigh`, `max`. Does not accept `none` or `minimal`. Defaults to `medium`. |
+| `gpt-6.1*` (GPT-6.1 Sol / Terra) | `low`, `medium`, `high`, `xhigh`, `max`. Does not accept `none` or `minimal`. Defaults to `medium`. |
 | `gpt-6.2*` (GPT-6.2 Astra and GPT-6.2 Sol) | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. `none` returns HTTP 400. Chat uses Responses. |
 | `gpt-6`, `gpt-6-astra*` (GPT-6 Astra) | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. `none` returns HTTP 400. |
-| `gpt-6*` otherwise (including `gpt-6-luna`) | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. GPT-6 Luna defaults to `medium`. |
+| `gpt-6*` otherwise (including `gpt-6-luna`) | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Defaults to `medium` when unset. |
+| OpenAI `"*"` (unknown id) | Not supported. Parameter omitted. |
 
 `reasoning.mode` (`standard` or `pro`) is a separate Responses API control. Kiali does not set it. Pro mode does more work and costs more; it does not replace `reasoning_effort`.
 
@@ -110,7 +117,7 @@ On the Claude API, effort is available for:
 
 `xhigh` is available on Claude Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, Opus 4.7, Sonnet 5.5, Sonnet 5, and Haiku 5.5. Mythos Preview, Opus 4.6, and Sonnet 4.6 support `max` and do not support `xhigh`.
 
-Kiali maps that onto model ids as follows. A Claude id that matches none of the tighter rows uses `low`, `medium`, `high`, `xhigh`, and `max`.
+Kiali maps that onto model ids as follows. Unknown Anthropic ids (provider `"*"` fallback) omit the parameter.
 
 | Model id | Accepted `reasoning_effort` |
 | --- | --- |
@@ -118,6 +125,7 @@ Kiali maps that onto model ids as follows. A Claude id that matches none of the 
 | `claude-opus-4-5*` | `low`, `medium`, `high` |
 | `claude-opus-4-6*`, `claude-sonnet-4-6*`, `claude-mythos-preview*` | `low`, `medium`, `high`, `max` |
 | Other `claude-*` ids (Fable, Mythos 5 and later, Opus 5 and 4.7/4.8, Sonnet 5, Haiku 5.5) | `low`, `medium`, `high`, `xhigh`, `max` |
+| Anthropic `"*"` (unknown id) | Not supported. Parameter omitted. |
 
 ## Google
 
@@ -143,7 +151,7 @@ Do not send `thinking_level` and `thinking_budget` in the same request. Kiali on
 
 ### Model support
 
-Gemini 3 and later use `thinking_level`. The levels and defaults below are from the Gemini thinking guide. Kiali checks the subsets that differ from `minimal` / `low` / `medium` / `high`. Other `gemini-*` ids, including Gemini 3 Flash and Gemini 3.5/3.6 Flash, accept those four levels. An unknown model id on a Google provider may also use `xhigh`.
+Gemini 3 and later use `thinking_level`. The levels and defaults below are from the Gemini thinking guide. Kiali checks the subsets that differ from `minimal` / `low` / `medium` / `high`. Other `gemini-3*` / later ids, including Gemini 3 Flash and Gemini 3.5/3.6 Flash, accept those four levels. Unknown Google model ids omit the parameter.
 
 | Model | Supported levels | Default |
 | --- | --- | --- |
@@ -164,17 +172,18 @@ Kiali's tighter model-id rules:
 
 | Model id | Accepted `reasoning_effort` |
 | --- | --- |
-| `gemini-2.5*`, `gemini-embedding*` | Not supported. |
+| `gemini-1*`, `gemini-2*` (includes 2.0 and 2.5), `gemini-embedding*` | Not supported. Empty config stays empty; the parameter is omitted. |
 | `gemini-3-pro-image*` | `high` |
 | `gemini-3.1-flash-image*`, `gemini-3.1-flash-lite-image*` | `minimal`, `high` |
 | `gemini-3.1-pro*` | `low`, `medium`, `high` |
 | `gemini-4-neon*`, `gemini-4-hydrogen*` | `low`, `medium`, `high`, `xhigh` |
 | `gemini-4*` otherwise | `low`, `medium`, `high` |
-| Other `gemini-*` | `minimal`, `low`, `medium`, `high` |
+| Other `gemini-*` (Gemini 3 Flash and later that are not tighter rows) | `minimal`, `low`, `medium`, `high` |
+| Google `"*"` (unknown id) | Not supported. Parameter omitted. |
 
 ### Gemini 2.5 thinking budget
 
-Do not send `thinking_level` to Gemini 2.5 or earlier. The request returns an error. Those models use `thinking_budget`, a soft token limit. Kiali's `reasoning_effort` setting does not map to that integer, so `gemini-2.5*` rejects it.
+Do not send `thinking_level` to Gemini 2.5 or earlier (`gemini-1*`, `gemini-2.0*`, `gemini-2.5*`). The request returns an error. Gemini 2.5 uses `thinking_budget`, a soft token limit. Kiali's `reasoning_effort` setting does not map to that integer, so those models reject it and Kiali omits the field.
 
 If the budget is omitted, Gemini 2.5 chooses one dynamically, up to 8,192 tokens. `thinking_budget: -1` asks for that dynamic budget explicitly. `0` turns thinking off for Gemini 2.5 Flash and Flash-Lite. Gemini 2.5 Pro cannot turn thinking off.
 

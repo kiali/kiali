@@ -12,7 +12,6 @@ import (
 	"github.com/kiali/kiali/ai/providers"
 	"github.com/kiali/kiali/ai/types"
 	"github.com/kiali/kiali/config"
-	aiconfig "github.com/kiali/kiali/config/ai"
 )
 
 // OpenAIProvider implements AIProvider using openai-go.
@@ -139,12 +138,9 @@ func (p *OpenAIProvider) applyReasoningEffort(params *openai.ChatCompletionNewPa
 	if p == nil || params == nil {
 		return
 	}
-	// GPT-6* chat uses the Responses API. Remaining Chat Completions models that
-	// accept none still need none when tools are attached (e.g. some gpt-5.1 paths).
-	if len(params.Tools) > 0 && aiconfig.AcceptsReasoningEffort(aiconfig.OpenAIProvider, p.model, "none") {
-		params.ReasoningEffort = openai.ReasoningEffortNone
-		return
-	}
+	// Prefer the configured effort. Do not force "none" just because a model
+	// accepts it — gpt-6* chat with tools already uses the Responses API, and
+	// models like gpt-5.1 support tools at any accepted effort.
 	if p.reasoningEffort == "" {
 		return
 	}

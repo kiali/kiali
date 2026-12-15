@@ -27,14 +27,14 @@ func TestApplyReasoningEffort(t *testing.T) {
 	params = openai.ChatCompletionNewParams{
 		Tools: []openai.ChatCompletionToolUnionParam{{}},
 	}
-	(&OpenAIProvider{model: "gpt-6-luna", reasoningEffort: "medium"}).applyReasoningEffort(&params)
-	assert.Equal(t, openai.ReasoningEffortNone, params.ReasoningEffort, "models that accept none must send none with tools")
+	(&OpenAIProvider{model: "gpt-5.1", reasoningEffort: "high"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffortHigh, params.ReasoningEffort, "configured effort wins even when tools are attached")
 
 	params = openai.ChatCompletionNewParams{
 		Tools: []openai.ChatCompletionToolUnionParam{{}},
 	}
 	(&OpenAIProvider{model: "gpt-6.2-sol", reasoningEffort: "medium"}).applyReasoningEffort(&params)
-	assert.Equal(t, openai.ReasoningEffortMedium, params.ReasoningEffort, "gpt-6.2-sol rejects none; send configured medium")
+	assert.Equal(t, openai.ReasoningEffortMedium, params.ReasoningEffort, "send configured medium")
 
 	params = openai.ChatCompletionNewParams{
 		Tools: []openai.ChatCompletionToolUnionParam{{}},
