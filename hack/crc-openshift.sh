@@ -424,7 +424,9 @@ install_hydra_openshift() {
 
   # Install Hydra with OpenShift configuration
   # Routes will be created automatically, TLS handled at Route level
-  bash "${hydra_install_script}" \
+  # Set KUBECONFIG just for this script so the helm command inside it targets
+  # the CRC cluster and not whatever happens to be the current context in ~/.kube/config.
+  KUBECONFIG="${CRC_KUBECONFIG}" bash "${hydra_install_script}" \
     --cluster-type openshift \
     --client-exe "${CRC_OC}" \
     --hydra-version "${HYDRA_VERSION}"
