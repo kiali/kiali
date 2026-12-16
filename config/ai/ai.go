@@ -440,13 +440,6 @@ func (chatAI *ChatAIConfig) ValidateChatAI() error {
 
 		if p.Name == chatAI.DefaultProvider {
 			defaultProviderFound = true
-			if !p.Enabled {
-				return fmt.Errorf("chat_ai.default_provider %q must be enabled", chatAI.DefaultProvider)
-			}
-		}
-
-		if !p.Enabled {
-			continue
 		}
 
 		if err := validateProviderConfig(fmt.Sprintf("chat_ai.providers[%q]", p.Name), p); err != nil {
@@ -478,7 +471,12 @@ func validateProviderConfig(path string, p *ProviderConfig) error {
 		p.Type = OpenAIProvider
 	}
 	if _, valid := validCompatibleProviderTypes[p.Type]; !valid {
-		return fmt.Errorf("%s.type %q is invalid or not supported. Available types are: %v", path, p.Type, validCompatibleProviderTypes[p.Type])
+		validTypes := make([]ProviderType, 0, len(validCompatibleProviderTypes))
+		for t := range validCompatibleProviderTypes {
+			validTypes = append(validTypes, t)
+		}
+		slices.SortFunc(validTypes, func(a, b ProviderType) int { return strings.Compare(string(a), string(b)) })
+		return fmt.Errorf("%s.type %q is invalid or not supported. Available types are: %v", path, p.Type, validTypes)
 	}
 
 	if p.Config == "" {

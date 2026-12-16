@@ -143,9 +143,11 @@ func (p *OpenAIProvider) sendChatResponses(onChunk func(chunk string), req types
 			}
 		}
 
-		if incompleteReason == "max_output_tokens" {
+		if incompleteReason != "" {
 			if strings.TrimSpace(text) == "" {
-				providers.Log(p, providers.LogLevelWarn, "Content", "OpenAI Responses hit max_output_tokens with no streamed text")
+				providers.Log(p, providers.LogLevelWarn, "Content", "OpenAI Responses incomplete (%s) with no streamed text", incompleteReason)
+			} else {
+				providers.Log(p, providers.LogLevelWarn, "Content", "OpenAI Responses incomplete (%s)", incompleteReason)
 			}
 			responseTruncated = true
 		}
