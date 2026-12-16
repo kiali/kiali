@@ -70,9 +70,9 @@ func newTestKialiInterface(t *testing.T, conf *config.Config, fake tracing.Clien
 
 func TestParseArgs_Defaults(t *testing.T) {
 	conf := config.NewConfig()
-	args := map[string]interface{}{}
+	args := map[string]any{}
 
-	parsed := parseArgs(args, conf)
+	parsed, _, _ := parseArgs(args, conf)
 
 	if parsed.LookbackSeconds != mcputil.DefaultLookbackSeconds {
 		t.Errorf("expected LookbackSeconds=%d, got %d", mcputil.DefaultLookbackSeconds, parsed.LookbackSeconds)
@@ -82,11 +82,19 @@ func TestParseArgs_Defaults(t *testing.T) {
 	}
 }
 
-func TestParseArgs_ErrorOnlySnakeCase(t *testing.T) {
+func TestParseArgs_ErrorOnly(t *testing.T) {
 	conf := config.NewConfig()
-	parsed := parseArgs(map[string]interface{}{"error_only": true}, conf)
+	parsed, _, _ := parseArgs(map[string]any{"errorOnly": true}, conf)
 	if !parsed.ErrorOnly {
-		t.Error("expected ErrorOnly true when error_only is set")
+		t.Error("expected ErrorOnly true when errorOnly is set")
+	}
+}
+
+func TestParseArgs_InvalidLimit(t *testing.T) {
+	conf := config.NewConfig()
+	_, errMsg, code := parseArgs(map[string]any{"limit": 0}, conf)
+	if code != http.StatusBadRequest || errMsg == "" {
+		t.Fatalf("expected 400 for limit=0, got code=%d msg=%q", code, errMsg)
 	}
 }
 
@@ -95,7 +103,7 @@ func TestExecute_Validation(t *testing.T) {
 	req1, _ := http.NewRequest("GET", "/", nil)
 
 	// Missing namespace and service_name
-	args1 := map[string]interface{}{}
+	args1 := map[string]any{}
 	res1, code1 := Execute(&mcputil.KialiInterface{Request: req1, Conf: conf}, args1)
 	if code1 != http.StatusBadRequest {
 		t.Errorf("expected status %d, got %d", http.StatusBadRequest, code1)
@@ -105,27 +113,27 @@ func TestExecute_Validation(t *testing.T) {
 	}
 
 	// Only namespace
-	args1b := map[string]interface{}{"namespace": "bookinfo"}
+	args1b := map[string]any{"namespace": "bookinfo"}
 	_, code1b := Execute(&mcputil.KialiInterface{Request: req1, Conf: conf}, args1b)
 	if code1b != http.StatusBadRequest {
 		t.Errorf("expected status %d, got %d", http.StatusBadRequest, code1b)
 	}
 
-	// Only service_name
-	args1c := map[string]interface{}{"service_name": "ratings"}
+	// Only serviceName
+	args1c := map[string]any{"serviceName": "ratings"}
 	_, code1c := Execute(&mcputil.KialiInterface{Request: req1, Conf: conf}, args1c)
 	if code1c != http.StatusBadRequest {
 		t.Errorf("expected status %d, got %d", http.StatusBadRequest, code1c)
 	}
 
 	// namespace and serviceName provided
-	args3 := map[string]interface{}{
+	args3 := map[string]any{
 		"namespace":   "bookinfo",
 		"serviceName": "ratings",
 	}
-	parsed3 := parseArgs(args3, conf)
+	parsed3, _, _ := parseArgs(args3, conf)
 	if parsed3.Namespace != "bookinfo" || parsed3.ServiceName != "ratings" {
-		t.Errorf("expected namespace bookinfo and service_name ratings, got %s and %s", parsed3.Namespace, parsed3.ServiceName)
+		t.Errorf("expected namespace bookinfo and serviceName ratings, got %s and %s", parsed3.Namespace, parsed3.ServiceName)
 	}
 }
 
@@ -303,8 +311,8 @@ func TestTraceSummaryToListItem_EmptyNamespace(t *testing.T) {
 
 func TestParseArgs_LimitCap(t *testing.T) {
 	conf := config.NewConfig()
-	args := map[string]interface{}{"limit": 999999}
-	parsed := parseArgs(args, conf)
+	args := map[string]any{"limit": 999999}
+	parsed, _, _ := parseArgs(args, conf)
 	if parsed.Limit != models.MaxTracingLimit {
 		t.Errorf("expected limit capped at %d, got %d", models.MaxTracingLimit, parsed.Limit)
 	}
@@ -312,8 +320,8 @@ func TestParseArgs_LimitCap(t *testing.T) {
 
 func TestParseArgs_LimitBelowCap(t *testing.T) {
 	conf := config.NewConfig()
-	args := map[string]interface{}{"limit": 50}
-	parsed := parseArgs(args, conf)
+	args := map[string]any{"limit": 50}
+	parsed, _, _ := parseArgs(args, conf)
 	if parsed.Limit != 50 {
 		t.Errorf("expected limit 50, got %d", parsed.Limit)
 	}
@@ -326,7 +334,7 @@ func TestExecute_BackendError_Returns503(t *testing.T) {
 	fake := &fakeTracingClient{appErr: errors.New("connection refused")}
 	ki := newTestKialiInterface(t, conf, fake)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"serviceName": "ratings",
 	}
@@ -346,7 +354,7 @@ func TestExecute_EmptyTraces_Returns200WithZero(t *testing.T) {
 	svc := kubetest.FakeService("bookinfo", "ratings")
 	ki := newTestKialiInterface(t, conf, fake, &svc)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"serviceName": "ratings",
 	}
@@ -401,7 +409,7 @@ func TestExecute_WithTraces_Returns200WithSummary(t *testing.T) {
 	svc := kubetest.FakeService("bookinfo", "ratings")
 	ki := newTestKialiInterface(t, conf, fake, &svc)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"serviceName": "ratings",
 	}
@@ -431,7 +439,7 @@ func TestExecute_TracingDisabled_Returns503(t *testing.T) {
 	fake := &fakeTracingClient{}
 	ki := newTestKialiInterface(t, conf, fake)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace":   "bookinfo",
 		"serviceName": "ratings",
 	}

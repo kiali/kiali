@@ -10,9 +10,9 @@ import (
 const HeaderKialiUI = "Kiali-UI"
 
 type ToolDef struct {
-	Name        string                 `yaml:"name"`
-	Description string                 `yaml:"description"`
-	InputSchema map[string]interface{} `yaml:"input_schema"` // Raw JSON schema
+	Name        string         `yaml:"name"`
+	Description string         `yaml:"description"`
+	InputSchema map[string]any `yaml:"input_schema"` // Raw JSON schema
 	// Toolset: which handler set(s) this tool belongs to. Values: "default" (chatbot UI / HeaderKialiUI on /api/chat/mcp), "mcp" (full MCP).
 	// A tool can be in one or both sets. Example: toolset: [default, mcp]
 	Toolset []string `yaml:"toolset"`

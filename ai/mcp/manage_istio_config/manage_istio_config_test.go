@@ -100,8 +100,8 @@ func existingDR() *networking_v1.DestinationRule {
 	}
 }
 
-func baseWriteArgs(action string) map[string]interface{} {
-	return map[string]interface{}{
+func baseWriteArgs(action string) map[string]any {
+	return map[string]any{
 		"action":    action,
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -115,7 +115,7 @@ func baseWriteArgs(action string) map[string]interface{} {
 // previewResponse is the shape returned when confirmed=false or for write actions with actions payload.
 type previewResponse struct {
 	Actions []get_action_ui.Action `json:"actions"`
-	Result  interface{}            `json:"result"`
+	Result  any                    `json:"result"`
 }
 
 // ---------------------------------------------------------------------------
@@ -125,79 +125,79 @@ type previewResponse struct {
 func TestValidateIstioConfigInput(t *testing.T) {
 	tests := []struct {
 		name    string
-		args    map[string]interface{}
+		args    map[string]any
 		wantErr string
 	}{
 		{
 			name:    "invalid action",
-			args:    map[string]interface{}{"action": "invalid"},
+			args:    map[string]any{"action": "invalid"},
 			wantErr: "invalid action",
 		},
 		{
 			name:    "create missing namespace",
-			args:    map[string]interface{}{"action": "create", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
+			args:    map[string]any{"action": "create", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
 			wantErr: "namespace is required",
 		},
 		{
 			name:    "create missing group",
-			args:    map[string]interface{}{"action": "create", "namespace": "bookinfo", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
+			args:    map[string]any{"action": "create", "namespace": "bookinfo", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
 			wantErr: "group is required",
 		},
 		{
 			name:    "create missing version",
-			args:    map[string]interface{}{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "kind": "VirtualService", "object": "x", "data": "{}"},
+			args:    map[string]any{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "kind": "VirtualService", "object": "x", "data": "{}"},
 			wantErr: "version is required",
 		},
 		{
 			name:    "create missing kind",
-			args:    map[string]interface{}{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "object": "x", "data": "{}"},
+			args:    map[string]any{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "object": "x", "data": "{}"},
 			wantErr: "kind is required",
 		},
 		{
 			name:    "create missing data",
-			args:    map[string]interface{}{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
+			args:    map[string]any{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
 			wantErr: "data is required",
 		},
 		{
 			name:    "create missing object",
-			args:    map[string]interface{}{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "data": "{}"},
+			args:    map[string]any{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "data": "{}"},
 			wantErr: "object (resource name) is required",
 		},
 		{
 			name:    "patch missing object",
-			args:    map[string]interface{}{"action": "patch", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "data": "{}"},
+			args:    map[string]any{"action": "patch", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "data": "{}"},
 			wantErr: "object (resource name) is required",
 		},
 		{
 			name:    "patch missing data",
-			args:    map[string]interface{}{"action": "patch", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
+			args:    map[string]any{"action": "patch", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
 			wantErr: "data is required",
 		},
 		{
 			name:    "delete missing object",
-			args:    map[string]interface{}{"action": "delete", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService"},
+			args:    map[string]any{"action": "delete", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService"},
 			wantErr: "object (resource name) is required",
 		},
 		{
 			name: "valid create",
-			args: map[string]interface{}{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
+			args: map[string]any{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
 		},
 		{
 			name: "valid patch",
-			args: map[string]interface{}{"action": "patch", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
+			args: map[string]any{"action": "patch", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
 		},
 		{
 			name: "valid delete",
-			args: map[string]interface{}{"action": "delete", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
+			args: map[string]any{"action": "delete", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
 		},
 		{
 			name:    "create invalid kind for networking",
-			args:    map[string]interface{}{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "WasmPlugin", "object": "x", "data": "{}"},
+			args:    map[string]any{"action": "create", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "WasmPlugin", "object": "x", "data": "{}"},
 			wantErr: "invalid kind",
 		},
 		{
 			name:    "patch invalid kind for security",
-			args:    map[string]interface{}{"action": "patch", "namespace": "bookinfo", "group": "security.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
+			args:    map[string]any{"action": "patch", "namespace": "bookinfo", "group": "security.istio.io", "version": "v1", "kind": "VirtualService", "object": "x", "data": "{}"},
 			wantErr: "invalid kind",
 		},
 	}
@@ -218,106 +218,106 @@ func TestValidateIstioConfigInput(t *testing.T) {
 func TestValidateReadOnlyIstioConfigInput(t *testing.T) {
 	tests := []struct {
 		name    string
-		args    map[string]interface{}
+		args    map[string]any
 		wantErr string
 	}{
 		{
 			name: "list with no args is valid",
-			args: map[string]interface{}{"action": "list"},
+			args: map[string]any{"action": "list"},
 		},
 		{
 			name:    "get missing namespace",
-			args:    map[string]interface{}{"action": "get", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
+			args:    map[string]any{"action": "get", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
 			wantErr: "namespace is required",
 		},
 		{
 			name:    "get missing group",
-			args:    map[string]interface{}{"action": "get", "namespace": "bookinfo", "version": "v1", "kind": "VirtualService", "object": "x"},
+			args:    map[string]any{"action": "get", "namespace": "bookinfo", "version": "v1", "kind": "VirtualService", "object": "x"},
 			wantErr: "group is required",
 		},
 		{
 			name:    "get missing version",
-			args:    map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "kind": "VirtualService", "object": "x"},
+			args:    map[string]any{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "kind": "VirtualService", "object": "x"},
 			wantErr: "version is required",
 		},
 		{
 			name:    "get missing kind",
-			args:    map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "object": "x"},
+			args:    map[string]any{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "object": "x"},
 			wantErr: "kind is required",
 		},
 		{
 			name:    "get missing object",
-			args:    map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService"},
+			args:    map[string]any{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService"},
 			wantErr: "name is required",
 		},
 		{
 			name:    "invalid action for read-only",
-			args:    map[string]interface{}{"action": "create"},
+			args:    map[string]any{"action": "create"},
 			wantErr: "invalid action",
 		},
 		{
 			name: "valid get networking",
-			args: map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
+			args: map[string]any{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "VirtualService", "object": "x"},
 		},
 		{
 			name: "valid get gateway API",
-			args: map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "HTTPRoute", "object": "bookinfo"},
+			args: map[string]any{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "HTTPRoute", "object": "bookinfo"},
 		},
 		{
 			name: "valid get extensions",
-			args: map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "extensions.istio.io", "version": "v1alpha1", "kind": "WasmPlugin", "object": "x"},
+			args: map[string]any{"action": "get", "namespace": "bookinfo", "group": "extensions.istio.io", "version": "v1alpha1", "kind": "WasmPlugin", "object": "x"},
 		},
 		{
 			name: "list filter kind without group infers networking",
-			args: map[string]interface{}{"action": "list", "kind": "VirtualService"},
+			args: map[string]any{"action": "list", "kind": "VirtualService"},
 		},
 		{
 			name: "list filter Gateway kind without group infers Istio when GW API disabled",
-			args: map[string]interface{}{"action": "list", "kind": "Gateway"},
+			args: map[string]any{"action": "list", "kind": "Gateway"},
 		},
 		{
 			name:    "list filter group without kind",
-			args:    map[string]interface{}{"action": "list", "group": "networking.istio.io"},
+			args:    map[string]any{"action": "list", "group": "networking.istio.io"},
 			wantErr: "kind is required",
 		},
 		{
 			name: "list filter gateway API group is now valid",
-			args: map[string]interface{}{"action": "list", "group": "gateway.networking.k8s.io", "kind": "Gateway"},
+			args: map[string]any{"action": "list", "group": "gateway.networking.k8s.io", "kind": "Gateway"},
 		},
 		{
 			name: "list filter networking",
-			args: map[string]interface{}{"action": "list", "group": "networking.istio.io", "kind": "Sidecar"},
+			args: map[string]any{"action": "list", "group": "networking.istio.io", "kind": "Sidecar"},
 		},
 		{
 			name: "list filter security",
-			args: map[string]interface{}{"action": "list", "group": "security.istio.io", "kind": "PeerAuthentication"},
+			args: map[string]any{"action": "list", "group": "security.istio.io", "kind": "PeerAuthentication"},
 		},
 		{
 			name: "list filter extensions",
-			args: map[string]interface{}{"action": "list", "group": "extensions.istio.io", "kind": "WasmPlugin"},
+			args: map[string]any{"action": "list", "group": "extensions.istio.io", "kind": "WasmPlugin"},
 		},
 		{
 			name:    "list filter unknown group",
-			args:    map[string]interface{}{"action": "list", "group": "unknown.example.com", "kind": "Foo"},
+			args:    map[string]any{"action": "list", "group": "unknown.example.com", "kind": "Foo"},
 			wantErr: "not a supported Istio or Gateway API group",
 		},
 		{
 			name:    "get unknown group",
-			args:    map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "unknown.example.com", "version": "v1", "kind": "Foo", "object": "x"},
+			args:    map[string]any{"action": "get", "namespace": "bookinfo", "group": "unknown.example.com", "version": "v1", "kind": "Foo", "object": "x"},
 			wantErr: "not a supported Istio or Gateway API group",
 		},
 		{
 			name:    "get invalid kind for valid group",
-			args:    map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "UnknownKind", "object": "x"},
+			args:    map[string]any{"action": "get", "namespace": "bookinfo", "group": "networking.istio.io", "version": "v1", "kind": "UnknownKind", "object": "x"},
 			wantErr: "invalid kind",
 		},
 		{
 			name: "get telemetry",
-			args: map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "telemetry.istio.io", "version": "v1", "kind": "Telemetry", "object": "x"},
+			args: map[string]any{"action": "get", "namespace": "bookinfo", "group": "telemetry.istio.io", "version": "v1", "kind": "Telemetry", "object": "x"},
 		},
 		{
 			name: "get inference pool",
-			args: map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "inference.networking.k8s.io", "version": "v1alpha2", "kind": "InferencePool", "object": "x"},
+			args: map[string]any{"action": "get", "namespace": "bookinfo", "group": "inference.networking.k8s.io", "version": "v1alpha2", "kind": "InferencePool", "object": "x"},
 		},
 	}
 
@@ -556,7 +556,7 @@ func TestExecute_RejectsListAction(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "list",
 		"confirmed": true,
 	}
@@ -570,7 +570,7 @@ func TestExecute_RejectsGetAction(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "get",
 		"confirmed": true,
 	}
@@ -588,7 +588,7 @@ func TestExecuteReadOnly_InvalidAction(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action": "delete",
 	}
 
@@ -601,7 +601,7 @@ func TestExecuteReadOnly_ListSuccess(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingVS(), existingDR())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "list",
 		"namespace": "bookinfo",
 	}
@@ -625,7 +625,7 @@ func TestExecuteReadOnly_GetSuccess(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingVS())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "get",
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
@@ -643,7 +643,7 @@ func TestExecuteReadOnly_GetNonExistentConfig(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "get",
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
@@ -664,7 +664,7 @@ func TestExecuteReadOnly_GetNonExistentNamespace(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "get",
 		"namespace": "nonexistent-ns",
 		"group":     "networking.istio.io",
@@ -706,7 +706,7 @@ func TestExecute_UnmanagedGVK(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "create",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -728,7 +728,7 @@ func TestExecuteReadOnly_UnmanagedGVK(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "get",
 		"namespace": "bookinfo",
 		"group":     "unknown.group",
@@ -750,7 +750,7 @@ func TestExecuteReadOnly_GatewayAPIv1beta1Hint(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "get",
 		"namespace": "bookinfo",
 		"group":     "gateway.networking.k8s.io",
@@ -786,7 +786,7 @@ func TestExecute_InvalidActionForWrite(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "invalid",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -917,7 +917,7 @@ func TestExecute_DeleteMissingObject(t *testing.T) {
 func TestCreateFileAction_Metadata(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingVS())
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":      "patch",
 		"namespace":   "bookinfo",
 		"group":       "networking.istio.io",
@@ -947,7 +947,7 @@ func TestCreateFileAction_Metadata(t *testing.T) {
 func TestCreateFileAction_DeleteStubManifest(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":      "delete",
 		"namespace":   "bookinfo",
 		"group":       "networking.istio.io",
@@ -976,7 +976,7 @@ func TestIstioCreate_ValidJSON(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -993,7 +993,7 @@ func TestIstioCreate_InvalidJSON(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1012,7 +1012,7 @@ func TestIstioCreate_AlreadyExists(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingVS())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1033,7 +1033,7 @@ func TestIstioCreate_UnmanagedType(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "fake.group",
 		"version":   "v1",
@@ -1052,7 +1052,7 @@ func TestIstioPatch_ValidPatch(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingVS())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1070,7 +1070,7 @@ func TestIstioPatch_InvalidYAML(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingVS())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1090,7 +1090,7 @@ func TestIstioPatch_NonExistent(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1111,7 +1111,7 @@ func TestIstioPatch_UnmanagedType(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "fake.group",
 		"version":   "v1",
@@ -1131,7 +1131,7 @@ func TestIstioDelete_Success(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingVS())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1151,7 +1151,7 @@ func TestIstioDelete_NonExistent(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1171,7 +1171,7 @@ func TestIstioDelete_UnmanagedType(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "bookinfo",
 		"group":     "fake.group",
 		"version":   "v1",
@@ -1227,7 +1227,7 @@ func TestBuildResourceTemplate_Gateway(t *testing.T) {
 
 	assert.Equal(t, "networking.istio.io/v1", tpl["apiVersion"])
 	assert.Equal(t, "Gateway", tpl["kind"])
-	spec, ok := tpl["spec"].(map[string]interface{})
+	spec, ok := tpl["spec"].(map[string]any)
 	require.True(t, ok)
 	assert.NotNil(t, spec["selector"])
 	assert.NotNil(t, spec["servers"])
@@ -1238,7 +1238,7 @@ func TestBuildResourceTemplate_VirtualService(t *testing.T) {
 	gvk.Group = "networking.istio.io"
 	tpl := buildResourceTemplate(gvk, "my-vs", "bookinfo")
 
-	spec, ok := tpl["spec"].(map[string]interface{})
+	spec, ok := tpl["spec"].(map[string]any)
 	require.True(t, ok)
 	assert.NotNil(t, spec["hosts"])
 	assert.NotNil(t, spec["http"])
@@ -1249,7 +1249,7 @@ func TestBuildResourceTemplate_DestinationRule(t *testing.T) {
 	gvk.Group = "networking.istio.io"
 	tpl := buildResourceTemplate(gvk, "my-dr", "bookinfo")
 
-	spec, ok := tpl["spec"].(map[string]interface{})
+	spec, ok := tpl["spec"].(map[string]any)
 	require.True(t, ok)
 	assert.NotNil(t, spec["host"])
 }
@@ -1274,7 +1274,7 @@ func TestExecute_CreateDestinationRule(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "create",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -1301,7 +1301,7 @@ func TestExecute_DeleteDestinationRule(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingDR())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "delete",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -1378,7 +1378,7 @@ func TestExecute_CreateAlreadyExistsDestinationRule(t *testing.T) {
 	businessLayer, conf := setupTest(t, existingDR())
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "create",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -1409,7 +1409,7 @@ func TestExecute_PatchNonExistentDestinationRule(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "patch",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -1439,7 +1439,7 @@ func TestExecute_DeleteNonExistentDestinationRule(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "delete",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -1463,7 +1463,7 @@ func TestExecute_DeleteNonExistentDestinationRule(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRecoverFromPanic_CatchesPanic(t *testing.T) {
-	var res interface{}
+	var res any
 	var status int
 
 	func() {
@@ -1481,7 +1481,7 @@ func TestRecoverFromPanic_CatchesPanic(t *testing.T) {
 }
 
 func TestRecoverFromPanic_NoPanic(t *testing.T) {
-	var res interface{}
+	var res any
 	var status int
 
 	func() {
@@ -1560,7 +1560,7 @@ func TestIstioCreate_NamespaceDoesNotExist(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "nonexistent-ns",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1581,7 +1581,7 @@ func TestIstioPatch_NamespaceDoesNotExist(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "nonexistent-ns",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1602,7 +1602,7 @@ func TestIstioDelete_NamespaceDoesNotExist(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"namespace": "nonexistent-ns",
 		"group":     "networking.istio.io",
 		"version":   "v1",
@@ -1622,7 +1622,7 @@ func TestExecute_CreateInNonExistentNamespace(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "create",
 		"confirmed": true,
 		"namespace": "nonexistent-ns",
@@ -1645,7 +1645,7 @@ func TestExecute_CreatePreviewInNonExistentNamespace(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "create",
 		"confirmed": false,
 		"namespace": "nonexistent-ns",
@@ -1668,7 +1668,7 @@ func TestExecute_PatchInNonExistentNamespace(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "patch",
 		"confirmed": true,
 		"namespace": "nonexistent-ns",
@@ -1691,7 +1691,7 @@ func TestExecute_PatchPreviewInNonExistentNamespace(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "patch",
 		"confirmed": false,
 		"namespace": "nonexistent-ns",
@@ -1714,7 +1714,7 @@ func TestExecute_DeletePreviewInNonExistentNamespace(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "delete",
 		"confirmed": false,
 		"namespace": "nonexistent-ns",
@@ -1736,7 +1736,7 @@ func TestExecute_DeleteInNonExistentNamespace(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "delete",
 		"confirmed": true,
 		"namespace": "nonexistent-ns",
@@ -1779,12 +1779,12 @@ func TestCheckNamespaceExists_MissingNamespace(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestResolveObjectName_FromObject(t *testing.T) {
-	args := map[string]interface{}{"object": "my-vs"}
+	args := map[string]any{"object": "my-vs"}
 	assert.Equal(t, "my-vs", resolveObjectName(args))
 }
 
 func TestResolveObjectName_FromDataMetadata(t *testing.T) {
-	args := map[string]interface{}{
+	args := map[string]any{
 		"data": `{"metadata":{"name":"from-data"},"spec":{"hosts":["x"]}}`,
 	}
 	assert.Equal(t, "from-data", resolveObjectName(args))
@@ -1792,7 +1792,7 @@ func TestResolveObjectName_FromDataMetadata(t *testing.T) {
 }
 
 func TestResolveObjectName_FromDataYAML(t *testing.T) {
-	args := map[string]interface{}{
+	args := map[string]any{
 		"data": "metadata:\n  name: from-yaml\nspec:\n  hosts:\n    - x\n",
 	}
 	assert.Equal(t, "from-yaml", resolveObjectName(args))
@@ -1800,12 +1800,12 @@ func TestResolveObjectName_FromDataYAML(t *testing.T) {
 }
 
 func TestResolveObjectName_Empty(t *testing.T) {
-	args := map[string]interface{}{"data": "{}"}
+	args := map[string]any{"data": "{}"}
 	assert.Equal(t, "", resolveObjectName(args))
 }
 
 func TestResolveObjectName_ObjectTakesPrecedence(t *testing.T) {
-	args := map[string]interface{}{
+	args := map[string]any{
 		"object": "explicit",
 		"data":   `{"metadata":{"name":"from-data"}}`,
 	}
@@ -1813,7 +1813,7 @@ func TestResolveObjectName_ObjectTakesPrecedence(t *testing.T) {
 }
 
 func TestValidate_PatchWithNameInData(t *testing.T) {
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "patch",
 		"namespace": "bookinfo",
 		"group":     "networking.istio.io",
@@ -1962,37 +1962,37 @@ func TestValidateManagedIstioGroupAndKind_GatewayAPIEnabled(t *testing.T) {
 func TestValidateReadOnlyIstioConfigInput_GatewayAPIEnabled(t *testing.T) {
 	tests := []struct {
 		name    string
-		args    map[string]interface{}
+		args    map[string]any
 		wantErr string
 	}{
 		{
 			name: "list filter gateway API group with enabled",
-			args: map[string]interface{}{"action": "list", "group": "gateway.networking.k8s.io", "kind": "HTTPRoute"},
+			args: map[string]any{"action": "list", "group": "gateway.networking.k8s.io", "kind": "HTTPRoute"},
 		},
 		{
 			name: "list filter HTTPRoute without group infers gateway API",
-			args: map[string]interface{}{"action": "list", "kind": "HTTPRoute"},
+			args: map[string]any{"action": "list", "kind": "HTTPRoute"},
 		},
 		{
 			name: "list filter UDPRoute with group",
-			args: map[string]interface{}{"action": "list", "group": "gateway.networking.k8s.io", "kind": "UDPRoute"},
+			args: map[string]any{"action": "list", "group": "gateway.networking.k8s.io", "kind": "UDPRoute"},
 		},
 		{
 			name: "get UDPRoute with group",
-			args: map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "UDPRoute", "object": "udp-route"},
+			args: map[string]any{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "UDPRoute", "object": "udp-route"},
 		},
 		{
 			name:    "list filter Gateway without group is ambiguous when GW API enabled",
-			args:    map[string]interface{}{"action": "list", "kind": "Gateway"},
+			args:    map[string]any{"action": "list", "kind": "Gateway"},
 			wantErr: "group is required",
 		},
 		{
 			name: "get gateway API resource with enabled",
-			args: map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "Gateway", "object": "test-gw"},
+			args: map[string]any{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "Gateway", "object": "test-gw"},
 		},
 		{
 			name:    "get gateway API invalid kind with enabled",
-			args:    map[string]interface{}{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "InferencePool", "object": "test"},
+			args:    map[string]any{"action": "get", "namespace": "bookinfo", "group": "gateway.networking.k8s.io", "version": "v1", "kind": "InferencePool", "object": "test"},
 			wantErr: "invalid kind",
 		},
 	}
@@ -2013,12 +2013,12 @@ func TestValidateReadOnlyIstioConfigInput_GatewayAPIEnabled(t *testing.T) {
 func TestValidateIstioConfigInput_GatewayAPIEnabled(t *testing.T) {
 	tests := []struct {
 		name    string
-		args    map[string]interface{}
+		args    map[string]any
 		wantErr string
 	}{
 		{
 			name: "create gateway API HTTPRoute with enabled",
-			args: map[string]interface{}{
+			args: map[string]any{
 				"action": "create", "namespace": "bookinfo",
 				"group": "gateway.networking.k8s.io", "version": "v1",
 				"kind": "HTTPRoute", "object": "my-route", "data": "{}",
@@ -2026,7 +2026,7 @@ func TestValidateIstioConfigInput_GatewayAPIEnabled(t *testing.T) {
 		},
 		{
 			name: "patch gateway API Gateway with enabled",
-			args: map[string]interface{}{
+			args: map[string]any{
 				"action": "patch", "namespace": "bookinfo",
 				"group": "gateway.networking.k8s.io", "version": "v1",
 				"kind": "Gateway", "object": "my-gw", "data": "{}",
@@ -2034,7 +2034,7 @@ func TestValidateIstioConfigInput_GatewayAPIEnabled(t *testing.T) {
 		},
 		{
 			name: "delete gateway API ReferenceGrant with enabled",
-			args: map[string]interface{}{
+			args: map[string]any{
 				"action": "delete", "namespace": "bookinfo",
 				"group": "gateway.networking.k8s.io", "version": "v1",
 				"kind": "ReferenceGrant", "object": "my-rg",
@@ -2042,7 +2042,7 @@ func TestValidateIstioConfigInput_GatewayAPIEnabled(t *testing.T) {
 		},
 		{
 			name: "create UDPRoute rejected when Gateway API enabled",
-			args: map[string]interface{}{
+			args: map[string]any{
 				"action": "create", "namespace": "bookinfo",
 				"group": "gateway.networking.k8s.io", "version": "v1",
 				"kind": "UDPRoute", "object": "my-udp-route", "data": "{}",
@@ -2051,7 +2051,7 @@ func TestValidateIstioConfigInput_GatewayAPIEnabled(t *testing.T) {
 		},
 		{
 			name: "create gateway API rejected when disabled",
-			args: map[string]interface{}{
+			args: map[string]any{
 				"action": "create", "namespace": "bookinfo",
 				"group": "gateway.networking.k8s.io", "version": "v1",
 				"kind": "HTTPRoute", "object": "my-route", "data": "{}",
@@ -2078,7 +2078,7 @@ func TestExecuteReadOnly_GatewayAPIEnabled_ListFilterGateway(t *testing.T) {
 	businessLayer, conf, cf := setupTestWithGatewayAPI(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action": "list",
 		"group":  "gateway.networking.k8s.io",
 		"kind":   "HTTPRoute",
@@ -2095,7 +2095,7 @@ func TestExecute_GatewayAPIEnabled_CreateHTTPRoute(t *testing.T) {
 	businessLayer, conf, cf := setupTestWithGatewayAPI(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "create",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -2123,7 +2123,7 @@ func TestExecute_GatewayAPIDisabled_RejectsCreate(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "create",
 		"confirmed": true,
 		"namespace": "bookinfo",
@@ -2147,7 +2147,7 @@ func TestBuildResourceTemplate_K8sGateway(t *testing.T) {
 
 	assert.Equal(t, "gateway.networking.k8s.io/v1", tpl["apiVersion"])
 	assert.Equal(t, "Gateway", tpl["kind"])
-	spec, ok := tpl["spec"].(map[string]interface{})
+	spec, ok := tpl["spec"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "istio", spec["gatewayClassName"])
 	assert.NotNil(t, spec["listeners"])
@@ -2159,18 +2159,18 @@ func TestBuildResourceTemplate_HTTPRoute(t *testing.T) {
 
 	assert.Equal(t, "gateway.networking.k8s.io/v1", tpl["apiVersion"])
 	assert.Equal(t, "HTTPRoute", tpl["kind"])
-	spec, ok := tpl["spec"].(map[string]interface{})
+	spec, ok := tpl["spec"].(map[string]any)
 	require.True(t, ok)
 	assert.NotNil(t, spec["parentRefs"])
-	rules, ok := spec["rules"].([]interface{})
+	rules, ok := spec["rules"].([]any)
 	require.True(t, ok)
 	require.Len(t, rules, 1)
-	rule := rules[0].(map[string]interface{})
-	matches, ok := rule["matches"].([]interface{})
+	rule := rules[0].(map[string]any)
+	matches, ok := rule["matches"].([]any)
 	require.True(t, ok)
 	require.Len(t, matches, 1)
-	match := matches[0].(map[string]interface{})
-	path := match["path"].(map[string]interface{})
+	match := matches[0].(map[string]any)
+	path := match["path"].(map[string]any)
 	assert.Equal(t, "PathPrefix", path["type"])
 	assert.Equal(t, "/", path["value"])
 }
@@ -2178,14 +2178,14 @@ func TestBuildResourceTemplate_HTTPRoute(t *testing.T) {
 func TestFixHTTPRoutePathTypes(t *testing.T) {
 	input := []byte(`{"spec":{"rules":[{"matches":[{"path":{"type":"Prefix","value":"/"}}]}]}}`)
 	fixed := fixHTTPRoutePathTypes(input)
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(fixed, &obj))
-	spec := obj["spec"].(map[string]interface{})
-	rules := spec["rules"].([]interface{})
-	rule := rules[0].(map[string]interface{})
-	matches := rule["matches"].([]interface{})
-	match := matches[0].(map[string]interface{})
-	path := match["path"].(map[string]interface{})
+	spec := obj["spec"].(map[string]any)
+	rules := spec["rules"].([]any)
+	rule := rules[0].(map[string]any)
+	matches := rule["matches"].([]any)
+	match := matches[0].(map[string]any)
+	path := match["path"].(map[string]any)
 	assert.Equal(t, "PathPrefix", path["type"])
 	assert.Equal(t, "/", path["value"])
 }
@@ -2290,7 +2290,7 @@ func TestExecuteReadOnly_InferenceAPIDisabled(t *testing.T) {
 	businessLayer, conf := setupTest(t)
 	r := reqWithAuth()
 
-	args := map[string]interface{}{
+	args := map[string]any{
 		"action":    "get",
 		"namespace": "bookinfo",
 		"group":     "inference.networking.k8s.io",
@@ -2311,19 +2311,19 @@ func TestBuildResourceTemplate_InferencePool(t *testing.T) {
 	tpl := buildResourceTemplate(gvk, "my-pool", "default")
 	assert.Equal(t, "inference.networking.k8s.io/v1", tpl["apiVersion"])
 	assert.Equal(t, "InferencePool", tpl["kind"])
-	spec, ok := tpl["spec"].(map[string]interface{})
+	spec, ok := tpl["spec"].(map[string]any)
 	require.True(t, ok)
-	targetPorts, ok := spec["targetPorts"].([]interface{})
+	targetPorts, ok := spec["targetPorts"].([]any)
 	require.True(t, ok)
 	require.Len(t, targetPorts, 1)
-	port := targetPorts[0].(map[string]interface{})
+	port := targetPorts[0].(map[string]any)
 	assert.Equal(t, 8000, port["number"])
-	selector, ok := spec["selector"].(map[string]interface{})
+	selector, ok := spec["selector"].(map[string]any)
 	require.True(t, ok)
-	matchLabels, ok := selector["matchLabels"].(map[string]interface{})
+	matchLabels, ok := selector["matchLabels"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "example-model", matchLabels["app"])
-	epr, ok := spec["endpointPickerRef"].(map[string]interface{})
+	epr, ok := spec["endpointPickerRef"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "Service", epr["kind"])
 	assert.Equal(t, "example-model-epp", epr["name"])
@@ -2337,9 +2337,9 @@ func TestBuildResourceTemplate_InferencePool(t *testing.T) {
 func TestFixHTTPRoutePathTypes_PrefixCorrected(t *testing.T) {
 	input := `{"spec":{"rules":[{"matches":[{"path":{"type":"Prefix","value":"/api"}}]}]}}`
 	output := fixHTTPRoutePathTypes([]byte(input))
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(output, &obj))
-	path := obj["spec"].(map[string]interface{})["rules"].([]interface{})[0].(map[string]interface{})["matches"].([]interface{})[0].(map[string]interface{})["path"].(map[string]interface{})
+	path := obj["spec"].(map[string]any)["rules"].([]any)[0].(map[string]any)["matches"].([]any)[0].(map[string]any)["path"].(map[string]any)
 	assert.Equal(t, "PathPrefix", path["type"], "LLM 'Prefix' should be corrected to 'PathPrefix'")
 	assert.Equal(t, "/api", path["value"], "path value should be preserved")
 }
@@ -2359,17 +2359,17 @@ func TestFixHTTPRoutePathTypes_ExactTypeUntouched(t *testing.T) {
 func TestFixHTTPRoutePathTypes_MultipleRulesAndMatches(t *testing.T) {
 	input := `{"spec":{"rules":[{"matches":[{"path":{"type":"Prefix","value":"/a"}},{"path":{"type":"Exact","value":"/b"}}]},{"matches":[{"path":{"type":"Prefix","value":"/c"}}]}]}}`
 	output := fixHTTPRoutePathTypes([]byte(input))
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(output, &obj))
-	rules := obj["spec"].(map[string]interface{})["rules"].([]interface{})
+	rules := obj["spec"].(map[string]any)["rules"].([]any)
 	// rule[0] match[0]: Prefix → PathPrefix
-	m00 := rules[0].(map[string]interface{})["matches"].([]interface{})[0].(map[string]interface{})["path"].(map[string]interface{})
+	m00 := rules[0].(map[string]any)["matches"].([]any)[0].(map[string]any)["path"].(map[string]any)
 	assert.Equal(t, "PathPrefix", m00["type"])
 	// rule[0] match[1]: Exact → unchanged
-	m01 := rules[0].(map[string]interface{})["matches"].([]interface{})[1].(map[string]interface{})["path"].(map[string]interface{})
+	m01 := rules[0].(map[string]any)["matches"].([]any)[1].(map[string]any)["path"].(map[string]any)
 	assert.Equal(t, "Exact", m01["type"])
 	// rule[1] match[0]: Prefix → PathPrefix
-	m10 := rules[1].(map[string]interface{})["matches"].([]interface{})[0].(map[string]interface{})["path"].(map[string]interface{})
+	m10 := rules[1].(map[string]any)["matches"].([]any)[0].(map[string]any)["path"].(map[string]any)
 	assert.Equal(t, "PathPrefix", m10["type"])
 }
 
@@ -2386,23 +2386,23 @@ func TestFixHTTPRoutePathTypes_InvalidJSONPassthrough(t *testing.T) {
 func TestFixInferencePoolSpec_TargetPortNumberMigrated(t *testing.T) {
 	input := `{"spec":{"targetPortNumber":8080,"selector":{"matchLabels":{"app":"model"}},"endpointPickerRef":{"kind":"Service","name":"epp"}}}`
 	output := fixInferencePoolSpec([]byte(input))
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(output, &obj))
-	spec := obj["spec"].(map[string]interface{})
+	spec := obj["spec"].(map[string]any)
 	assert.Nil(t, spec["targetPortNumber"], "targetPortNumber should be removed")
-	targetPorts, ok := spec["targetPorts"].([]interface{})
+	targetPorts, ok := spec["targetPorts"].([]any)
 	require.True(t, ok, "targetPorts should be set")
 	require.Len(t, targetPorts, 1)
-	assert.Equal(t, float64(8080), targetPorts[0].(map[string]interface{})["number"])
+	assert.Equal(t, float64(8080), targetPorts[0].(map[string]any)["number"])
 }
 
 func TestFixInferencePoolSpec_FlatSelectorWrapped(t *testing.T) {
 	input := `{"spec":{"targetPorts":[{"number":8000}],"selector":{"app":"my-model"},"endpointPickerRef":{"kind":"Service","name":"epp"}}}`
 	output := fixInferencePoolSpec([]byte(input))
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(output, &obj))
-	sel := obj["spec"].(map[string]interface{})["selector"].(map[string]interface{})
-	ml, ok := sel["matchLabels"].(map[string]interface{})
+	sel := obj["spec"].(map[string]any)["selector"].(map[string]any)
+	ml, ok := sel["matchLabels"].(map[string]any)
 	require.True(t, ok, "flat selector should be wrapped under matchLabels")
 	assert.Equal(t, "my-model", ml["app"])
 }
@@ -2416,9 +2416,9 @@ func TestFixInferencePoolSpec_AlreadyMatchLabelsSelectorUnchanged(t *testing.T) 
 func TestFixInferencePoolSpec_MissingEndpointPickerRefAdded(t *testing.T) {
 	input := `{"spec":{"targetPorts":[{"number":8000}],"selector":{"matchLabels":{"app":"x"}}}}`
 	output := fixInferencePoolSpec([]byte(input))
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(output, &obj))
-	epr := obj["spec"].(map[string]interface{})["endpointPickerRef"].(map[string]interface{})
+	epr := obj["spec"].(map[string]any)["endpointPickerRef"].(map[string]any)
 	assert.Equal(t, "Service", epr["kind"])
 	assert.Equal(t, "example-model-epp", epr["name"])
 	assert.Equal(t, "FailClose", epr["failureMode"])
@@ -2427,20 +2427,20 @@ func TestFixInferencePoolSpec_MissingEndpointPickerRefAdded(t *testing.T) {
 func TestFixInferencePoolSpec_ExistingEndpointPickerRefPreserved(t *testing.T) {
 	input := `{"spec":{"targetPorts":[{"number":8000}],"selector":{"matchLabels":{"app":"x"}},"endpointPickerRef":{"kind":"Service","name":"my-real-epp"}}}`
 	output := fixInferencePoolSpec([]byte(input))
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(output, &obj))
-	epr := obj["spec"].(map[string]interface{})["endpointPickerRef"].(map[string]interface{})
+	epr := obj["spec"].(map[string]any)["endpointPickerRef"].(map[string]any)
 	assert.Equal(t, "my-real-epp", epr["name"], "user-provided endpointPickerRef.name should not be overwritten")
 }
 
 func TestFixInferencePoolSpec_MissingTargetPortsAdded(t *testing.T) {
 	input := `{"spec":{"selector":{"matchLabels":{"app":"x"}},"endpointPickerRef":{"kind":"Service","name":"epp"}}}`
 	output := fixInferencePoolSpec([]byte(input))
-	var obj map[string]interface{}
+	var obj map[string]any
 	require.NoError(t, json.Unmarshal(output, &obj))
-	targetPorts, ok := obj["spec"].(map[string]interface{})["targetPorts"].([]interface{})
+	targetPorts, ok := obj["spec"].(map[string]any)["targetPorts"].([]any)
 	require.True(t, ok)
-	assert.Equal(t, float64(8000), targetPorts[0].(map[string]interface{})["number"])
+	assert.Equal(t, float64(8000), targetPorts[0].(map[string]any)["number"])
 }
 
 func TestFixInferencePoolSpec_InvalidJSONPassthrough(t *testing.T) {

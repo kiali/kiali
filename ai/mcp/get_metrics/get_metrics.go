@@ -10,8 +10,8 @@ import (
 
 func Execute(
 	kialiInterface *mcputil.KialiInterface,
-	args map[string]interface{},
-) (interface{}, int) {
+	args map[string]any,
+) (any, int) {
 	resourceType := mcputil.GetStringArg(args, "resourceType")
 	clusterName := mcputil.GetStringOrDefault(args, kialiInterface.Conf.KubernetesConfig.ClusterName, "clusterName")
 	namespace := mcputil.GetStringArg(args, "namespace")

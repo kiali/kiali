@@ -1013,7 +1013,7 @@ func resourceAnalyzePrompt(cluster, namespace, resourceType, name, status, detai
 		fmt.Fprintf(&b, " Fetch workload details with list_or_get_resources (resourceType=\"workload\", namespace=%q, resourceName=%q), check error/warn logs with get_logs (namespace=%q, workload=%q, severity=\"ERROR,WARN\"), check CPU/memory usage against limits with get_pod_performance (namespace=%q, workloadName=%q), and inspect traffic metrics with get_metrics (resourceType=\"workload\", namespace=%q, resourceName=%q).",
 			namespace, name, namespace, name, namespace, name, namespace, name)
 	case "service":
-		fmt.Fprintf(&b, " Fetch service details and endpoints with list_or_get_resources (resourceType=\"service\", namespace=%q, resourceName=%q), inspect request error rates and latency with get_metrics (resourceType=\"service\", namespace=%q, resourceName=%q), and check error traces with list_traces (namespace=%q, service_name=%q, error_only=true).",
+		fmt.Fprintf(&b, " Fetch service details and endpoints with list_or_get_resources (resourceType=\"service\", namespace=%q, resourceName=%q), inspect request error rates and latency with get_metrics (resourceType=\"service\", namespace=%q, resourceName=%q), and check error traces with list_traces (namespace=%q, serviceName=%q, errorOnly=true).",
 			namespace, name, namespace, name, namespace, name)
 	case "app":
 		fmt.Fprintf(&b, " Fetch application details with list_or_get_resources (resourceType=\"app\", namespace=%q, resourceName=%q), inspect traffic topology with get_mesh_traffic_graph (namespaces=%q), and check metrics with get_metrics (resourceType=\"app\", namespace=%q, resourceName=%q).",
@@ -1779,7 +1779,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 			p.Namespace = edgeNS
 			p.Resource = edgeRes
 			p.SuggestedPrompt = fmt.Sprintf(
-				"Analyze why traffic on edge %s (%s) is %s. Use get_mesh_traffic_graph, get_metrics, and list_traces (error_only=true) to identify whether the errors are HTTP 5xx, 403 RBAC access denied, or upstream circuit breaker / outlier detection ejections.",
+				"Analyze why traffic on edge %s (%s) is %s. Use get_mesh_traffic_graph, get_metrics, and list_traces (errorOnly=true) to identify whether the errors are HTTP 5xx, 403 RBAC access denied, or upstream circuit breaker / outlier detection ejections.",
 				edgeTarget, proto, edge.Health,
 			)
 			trafficProblems = append(trafficProblems, p)

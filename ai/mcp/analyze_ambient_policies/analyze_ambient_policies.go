@@ -65,7 +65,7 @@ func toSharedNamespaceStatus(status NamespaceAmbientStatus, isEnrolled bool) amb
 	}
 }
 
-func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	ctx := kialiInterface.Request.Context()
 	clusterName := mcputil.GetStringOrDefault(args, kialiInterface.Conf.KubernetesConfig.ClusterName, "clusterName")
 
@@ -78,7 +78,7 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 	}
 
 	// Check for multiple namespaces
-	if namespacesArg, ok := args["namespaces"].([]interface{}); ok && len(namespacesArg) > 0 {
+	if namespacesArg, ok := args["namespaces"].([]any); ok && len(namespacesArg) > 0 {
 		if len(namespacesToAnalyze) > 0 {
 			return "cannot specify both 'namespace' and 'namespaces' parameters", http.StatusBadRequest
 		}

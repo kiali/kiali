@@ -67,7 +67,7 @@ func newArgoCDDynamicClient(client kubernetes.ClientInterface) (dynamic.Interfac
 	return dynamic.NewForConfig(timeoutConfig)
 }
 
-func getArgoCDAppDetail(ctx context.Context, dynClient dynamic.Interface, name, namespace, cluster string) (interface{}, int) {
+func getArgoCDAppDetail(ctx context.Context, dynClient dynamic.Interface, name, namespace, cluster string) (any, int) {
 	result, err := dynClient.Resource(argoCDApplicationGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
@@ -119,7 +119,7 @@ func NewArgoCDApplicationLister(ctx context.Context, factory kubernetes.ClientFa
 }
 
 func listArgoCDApps(ctx context.Context, dynClient dynamic.Interface, namespaces []string, cluster string) ArgoCDAppListResponse {
-	var allItems []interface{}
+	var allItems []any
 	for _, ns := range namespaces {
 		if ctx.Err() != nil {
 			break
@@ -142,7 +142,7 @@ func listArgoCDApps(ctx context.Context, dynClient dynamic.Interface, namespaces
 	return TransformArgoCDAppListFromItems(allItems, cluster)
 }
 
-func executeArgoCDApplication(kialiInterface *mcputil.KialiInterface, namespaces, resourceName, clusterName string) (interface{}, int) {
+func executeArgoCDApplication(kialiInterface *mcputil.KialiInterface, namespaces, resourceName, clusterName string) (any, int) {
 	ctx := kialiInterface.Request.Context()
 	nsSlice := parseNamespaceCSV(namespaces)
 
@@ -204,7 +204,7 @@ func parseNamespaceCSV(namespaces string) []string {
 	return result
 }
 
-func listArgoCDAppsAllNamespaces(ctx context.Context, dynClient dynamic.Interface, cluster string) (interface{}, int) {
+func listArgoCDAppsAllNamespaces(ctx context.Context, dynClient dynamic.Interface, cluster string) (any, int) {
 	result, err := dynClient.Resource(argoCDApplicationGVR).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
@@ -216,7 +216,7 @@ func listArgoCDAppsAllNamespaces(ctx context.Context, dynClient dynamic.Interfac
 		log.Warningf("Error listing ArgoCD Applications across all namespaces: %v", err)
 		return "Could not list ArgoCD Applications. Check Kiali server logs for details.", http.StatusOK
 	}
-	var allItems []interface{}
+	var allItems []any
 	for i := range result.Items {
 		allItems = append(allItems, result.Items[i].Object)
 	}
@@ -256,7 +256,7 @@ func classifyErrorStatus(err error) int {
 // recoverFromPanic catches panics from the business layer (e.g. nil pointer
 // dereferences when a K8s API call returns nil + error) and converts them into
 // a clean error message returned as HTTP 200 so the LLM can relay it to the user.
-func recoverFromPanic(res *interface{}, status *int, resourceType, name, namespace string) {
+func recoverFromPanic(res *any, status *int, resourceType, name, namespace string) {
 	if r := recover(); r != nil {
 		*res = fmt.Sprintf("Internal error while processing %s %q in namespace %q: %v", resourceType, name, namespace, r)
 		*status = http.StatusInternalServerError
@@ -273,14 +273,14 @@ type ResourceDetailArgs struct {
 	ResourceType string    `json:"resource_type,omitempty"`
 }
 
-func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}) (interface{}, int) {
+func Execute(kialiInterface *mcputil.KialiInterface, args map[string]any) (any, int) {
 	// Extract parameters
-	resourceType := mcputil.GetStringArg(args, "resource_type", "resourceType")
+	resourceType := mcputil.GetStringArg(args, "resourceType")
 	namespaces := mcputil.GetStringArg(args, "namespaces", "namespace")
-	resourceName := mcputil.GetStringArg(args, "resource_name", "resourceName")
+	resourceName := mcputil.GetStringArg(args, "resourceName")
 	clusterName := mcputil.GetStringOrDefault(args, kialiInterface.Conf.KubernetesConfig.ClusterName, "clusterName")
 	rateInterval := mcputil.GetStringOrDefault(args, DefaultRateInterval, "rateInterval")
-	queryTime := mcputil.GetTimeArg(args, "query_time", "queryTime")
+	queryTime := mcputil.GetTimeArg(args, "queryTime")
 	errors := map[string]string{}
 	// Validate parameters
 	if resourceType == "" {
@@ -357,7 +357,7 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 		ResourceName: resourceName,
 		ResourceType: resourceType,
 	}
-	var resp interface{}
+	var resp any
 	var status int
 	var err error
 	if resourceName != "" && len(namespacesSlice) > 1 {
@@ -378,7 +378,7 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 		}
 	}
 	if len(errors) > 0 {
-		return map[string]interface{}{
+		return map[string]any{
 			"response": resp,
 			"errors":   errors,
 		}, status
@@ -399,7 +399,7 @@ func calculateRateInterval(
 	return interval, nil
 }
 
-func getResourceDetails(ctx context.Context, businessLayer *business.Layer, kialiCache cache.KialiCache, resourceArgs ResourceDetailArgs, namespace string) (resp interface{}, status int, err error) {
+func getResourceDetails(ctx context.Context, businessLayer *business.Layer, kialiCache cache.KialiCache, resourceArgs ResourceDetailArgs, namespace string) (resp any, status int, err error) {
 	defer recoverFromPanic(&resp, &status, resourceArgs.ResourceType, resourceArgs.ResourceName, namespace)
 
 	istioConfigValidations := models.IstioValidations{}
@@ -541,7 +541,7 @@ func getNamespaceCounts(ctx context.Context, businessLayer *business.Layer, name
 	return counts
 }
 
-func getList(r *http.Request, conf *config.Config, kialiCache cache.KialiCache, businessLayer *business.Layer, resourceArgs ResourceDetailArgs) (interface{}, int, error) {
+func getList(r *http.Request, conf *config.Config, kialiCache cache.KialiCache, businessLayer *business.Layer, resourceArgs ResourceDetailArgs) (any, int, error) {
 	nss := resourceArgs.Namespaces
 	var (
 		clusterServices  *models.ClusterServices
@@ -653,7 +653,7 @@ func getList(r *http.Request, conf *config.Config, kialiCache cache.KialiCache, 
 }
 
 func GetListNamespaces(r *http.Request, conf *config.Config, kialiCache cache.KialiCache,
-	businessLayer *business.Layer, resourceArgs ResourceDetailArgs) (interface{}, int, error) {
+	businessLayer *business.Layer, resourceArgs ResourceDetailArgs) (any, int, error) {
 	clusterNamespaces, err := businessLayer.Namespace.GetNamespaces(r.Context())
 	if err != nil {
 		return classifyError(err, "namespace", "", ""), classifyErrorStatus(err), nil
