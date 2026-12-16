@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	core_v1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	meta_v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/business"
@@ -25,6 +27,8 @@ const (
 	maxTailLinesReturn  = 200
 	maxTailLinesFetch   = 500
 	defaultMaxFetchByte = int64(256 * 1024) // hard cap to avoid context/memory blowups
+	// defaultRangeWithoutSince is how far back a range starts when only `to` is given.
+	defaultRangeWithoutSince = 30 * time.Minute
 )
 
 type podLogJSON struct {
@@ -151,6 +155,17 @@ func Execute(
 				LimitBytes: &limit,
 			},
 		}
+		if parsed.Since != nil {
+			opts.SinceTime = &meta_v1.Time{Time: *parsed.Since}
+		}
+		if parsed.To != nil {
+			// The Kubernetes API has no end time, so the business layer stops reading at
+			// since+duration. The tail is applied below instead: a Kubernetes tail would return
+			// the newest lines of the whole log, which can all be later than `to`.
+			duration := parsed.To.Sub(*parsed.Since)
+			opts.Duration = &duration
+			opts.TailLines = nil
+		}
 
 		rec := httptest.NewRecorder()
 		// `workload` and `service` are only needed for waypoint/ztunnel log types. For app logs they are ignored.
@@ -191,6 +206,9 @@ func Execute(
 		// If there were logs but they didn't match the severity filter, return a truthful message.
 		if len(parsed.Severities) > 0 && len(unfiltered) > 0 {
 			return LogsResult{LineCount: 0, Logs: "No log lines matched the requested severities within the fetched tail window.", RequestedLines: parsed.TailLines}, http.StatusOK
+		}
+		if parsed.Since != nil {
+			return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has no log lines in the requested time range", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines}, http.StatusOK
 		}
 		// Keep message aligned with kubernetes-mcp-server core/pods.go behavior.
 		return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has not logged any message yet", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines}, http.StatusOK
@@ -250,6 +268,17 @@ func parseArgs(args map[string]interface{}, conf *config.Config) (GetLogsArgs, s
 		tailLines = maxTailLinesReturn
 	}
 	out.TailLines = tailLines
+
+	since, to, err := mcputil.ParseSinceTo(args, util.Clock.Now())
+	if err != nil {
+		return out, err.Error(), http.StatusBadRequest
+	}
+	if to != nil && since == nil {
+		start := to.Add(-defaultRangeWithoutSince)
+		since = &start
+	}
+	out.Since = since
+	out.To = to
 
 	rawSeverity := mcputil.GetStringArg(args, "severity", "severities", "level")
 	out.Severities = normalizeSeverities(rawSeverity)

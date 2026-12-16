@@ -1,5 +1,7 @@
 package get_logs
 
+import "time"
+
 // LogsResult wraps log output in a JSON object so the MCP structuredContent
 // requirement (must be a JSON object/record) is satisfied.
 // LineCount and RequestedLines give the model explicit signals about how many
@@ -22,6 +24,9 @@ type GetLogsArgs struct {
 	TailLines  int      `json:"tail_lines,omitempty"`
 	Severities []string `json:"severities,omitempty"`
 	Previous   bool     `json:"previous,omitempty"`
+	// Since and To bound the logs to a time range. Both are nil when no range was requested.
+	Since *time.Time `json:"since,omitempty"`
+	To    *time.Time `json:"to,omitempty"`
 	// Format controls how logs are returned. "plain" matches kubernetes-mcp-server pods_log (raw text)
 	// "codeblock" wraps output in ~~~ fences for readable chat rendering
 	Format string `json:"format,omitempty"`
