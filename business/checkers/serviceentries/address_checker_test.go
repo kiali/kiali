@@ -76,7 +76,8 @@ func TestAddressCheckerNarrowAddressesValid(t *testing.T) {
 	assert := assert.New(t)
 
 	ac := AddressChecker{Cluster: config.DefaultClusterID, ServiceEntries: []*networking_v1.ServiceEntry{
-		createAddressServiceEntry("se-narrow", api_networking_v1.ServiceEntry_NONE, []string{"192.168.1.1", "10.0.0.0/8"}, nil),
+		// 0.0.0.0/32 and ::/128 are exact-IP entries, not catch-alls (matches Istio's isBroadAddress).
+		createAddressServiceEntry("se-narrow", api_networking_v1.ServiceEntry_NONE, []string{"192.168.1.1", "10.0.0.0/8", "0.0.0.0/32", "::/128"}, nil),
 	}}
 	vals := ac.Check()
 	assert.Empty(vals)

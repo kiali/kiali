@@ -208,12 +208,12 @@ var checkDescriptors = map[string]IstioCheck{
 	},
 	"authorizationpolicy.targetrefs.httproute.notfound": {
 		Code:     "KIA0111",
-		Message:  "The targetRefs HTTPRoute does not exist in this namespace",
+		Message:  "The HTTPRoute referenced in targetRefs does not exist in this namespace",
 		Severity: ErrorSeverity,
 	},
 	"authorizationpolicy.targetrefs.httproute.wrongnamespace": {
 		Code:     "KIA0112",
-		Message:  "AuthorizationPolicies targeting an HTTPRoute must be in the same namespace as the route",
+		Message:  "The targetRef namespace must not be set; the AuthorizationPolicy must be in the same namespace as the HTTPRoute it targets",
 		Severity: ErrorSeverity,
 	},
 	"authorizationpolicy.targetrefs.wrongaction": {

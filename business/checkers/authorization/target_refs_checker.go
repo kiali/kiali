@@ -61,15 +61,16 @@ func (c TargetRefsChecker) Check() ([]*models.IstioCheck, bool) {
 		valid = false
 	}
 
-	if spec.Action == api_security_v1.AuthorizationPolicy_CUSTOM {
+	if spec.Action != api_security_v1.AuthorizationPolicy_ALLOW && spec.Action != api_security_v1.AuthorizationPolicy_DENY {
 		checks = append(checks, c.buildCheck("authorizationpolicy.targetrefs.wrongaction", "spec/action"))
 		valid = false
 	}
 
 	for _, ref := range httpRouteRefs {
-		// The policy must live in the same namespace as the route; an unset
-		// namespace defaults to the policy's own namespace.
-		if ref.ref.Namespace != "" && ref.ref.Namespace != c.AuthorizationPolicy.Namespace {
+		// Istio rejects any explicit namespace on a policy targetRef
+		// ("cross namespace referencing is not supported"); an unset
+		// namespace means the route must exist in the policy's namespace.
+		if ref.ref.Namespace != "" {
 			checks = append(checks, c.buildCheck("authorizationpolicy.targetrefs.httproute.wrongnamespace", ref.path))
 			valid = false
 			continue

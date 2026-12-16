@@ -97,9 +97,11 @@ func isDangerousAddress(address string) bool {
 	if err != nil {
 		return false
 	}
-	if network.IP.IsUnspecified() {
+	ones, bits := network.Mask.Size()
+	if ones < 8 {
 		return true
 	}
-	ones, _ := network.Mask.Size()
-	return ones < 8
+	// Match Istio's isBroadAddress: an unspecified network (0.0.0.0/N, ::/N)
+	// is only broad while N < 32/128 — 0.0.0.0/32 is an exact-IP entry.
+	return network.IP.IsUnspecified() && ones < bits
 }

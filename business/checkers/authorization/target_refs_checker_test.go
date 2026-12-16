@@ -90,21 +90,46 @@ func TestTargetRefsCheckerWrongNamespace(t *testing.T) {
 	assert.Equal("spec/targetRefs[0]", checks[0].Path)
 }
 
-func TestTargetRefsCheckerCustomAction(t *testing.T) {
+// Istio rejects any explicit namespace on a policy targetRef, even when it
+// matches the policy's own namespace ("cross namespace referencing is not
+// supported").
+func TestTargetRefsCheckerExplicitSameNamespaceStillWarns(t *testing.T) {
 	conf := config.NewConfig()
 	config.Set(conf)
 	assert := assert.New(t)
 
 	route := data.CreateEmptyHTTPRoute("my-route", "bookinfo", []string{"example.com"})
 	checker := TargetRefsChecker{
-		AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", createHTTPRouteTargetRef("my-route", ""), nil, api_security_v1.AuthorizationPolicy_CUSTOM),
-		K8sHTTPRoutes:       []*k8s_networking_v1.HTTPRoute{route},
+		AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", nil,
+			[]*api_v1beta1.PolicyTargetReference{createHTTPRouteTargetRef("my-route", "bookinfo")}, api_security_v1.AuthorizationPolicy_ALLOW),
+		K8sHTTPRoutes: []*k8s_networking_v1.HTTPRoute{route},
 	}
 	checks, valid := checker.Check()
 	assert.False(valid)
 	assert.Len(checks, 1)
-	assert.NoError(validations.ConfirmIstioCheckMessage("authorizationpolicy.targetrefs.wrongaction", checks[0]))
-	assert.Equal("spec/action", checks[0].Path)
+	assert.NoError(validations.ConfirmIstioCheckMessage("authorizationpolicy.targetrefs.httproute.wrongnamespace", checks[0]))
+	assert.Equal("spec/targetRefs[0]", checks[0].Path)
+}
+
+// Istio rejects any action other than ALLOW/DENY when targeting an HTTPRoute,
+// including AUDIT.
+func TestTargetRefsCheckerUnsupportedAction(t *testing.T) {
+	conf := config.NewConfig()
+	config.Set(conf)
+	assert := assert.New(t)
+
+	for _, action := range []api_security_v1.AuthorizationPolicy_Action{api_security_v1.AuthorizationPolicy_CUSTOM, api_security_v1.AuthorizationPolicy_AUDIT} {
+		route := data.CreateEmptyHTTPRoute("my-route", "bookinfo", []string{"example.com"})
+		checker := TargetRefsChecker{
+			AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", createHTTPRouteTargetRef("my-route", ""), nil, action),
+			K8sHTTPRoutes:       []*k8s_networking_v1.HTTPRoute{route},
+		}
+		checks, valid := checker.Check()
+		assert.False(valid, "expected KIA0113 for action %s", action.String())
+		assert.Len(checks, 1)
+		assert.NoError(validations.ConfirmIstioCheckMessage("authorizationpolicy.targetrefs.wrongaction", checks[0]))
+		assert.Equal("spec/action", checks[0].Path)
+	}
 }
 
 func TestTargetRefsCheckerMixedKinds(t *testing.T) {
