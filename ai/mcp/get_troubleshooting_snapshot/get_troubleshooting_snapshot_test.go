@@ -13,9 +13,9 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/kiali/kiali/ai/mcp/get_mesh_traffic_graph"
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/config"
-	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/models"
 	jaegerModel "github.com/kiali/kiali/tracing/jaeger/model"
 	jaegerModels "github.com/kiali/kiali/tracing/jaeger/model/json"
@@ -578,102 +578,103 @@ func TestMatchObservabilityTarget_DisabledNotMatched(t *testing.T) {
 	assert.Nil(t, matchObservabilityTarget(conf, "", "prometheus", "istio-system"))
 }
 
-type stubIstioStatus struct {
-	statuses kubernetes.IstioComponentStatus
-	err      error
+type stubIstioStatusProber struct {
+	health string
+	errMsg string
+	calls  int
 }
 
-func (s *stubIstioStatus) GetStatus(context.Context) (kubernetes.IstioComponentStatus, error) {
-	return s.statuses, s.err
+func (s *stubIstioStatusProber) ProbeAddon(_ context.Context, _, _ string) (string, string) {
+	s.calls++
+	return s.health, s.errMsg
 }
 
-func withIstioStatus(t *testing.T, statuses kubernetes.IstioComponentStatus, err error) {
+func withIstioStatusProber(t *testing.T, stub istioStatusProber) {
 	t.Helper()
-	prev := istioStatusFromKI
-	istioStatusFromKI = func(*mcputil.KialiInterface) istioStatusProvider {
-		return &stubIstioStatus{statuses: statuses, err: err}
+	prev := istioStatusProberFromKI
+	istioStatusProberFromKI = func(*mcputil.KialiInterface) istioStatusProber {
+		return stub
 	}
-	t.Cleanup(func() { istioStatusFromKI = prev })
+	t.Cleanup(func() { istioStatusProberFromKI = prev })
 }
 
-func TestObservabilityHealthFromMeshStatus_Matching(t *testing.T) {
-	statuses := kubernetes.IstioComponentStatus{
-		{Name: "tracing", Cluster: "east", Status: kubernetes.ComponentHealthy},
-		{Name: "tracing", Cluster: "west", Status: kubernetes.ComponentUnreachable},
-	}
-	health, found := observabilityHealthFromMeshStatus(statuses, "tracing", "east", "east")
-	assert.True(t, found)
-	assert.Equal(t, "Healthy", health)
+func TestObservabilityHealth(t *testing.T) {
+	ki := testKialiInterface()
+	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
 
-	health, found = observabilityHealthFromMeshStatus(statuses, "tracing", "west", "east")
-	assert.True(t, found)
-	assert.Equal(t, "Unreachable", health)
-
-	_, found = observabilityHealthFromMeshStatus(statuses, "tracing", "other", "east")
-	assert.False(t, found)
-}
-
-func TestObservabilityHealthFromMesh(t *testing.T) {
-	healthy := kubernetes.IstioComponentStatus{{Name: "prometheus", Cluster: "east", Status: kubernetes.ComponentHealthy}}
-
-	health, errMsg := observabilityHealthFromMesh(&stubIstioStatus{statuses: healthy}, context.Background(), "prometheus", "east", "east")
+	withIstioStatusProber(t, &stubIstioStatusProber{health: "Healthy"})
+	health, errMsg := observabilityHealth(ki, target, "east")
 	assert.Equal(t, "Healthy", health)
 	assert.Empty(t, errMsg)
 
-	health, errMsg = observabilityHealthFromMesh(nil, context.Background(), "prometheus", "east", "east")
-	assert.Equal(t, "Unknown", health)
-	assert.Equal(t, "mesh component status unavailable", errMsg)
-
-	health, errMsg = observabilityHealthFromMesh(&stubIstioStatus{err: errors.New("api down")}, context.Background(), "prometheus", "east", "east")
+	withIstioStatusProber(t, &stubIstioStatusProber{health: "Unreachable", errMsg: "connection refused"})
+	health, errMsg = observabilityHealth(ki, target, "east")
 	assert.Equal(t, "Unreachable", health)
-	assert.Equal(t, "api down", errMsg)
+	assert.Contains(t, errMsg, "connection refused")
 
-	health, errMsg = observabilityHealthFromMesh(&stubIstioStatus{}, context.Background(), "prometheus", "east", "east")
+	health, errMsg = observabilityHealth(ki, nil, "east")
 	assert.Equal(t, "Unknown", health)
-	assert.Contains(t, errMsg, "not reported")
+	assert.Contains(t, errMsg, "no observability target")
+
+	withIstioStatusProber(t, nil)
+	health, errMsg = observabilityHealth(ki, target, "east")
+	assert.Equal(t, "Unknown", health)
+	assert.Contains(t, errMsg, "Istio status service is unavailable")
 }
 
 func TestCollectObservabilityStack_HealthCheck(t *testing.T) {
 	conf := config.NewConfig()
 	conf.ExternalServices.Prometheus.Enabled = true
-	conf.ExternalServices.Prometheus.URL = "http://prometheus.istio-system:9090"
+	conf.ExternalServices.Prometheus.HealthCheckUrl = "http://prometheus.istio-system:9090/-/healthy"
 	ki := testKialiInterface()
 	ki.Conf = conf
 
-	withIstioStatus(t, kubernetes.IstioComponentStatus{
-		{Name: "prometheus", Cluster: "east", Status: kubernetes.ComponentHealthy},
-	}, nil)
+	withIstioStatusProber(t, &stubIstioStatusProber{health: "Healthy"})
 
 	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
 	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
-	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, response)
+	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, "", "", response)
 
 	require.NotNil(t, response.ObservabilityStack)
 	assert.Equal(t, "Healthy", response.ObservabilityStack.Health)
 	assert.Empty(t, response.ObservabilityStack.Error)
-	assert.Equal(t, conf.ExternalServices.Prometheus.URL+"/-/healthy", response.ObservabilityStack.HealthCheckURL)
+	assert.Equal(t, "http://prometheus.istio-system:9090/-/healthy", response.ObservabilityStack.HealthCheckURL)
 	status, ok := response.Sources["observabilityStack"]
 	require.True(t, ok)
 	assert.True(t, status.Included)
 }
 
 func TestCollectObservabilityStack_Unreachable(t *testing.T) {
-	withIstioStatus(t, kubernetes.IstioComponentStatus{
-		{Name: "tracing", Cluster: "east", Status: kubernetes.ComponentUnreachable},
-	}, nil)
-
 	ki := testKialiInterface()
-	target := &observabilityTarget{component: "Jaeger tracing", configKey: "tracing"}
+	withIstioStatusProber(t, &stubIstioStatusProber{health: "Unreachable", errMsg: "connection refused"})
+
+	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
 	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
-	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, response)
+	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, "", "", response)
 
 	require.NotNil(t, response.ObservabilityStack)
 	assert.Equal(t, "Unreachable", response.ObservabilityStack.Health)
+	assert.Contains(t, response.ObservabilityStack.Error, "connection refused")
+}
+
+func TestCollectObservabilityStack_ReusesPrometheusProbe(t *testing.T) {
+	ki := testKialiInterface()
+	prober := &stubIstioStatusProber{}
+	withIstioStatusProber(t, prober)
+
+	target := &observabilityTarget{component: "Prometheus", configKey: "prometheus"}
+	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
+	collectObservabilityStack(ki, TroubleshootingSnapshotArgs{Namespace: "istio-system"}, target, "Unreachable", "connection refused", response)
+
+	require.NotNil(t, response.ObservabilityStack)
+	assert.Equal(t, "Unreachable", response.ObservabilityStack.Health)
+	assert.Contains(t, response.ObservabilityStack.Error, "connection refused")
+	assert.Zero(t, prober.calls, "the up-front Prometheus probe result must be reused without probing again")
 }
 
 func TestCollectObservabilityStack_NilTargetNoop(t *testing.T) {
 	response := &TroubleshootingSnapshotResponse{Sources: map[string]SourceStatus{}}
-	collectObservabilityStack(testKialiInterface(), TroubleshootingSnapshotArgs{}, nil, response)
+	collectObservabilityStack(testKialiInterface(), TroubleshootingSnapshotArgs{}, nil, "", "", response)
 	assert.Nil(t, response.ObservabilityStack)
 	assert.NotContains(t, response.Sources, "observabilityStack")
 }
@@ -716,6 +717,7 @@ func TestCollectMeshSources_SkippedForObservabilityOnly(t *testing.T) {
 
 func TestCollectMeshSources_PrometheusUnreachable(t *testing.T) {
 	args := TroubleshootingSnapshotArgs{
+		IncludeHealth:         true,
 		IncludeMetrics:        true,
 		IncludeGraph:          true,
 		IncludePodPerformance: true,
@@ -724,17 +726,116 @@ func TestCollectMeshSources_PrometheusUnreachable(t *testing.T) {
 	ki := testKialiInterface()
 	promErr := "Prometheus health check failed at http://prometheus:9090/-/healthy: connection refused"
 
+	serviceDetails := &serviceDetailsResult{}
+	collectHealth(ki, args, promErr, response, serviceDetails)
 	collectMetrics(ki, args, promErr, response)
 	collectGraph(ki, args, promErr, response)
 	collectPodPerformance(ki, args, promErr, nil, response)
 
-	for _, source := range []string{"metrics", "graph", "podPerformance"} {
+	for _, source := range []string{"health", "metrics", "graph", "podPerformance"} {
 		status, ok := response.Sources[source]
 		require.True(t, ok, "expected status for %s", source)
 		assert.False(t, status.Included)
 		assert.Equal(t, "Prometheus is unreachable", status.Reason)
 		assert.Contains(t, response.Errors[source], "connection refused")
 	}
+}
+
+func TestTrimGraphToTarget_Neighborhood(t *testing.T) {
+	graph := get_mesh_traffic_graph.CompactGraphResponse{
+		GraphType:  "workload",
+		Namespaces: []string{"bookinfo"},
+		Nodes: []get_mesh_traffic_graph.CompactNode{
+			{Name: "productpage"},
+			{Name: "reviews"},
+			{Name: "ratings"},
+			{Name: "unrelated"},
+		},
+		Traffic: []get_mesh_traffic_graph.CompactEdge{
+			{Source: "productpage", Target: "reviews", Protocol: "http"},
+			{Source: "reviews", Target: "ratings", Protocol: "http"},
+			{Source: "unrelated", Target: "ratings", Protocol: "http"},
+		},
+	}
+
+	warning := trimGraphToTarget(&graph, TroubleshootingSnapshotArgs{Namespace: "bookinfo", WorkloadName: "productpage"})
+
+	assert.NotEmpty(t, warning)
+	assert.ElementsMatch(t,
+		[]string{"productpage", "reviews"},
+		nodeNames(graph.Nodes),
+	)
+	assert.Len(t, graph.Traffic, 1)
+	assert.Equal(t, "reviews", graph.Traffic[0].Target)
+}
+
+func TestTrimGraphToTarget_VersionedEdges(t *testing.T) {
+	graph := get_mesh_traffic_graph.CompactGraphResponse{
+		GraphType:  "versionedApp",
+		Namespaces: []string{"bookinfo"},
+		Nodes: []get_mesh_traffic_graph.CompactNode{
+			{Name: "productpage", Version: "v1"},
+			{Name: "details", Version: "v1"},
+			{Name: "unrelated", Version: "v1"},
+		},
+		Traffic: []get_mesh_traffic_graph.CompactEdge{
+			{Source: "productpage (v1)", Target: "details (v1)", Protocol: "http"},
+			{Source: "unrelated (v1)", Target: "details (v1)", Protocol: "http"},
+		},
+	}
+
+	warning := trimGraphToTarget(&graph, TroubleshootingSnapshotArgs{Namespace: "bookinfo", WorkloadName: "productpage-v1"})
+
+	assert.NotEmpty(t, warning)
+	assert.ElementsMatch(t,
+		[]string{"productpage", "details"},
+		nodeNames(graph.Nodes),
+	)
+	assert.Len(t, graph.Traffic, 1)
+}
+
+func TestTrimGraphToTarget_CapsLargeGraph(t *testing.T) {
+	nodes := make([]get_mesh_traffic_graph.CompactNode, 0, maxGraphNodes+10)
+	traffic := make([]get_mesh_traffic_graph.CompactEdge, 0, maxGraphNodes+10)
+	for i := 0; i < maxGraphNodes+10; i++ {
+		name := fmt.Sprintf("node-%d", i)
+		nodes = append(nodes, get_mesh_traffic_graph.CompactNode{Name: name})
+		traffic = append(traffic, get_mesh_traffic_graph.CompactEdge{Source: "productpage", Target: name, Protocol: "http"})
+	}
+	nodes = append(nodes, get_mesh_traffic_graph.CompactNode{Name: "productpage"})
+	graph := get_mesh_traffic_graph.CompactGraphResponse{Nodes: nodes, Traffic: traffic}
+
+	warning := trimGraphToTarget(&graph, TroubleshootingSnapshotArgs{Namespace: "bookinfo", WorkloadName: "productpage"})
+
+	assert.Contains(t, warning, "capped")
+	assert.Len(t, graph.Nodes, maxGraphNodes)
+	assert.Contains(t, nodeNames(graph.Nodes), "productpage")
+	for _, edge := range graph.Traffic {
+		assert.Equal(t, "productpage", edge.Source)
+	}
+}
+
+func TestTrimGraphToTarget_TargetAbsentKeepsGraph(t *testing.T) {
+	graph := get_mesh_traffic_graph.CompactGraphResponse{
+		Nodes: []get_mesh_traffic_graph.CompactNode{{Name: "productpage"}},
+		Traffic: []get_mesh_traffic_graph.CompactEdge{
+			{Source: "productpage", Target: "reviews", Protocol: "http"},
+		},
+	}
+
+	warning := trimGraphToTarget(&graph, TroubleshootingSnapshotArgs{Namespace: "bookinfo", ServiceName: "api.example.com"})
+
+	assert.Empty(t, warning)
+	assert.Len(t, graph.Nodes, 1)
+	assert.Len(t, graph.Traffic, 1)
+}
+
+func nodeNames(nodes []get_mesh_traffic_graph.CompactNode) []string {
+	names := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		names = append(names, node.Name)
+	}
+	return names
 }
 
 func TestHostnameMatchesObservabilityTarget(t *testing.T) {

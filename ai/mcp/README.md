@@ -357,7 +357,7 @@ Returns one time-scoped troubleshooting snapshot for a workload, service, Extern
 
 External Services (ServiceEntry-backed services, addressed by any of their hosts) have no pods of their own: logs and pod performance are skipped with an explanatory reason, and the snapshot includes the backing ServiceEntry definition (`target.serviceEntry`: hosts, location, resolution). Because external destinations have no sidecar reporting telemetry, metrics default to `reporter=source` for these targets unless overridden.
 
-When the target resolves to a configured observability integration (its `name.namespace` or host matches one of the `external_services` URLs), the snapshot also includes an `observabilityStack` section with a reachability health check of the integration using the same Istio component status source as the mesh status, plus its configured URLs. If the integration has no in-cluster resource (pure external URL), the target kind is `observabilityService` and mesh sources are skipped; when the component also runs in the cluster, the regular service diagnostics (logs, pod performance, etc.) apply on top.
+When the target resolves to a configured observability integration (its `name.namespace` or host matches one of the `external_services` URLs), the snapshot also includes an `observabilityStack` section with a live reachability health check of the integration, plus its configured URLs. If the integration has no in-cluster resource (pure external URL), the target kind is `observabilityService` and mesh sources are skipped; when the component also runs in the cluster, the regular service diagnostics (logs, pod performance, etc.) apply on top.
 
 **Parameters**:
 - `namespace` (string, required): Namespace of the target.
@@ -367,11 +367,11 @@ When the target resolves to a configured observability integration (its `name.na
 - `workloadName` (string, optional): Target workload. Provide exactly one of `workloadName` or `serviceName`.
 - `serviceName` (string, optional): Target service. Can be a Kubernetes service, an External Service (any host of a ServiceEntry in the namespace), or an observability stack component (e.g. the Prometheus service). Provide exactly one of `workloadName` or `serviceName`.
 - `clusterName` (string, optional): Cluster name.
-- `direction` (string, optional): Metrics traffic direction. `"inbound"` or `"outbound"`. Default: `"outbound"`.
-- `graphType` (string, optional): `"versionedApp"` (default), `"app"`, `"service"`, or `"workload"`.
+- `direction` (string, optional): Metrics traffic direction. `"inbound"` or `"outbound"`. Default: `"outbound"` for workload targets, `"inbound"` for service targets.
+- `graphType` (string, optional): `"versionedApp"` (default), `"app"`, `"service"`, or `"workload"`. The graph is trimmed to the target and its immediate neighbors (capped at 40 nodes) so a busy namespace does not dominate the response.
 - `includeHealth`, `includeValidations`, `includeLogs`, `includeMetrics`, `includeGraph`, `includePodPerformance`, `includeTraces` (boolean, optional): Source selectors. All default to `true`.
-- `maxLogPods` (integer, optional): Bound for high-cardinality targets. Default is `3`.
-- `reporter` (string, optional): Metrics reporter. Default: `"source"`.
+- `maxLogPods` (integer, optional): Bound for high-cardinality targets; caps both log and pod performance collection. Default is `3`.
+- `reporter` (string, optional): Metrics reporter. Default: `"source"` for workload targets, `"destination"` for service targets.
 
 **Returns**: A structured snapshot with `target`, per-source status, and the collected data.
 

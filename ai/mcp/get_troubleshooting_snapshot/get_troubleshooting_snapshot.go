@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -25,12 +26,10 @@ import (
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/graph"
 	graphApi "github.com/kiali/kiali/graph/api"
-	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/log"
 	"github.com/kiali/kiali/models"
 	jaegerModel "github.com/kiali/kiali/tracing/jaeger/model"
 	jaegerModels "github.com/kiali/kiali/tracing/jaeger/model/json"
-	"github.com/kiali/kiali/util/httputil"
 )
 
 const (
@@ -99,16 +98,22 @@ func Execute(kialiInterface *mcputil.KialiInterface, args map[string]interface{}
 	}
 
 	// The Prometheus client swallows connection failures and returns empty data,
-	// so reachability is checked up front to keep "no traffic in the window"
-	// distinguishable from "Prometheus is down" in the sources statuses.
-	var promErr string
+	// so reachability is probed live up front (via the IstioStatusService addon
+	// probe) to keep "no traffic in the window" distinguishable from "Prometheus
+	// is down" in the sources statuses. The result is shared with the
+	// observability stack source so a Prometheus target is not probed twice.
+	promHealth, promErrMsg := "", ""
 	if kialiInterface.Conf.ExternalServices.Prometheus.Enabled {
-		promErr = prometheusUnreachable(kialiInterface, parsed.ClusterName)
+		promHealth, promErrMsg = observabilityHealth(kialiInterface, &observabilityTarget{component: "Prometheus", configKey: "prometheus"}, parsed.ClusterName)
+	}
+	var promErr string
+	if promHealth != "Healthy" {
+		promErr = promErrMsg
 	}
 
 	serviceDetails := &serviceDetailsResult{}
-	collectObservabilityStack(kialiInterface, parsed, obsTarget, &response)
-	collectHealth(kialiInterface, parsed, &response, serviceDetails)
+	collectObservabilityStack(kialiInterface, parsed, obsTarget, promHealth, promErrMsg, &response)
+	collectHealth(kialiInterface, parsed, promErr, &response, serviceDetails)
 	collectIstioValidations(kialiInterface, parsed, &response, serviceDetails)
 	collectMetrics(kialiInterface, parsed, promErr, &response)
 	collectGraph(kialiInterface, parsed, promErr, &response)
@@ -261,17 +266,23 @@ func resolveTarget(kialiInterface *mcputil.KialiInterface, args TroubleshootingS
 
 		kind := "service"
 		target := TargetSummary{Kind: kind, Name: args.ServiceName}
+		var warnings []string
 		if svc.Type == "External" {
 			// External services are backed by a ServiceEntry and have no pods
 			// of their own, so workload-based sources do not apply.
 			kind = "externalService"
 			target.Kind = kind
-			target.ServiceEntry = findServiceEntryForHost(kialiInterface, args, svc.Name)
+			serviceEntry, seErr := findServiceEntryForHost(kialiInterface, args, svc.Name)
+			if seErr != nil {
+				// A failed lookup must not read as "no ServiceEntry exists".
+				warnings = append(warnings, fmt.Sprintf("failed to look up the ServiceEntry for external service %q in namespace %q: %v", args.ServiceName, args.Namespace, seErr))
+			} else {
+				target.ServiceEntry = serviceEntry
+			}
 		}
 
 		rateInterval := args.ToTime.Sub(args.SinceTime).String()
 		workloads := make([]*models.Workload, 0)
-		var warnings []string
 		labelSelector := labels.Set(svc.Selectors).String()
 		if labelSelector != "" {
 			namespaceWorkloads, listErr := kialiInterface.BusinessLayer.Workload.GetNamespaceWorkloads(ctx, args.ClusterName, args.Namespace, labelSelector)
@@ -324,7 +335,7 @@ func resolveTarget(kialiInterface *mcputil.KialiInterface, args TroubleshootingS
 	return []*models.Workload{workload}, TargetSummary{Kind: "workload", Name: workload.Name, Workloads: []string{workload.Name}}, nil, "", http.StatusOK
 }
 
-func findServiceEntryForHost(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, host string) *ServiceEntryInfo {
+func findServiceEntryForHost(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, host string) (*ServiceEntryInfo, error) {
 	configs, err := kialiInterface.BusinessLayer.IstioConfig.GetIstioConfigListForNamespace(
 		kialiInterface.Request.Context(),
 		args.ClusterName,
@@ -332,7 +343,7 @@ func findServiceEntryForHost(kialiInterface *mcputil.KialiInterface, args Troubl
 		business.IstioConfigCriteria{IncludeServiceEntries: true},
 	)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	for _, se := range configs.ServiceEntries {
 		if se == nil {
@@ -346,11 +357,11 @@ func findServiceEntryForHost(kialiInterface *mcputil.KialiInterface, args Troubl
 					Name:       se.Name,
 					Namespace:  se.Namespace,
 					Resolution: string(se.Spec.Resolution),
-				}
+				}, nil
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func resourceError(kind, namespace, name string, err error) (string, int) {
@@ -385,31 +396,6 @@ func skipMeshSourceForObservabilityOnly(args TroubleshootingSnapshotArgs, source
 	}
 	response.Sources[source] = SourceStatus{Enabled: true, Included: false, Reason: observabilityOnlySourceReason}
 	return true
-}
-
-// prometheusUnreachable returns a non-empty message when the Prometheus health
-// check fails, mirroring the addon status check in business/istio_status.go.
-func prometheusUnreachable(ki *mcputil.KialiInterface, cluster string) string {
-	prom := ki.Conf.ExternalServices.Prometheus
-	checkURL := prom.HealthCheckUrl
-	if checkURL == "" {
-		// https://github.com/kiali/kiali/issues/6966 - use the well-known Prom healthy endpoint
-		checkURL = prom.URL + "/-/healthy"
-	}
-	auth := prom.Auth
-	if auth.UseKialiToken && ki.ClientFactory != nil {
-		if client, ok := ki.ClientFactory.GetSAClients()[cluster]; ok {
-			auth.Token = config.Credential(client.GetToken())
-		}
-	}
-	_, statusCode, _, err := httputil.HttpGet(checkURL, &auth, 10*time.Second, nil, nil, ki.Conf)
-	if err != nil {
-		return fmt.Sprintf("Prometheus health check failed at %s: %v", checkURL, err)
-	}
-	if statusCode > 399 {
-		return fmt.Sprintf("Prometheus health check at %s returned status %d", checkURL, statusCode)
-	}
-	return ""
 }
 
 func collectMetrics(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, promErr string, response *TroubleshootingSnapshotResponse) {
@@ -536,11 +522,138 @@ func collectGraph(kialiInterface *mcputil.KialiInterface, args TroubleshootingSn
 			status.Reason = "graph response encoding failed"
 		} else {
 			graph := get_mesh_traffic_graph.TransformGraph(raw, args.GraphType, []string{args.Namespace}, nil, nil)
+			if warning := trimGraphToTarget(&graph, args); warning != "" {
+				response.Warnings = append(response.Warnings, warning)
+			}
 			response.Graph = &graph
 			status.Included = true
 		}
 	}
 	response.Sources["graph"] = status
+}
+
+// maxGraphNodes caps the graph so a busy namespace cannot dominate the LLM
+// context even after the neighborhood trim (e.g. a target with many edges).
+const maxGraphNodes = 40
+
+// trimGraphToTarget narrows the namespace graph to the target node and its
+// immediate neighbors (plus the hard maxGraphNodes cap). Returns a warning to
+// surface when anything was trimmed, or "" when the graph is left untouched.
+func trimGraphToTarget(graph *get_mesh_traffic_graph.CompactGraphResponse, args TroubleshootingSnapshotArgs) string {
+	targetName := args.WorkloadName
+	targetKind := "workload"
+	if targetName == "" {
+		targetName = args.ServiceName
+		targetKind = "service"
+	}
+	if targetName == "" || len(graph.Nodes) == 0 {
+		return ""
+	}
+
+	isTarget := func(name string) bool {
+		return graphNameMatchesTarget(name, targetName, targetKind) ||
+			graphNameMatchesTarget(graphNameKey(name), targetName, targetKind)
+	}
+	targetFound := false
+	for _, node := range graph.Nodes {
+		if isTarget(node.Name) {
+			targetFound = true
+			break
+		}
+	}
+
+	keep := map[string]bool{}
+	if targetFound {
+		for _, node := range graph.Nodes {
+			if isTarget(node.Name) {
+				keep[node.Name] = true
+			}
+		}
+		for _, edge := range graph.Traffic {
+			if isTarget(edge.Source) || isTarget(edge.Target) {
+				keep[graphNameKey(edge.Source)] = true
+				keep[graphNameKey(edge.Target)] = true
+			}
+		}
+	} else {
+		// Nothing to center the neighborhood on (e.g. an external host that
+		// is not a graph node); only the hard cap applies.
+		for _, node := range graph.Nodes {
+			keep[node.Name] = true
+		}
+	}
+
+	nodeNames := make([]string, 0, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		if keep[node.Name] {
+			nodeNames = append(nodeNames, node.Name)
+		}
+	}
+	capped := false
+	if len(nodeNames) > maxGraphNodes {
+		// Target nodes sort first so the cap never drops the target itself.
+		sort.SliceStable(nodeNames, func(i, j int) bool {
+			return isTarget(nodeNames[i]) && !isTarget(nodeNames[j])
+		})
+		nodeNames = nodeNames[:maxGraphNodes]
+		capped = true
+	}
+	if len(nodeNames) == len(graph.Nodes) {
+		return ""
+	}
+
+	kept := map[string]bool{}
+	for _, name := range nodeNames {
+		kept[name] = true
+	}
+	nodes := make([]get_mesh_traffic_graph.CompactNode, 0, len(nodeNames))
+	for _, node := range graph.Nodes {
+		if kept[node.Name] {
+			nodes = append(nodes, node)
+		}
+	}
+	edges := make([]get_mesh_traffic_graph.CompactEdge, 0, len(graph.Traffic))
+	for _, edge := range graph.Traffic {
+		if kept[graphNameKey(edge.Source)] && kept[graphNameKey(edge.Target)] {
+			edges = append(edges, edge)
+		}
+	}
+
+	var warning string
+	switch {
+	case targetFound && capped:
+		warning = fmt.Sprintf("graph was limited to the target's immediate neighborhood and capped at %d of %d nodes", maxGraphNodes, len(graph.Nodes))
+	case targetFound:
+		warning = fmt.Sprintf("graph was limited to the target and its immediate neighbors (%d of %d nodes)", len(nodes), len(graph.Nodes))
+	default:
+		warning = fmt.Sprintf("graph was capped at %d of %d nodes", len(nodes), len(graph.Nodes))
+	}
+	graph.Nodes = nodes
+	graph.Traffic = edges
+	return warning
+}
+
+// graphNameKey strips the version suffix edge endpoints carry in versioned
+// graphs ("name (version)") so they can be matched against node names.
+func graphNameKey(name string) string {
+	if i := strings.Index(name, " ("); i >= 0 {
+		return name[:i]
+	}
+	return name
+}
+
+// graphNameMatchesTarget matches a graph node name or edge endpoint label
+// against the snapshot target. Edge endpoints carry a version suffix in
+// versioned graphs, and in app graphs the node is named after the app while
+// the target is the workload ("productpage" vs "productpage-v1").
+func graphNameMatchesTarget(name, targetName, targetKind string) bool {
+	if name == "" || targetName == "" {
+		return false
+	}
+	if name == targetName || strings.HasPrefix(name, targetName+" (") {
+		return true
+	}
+	return targetKind == "workload" && strings.HasPrefix(targetName, name)
 }
 
 func collectTraces(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, workloads []*models.Workload, response *TroubleshootingSnapshotResponse) {
@@ -649,6 +762,12 @@ func collectPodPerformance(kialiInterface *mcputil.KialiInterface, args Troubles
 			}
 			response.PodPerformance = append(response.PodPerformance, item)
 		}
+	}
+	// The same cap as logs (maxLogPods) gates this collection; warn so raising
+	// log coverage is not mistaken for full performance coverage.
+	eligiblePods := countPods(workloads)
+	if eligiblePods > args.MaxLogPods {
+		response.Warnings = append(response.Warnings, fmt.Sprintf("pod performance was limited to %d of %d pods", args.MaxLogPods, eligiblePods))
 	}
 	if !status.Included && len(response.PodPerformance) == 0 {
 		status.Reason = "no pod performance was collected"
@@ -1139,12 +1258,6 @@ func (t *observabilityTarget) fillURLs(conf *config.Config) {
 	}
 }
 
-// istioStatusProvider matches business.IstioStatusService, the source the mesh
-// status uses for addon reachability.
-type istioStatusProvider interface {
-	GetStatus(ctx context.Context) (kubernetes.IstioComponentStatus, error)
-}
-
 func observabilitySnapshotContext(ki *mcputil.KialiInterface) context.Context {
 	if ki != nil && ki.Request != nil {
 		return ki.Request.Context()
@@ -1152,54 +1265,39 @@ func observabilitySnapshotContext(ki *mcputil.KialiInterface) context.Context {
 	return context.Background()
 }
 
-// observabilityHealthFromMeshStatus maps Istio component status to snapshot observability health
-// (same source as mesh status / get_mesh_status observability stack).
-func observabilityHealthFromMeshStatus(statuses kubernetes.IstioComponentStatus, addonName, cluster, homeCluster string) (health string, found bool) {
-	for _, st := range statuses {
-		if st.Name != addonName {
-			continue
-		}
-		if cluster != "" && st.Cluster != "" && st.Cluster != cluster {
-			continue
-		}
-		if cluster == "" && homeCluster != "" && st.Cluster != "" && st.Cluster != homeCluster {
-			continue
-		}
-		switch st.Status {
-		case kubernetes.ComponentHealthy, "NA", "":
-			return "Healthy", true
-		default:
-			return "Unreachable", true
-		}
-	}
-	return "", false
+// istioStatusProber matches business.IstioStatusService; overridable in tests.
+type istioStatusProber interface {
+	ProbeAddon(ctx context.Context, cluster, name string) (string, string)
 }
 
-// istioStatusFromKI resolves the mesh component status provider; overridable in tests.
-var istioStatusFromKI = func(ki *mcputil.KialiInterface) istioStatusProvider {
+// istioStatusProberFromKI resolves the live addon prober; overridable in tests.
+var istioStatusProberFromKI = func(ki *mcputil.KialiInterface) istioStatusProber {
 	if ki == nil || ki.BusinessLayer == nil {
 		return nil
 	}
 	return &ki.BusinessLayer.IstioStatus
 }
 
-func observabilityHealthFromMesh(statuses istioStatusProvider, ctx context.Context, configKey, cluster, homeCluster string) (health, errMsg string) {
-	if statuses == nil {
-		return "Unknown", "mesh component status unavailable"
+// observabilityHealth runs the live reachability probe of the configured
+// integration through the IstioStatusService, bypassing the cached mesh
+// component status the UI shows: a cached status can report Healthy long after
+// the integration went down, which is not acceptable for diagnostics.
+func observabilityHealth(ki *mcputil.KialiInterface, target *observabilityTarget, cluster string) (health, errMsg string) {
+	prober := istioStatusProberFromKI(ki)
+	if prober == nil {
+		return "Unknown", "Istio status service is unavailable"
 	}
-	componentStatuses, err := statuses.GetStatus(ctx)
-	if err != nil {
-		return "Unreachable", err.Error()
+	if target == nil {
+		return "Unknown", "no observability target to probe"
 	}
-	if health, found := observabilityHealthFromMeshStatus(componentStatuses, configKey, cluster, homeCluster); found {
-		return health, ""
-	}
-	return "Unknown", fmt.Sprintf("%s status not reported by mesh component status", configKey)
+	return prober.ProbeAddon(observabilitySnapshotContext(ki), cluster, target.configKey)
 }
 
-// collectObservabilityStack checks the reachability of the configured integration the
-// target refers to, using the same IstioStatus source as the mesh component status.
-func collectObservabilityStack(ki *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, target *observabilityTarget, response *TroubleshootingSnapshotResponse) {
+// collectObservabilityStack checks the reachability of the configured integration
+// the target refers to with a live probe. promHealth/promErrMsg carry the result
+// of the up-front Prometheus reachability check so a Prometheus target reuses it
+// instead of being probed twice.
+func collectObservabilityStack(ki *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, target *observabilityTarget, promHealth, promErrMsg string, response *TroubleshootingSnapshotResponse) {
 	status := SourceStatus{Enabled: true, Included: false}
 	if ki == nil || ki.Conf == nil || response == nil || target == nil {
 		return
@@ -1213,8 +1311,12 @@ func collectObservabilityStack(ki *mcputil.KialiInterface, args TroubleshootingS
 		URL:            target.url,
 	}
 
-	homeCluster := ki.Conf.KubernetesConfig.ClusterName
-	source.Health, source.Error = observabilityHealthFromMesh(istioStatusFromKI(ki), observabilitySnapshotContext(ki), target.configKey, args.ClusterName, homeCluster)
+	if target.configKey == "prometheus" && promHealth != "" {
+		source.Health = promHealth
+		source.Error = promErrMsg
+	} else {
+		source.Health, source.Error = observabilityHealth(ki, target, args.ClusterName)
+	}
 	if source.Health == "Unreachable" {
 		log.Tracef("snapshot observability health check failed: component=[%v], url=[%v]", target.component, source.URL)
 	}

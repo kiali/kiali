@@ -1,6 +1,7 @@
 package get_troubleshooting_snapshot
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -71,7 +72,7 @@ func filterValidationsForTarget(validations models.IstioValidations, args Troubl
 	return filtered
 }
 
-func collectHealth(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, response *TroubleshootingSnapshotResponse, serviceDetails *serviceDetailsResult) {
+func collectHealth(kialiInterface *mcputil.KialiInterface, args TroubleshootingSnapshotArgs, promErr string, response *TroubleshootingSnapshotResponse, serviceDetails *serviceDetailsResult) {
 	status := SourceStatus{Enabled: kialiInterface.Conf.ExternalServices.Prometheus.Enabled, Included: false}
 	response.Health = nil
 	if skipMeshSourceForObservabilityOnly(args, "health", response) {
@@ -84,6 +85,14 @@ func collectHealth(kialiInterface *mcputil.KialiInterface, args TroubleshootingS
 	}
 	if !status.Enabled {
 		status.Reason = "Prometheus is disabled"
+		response.Sources["health"] = status
+		return
+	}
+	// Health is metrics-based: without Prometheus it would return empty request
+	// rates that look like "no traffic" rather than "Prometheus is down".
+	if promErr != "" {
+		setError(response, "health", errors.New(promErr))
+		status.Reason = "Prometheus is unreachable"
 		response.Sources["health"] = status
 		return
 	}

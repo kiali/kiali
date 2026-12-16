@@ -10,7 +10,7 @@
         description: "Optional cluster name. Defaults to the cluster name in the Kiali configuration."
       direction:
         type: "string"
-        description: "Metrics traffic direction. Defaults to outbound."
+        description: "Metrics traffic direction. Defaults to outbound for workload targets and inbound for service targets."
         enum: ["inbound", "outbound"]
       durationSeconds:
         type: "integer"
@@ -42,13 +42,13 @@
         description: "Whether to include Istio config validation results for the target and its backing workloads. Defaults to true."
       maxLogPods:
         type: "integer"
-        description: "Maximum number of pods from which logs are collected. Defaults to 3."
+        description: "Maximum number of pods from which logs and pod CPU/memory performance are collected. Defaults to 3."
       namespace:
         type: "string"
         description: "Kubernetes namespace of the target."
       reporter:
         type: "string"
-        description: "Metrics reporter. Defaults to source."
+        description: "Metrics reporter. Defaults to source for workload targets and destination for service targets."
       serviceName:
         type: "string"
         description: "Target service name. Can be a Kubernetes service, an External Service (ServiceEntry-backed; use one of its hosts), or an observability stack component (e.g. the Prometheus service). Provide exactly one of workloadName or serviceName."
