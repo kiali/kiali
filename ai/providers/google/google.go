@@ -72,6 +72,7 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 		Temperature:       genai.Ptr[float32](0),
 		SystemInstruction: systemInstruction,
 	}
+	p.applyReasoningEffort(config)
 
 	// If the query is in conversationWithContext
 	// it must be removed to avoid duplication.
@@ -397,7 +398,9 @@ func (p *GoogleAIProvider) ReduceConversation(ctx context.Context, ptr *types.Co
 		return
 	}
 
-	chat, err := p.client.Chats.Create(ctx, p.model, &genai.GenerateContentConfig{}, nil)
+	reduceConfig := &genai.GenerateContentConfig{}
+	p.applyReasoningEffort(reduceConfig)
+	chat, err := p.client.Chats.Create(ctx, p.model, reduceConfig, nil)
 	if err != nil {
 		log.Warningf("[Chat AI] Failed to create chat in reduce conversation: %v", err)
 		return // Return original if chat creation fails

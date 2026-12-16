@@ -20,6 +20,22 @@ import (
 	"github.com/kiali/kiali/handlers/authentication"
 )
 
+func TestApplyReasoningEffort(t *testing.T) {
+	cfg := &genai.GenerateContentConfig{}
+	(&GoogleAIProvider{}).applyReasoningEffort(cfg)
+	assert.Nil(t, cfg.ThinkingConfig)
+
+	cfg = &genai.GenerateContentConfig{}
+	(&GoogleAIProvider{reasoningEffort: "high"}).applyReasoningEffort(cfg)
+	require.NotNil(t, cfg.ThinkingConfig)
+	assert.Equal(t, genai.ThinkingLevelHigh, cfg.ThinkingConfig.ThinkingLevel)
+
+	cfg = &genai.GenerateContentConfig{}
+	(&GoogleAIProvider{reasoningEffort: "xhigh"}).applyReasoningEffort(cfg)
+	require.NotNil(t, cfg.ThinkingConfig)
+	assert.Equal(t, genai.ThinkingLevel("XHIGH"), cfg.ThinkingConfig.ThinkingLevel)
+}
+
 // --- test store ---
 
 type googleTestStore struct {

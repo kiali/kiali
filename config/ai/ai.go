@@ -1,10 +1,12 @@
-package config
+// Package ai holds Kiali AI configuration types. It lives under config so the
+// parent config package can import it without a cycle. Shared scalar types
+// (Credential, DurationString) are defined here and aliased back from config.
+package ai
 
 import (
 	_ "embed"
 	"fmt"
 	"os"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,12 +35,6 @@ var (
 	defaultModelPricingsOnce sync.Once
 )
 
-// credentialOverride maps a config Credential field to a mounted secret file name.
-type credentialOverride struct {
-	configValue *Credential
-	fileName    string
-}
-
 const (
 	// Chat AI credential secret prefixes (used to build dynamic volume names)
 	secretFileChatAIProviderPrefix = "chat-ai-provider"
@@ -57,11 +53,13 @@ func sanitizeAISecretName(name string) string {
 	return sanitized
 }
 
-func chatAIProviderSecretFileName(providerName string) string {
+// ChatAIProviderSecretFileName is the mounted secret directory for a provider API key.
+func ChatAIProviderSecretFileName(providerName string) string {
 	return fmt.Sprintf("%s-%s", secretFileChatAIProviderPrefix, sanitizeAISecretName(providerName))
 }
 
-func chatAIModelSecretFileName(providerName, modelName string) string {
+// ChatAIModelSecretFileName is the mounted secret directory for a model API key.
+func ChatAIModelSecretFileName(providerName, modelName string) string {
 	return fmt.Sprintf("%s-%s-%s", secretFileChatAIModelPrefix, sanitizeAISecretName(providerName), sanitizeAISecretName(modelName))
 }
 
@@ -76,12 +74,13 @@ type AiStoreConfig struct {
 }
 
 type AIModel struct {
-	Name        string     `yaml:"name" json:"name"`
-	Model       string     `yaml:"model" json:"model"`
-	Description string     `yaml:"description,omitempty" json:"description,omitempty"`
-	Enabled     bool       `yaml:"enabled,omitempty" json:"enabled,omitempty"`
-	Endpoint    string     `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
-	Key         Credential `yaml:"key,omitempty" json:"key,omitempty"`
+	Description     string     `yaml:"description,omitempty" json:"description,omitempty"`
+	Enabled         bool       `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Endpoint        string     `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Key             Credential `yaml:"key,omitempty" json:"key,omitempty"`
+	Model           string     `yaml:"model" json:"model"`
+	Name            string     `yaml:"name" json:"name"`
+	ReasoningEffort string     `yaml:"reasoning_effort,omitempty" json:"reasoning_effort,omitempty"`
 }
 
 type ToolFilterConfig struct {
@@ -229,12 +228,12 @@ func loadDefaultModelPricings() []ModelPricing {
 	return out
 }
 
-// resolveModelPricings loads the token-pricing catalog used for consumption cost estimates.
+// ResolveModelPricings loads the token-pricing catalog used for consumption cost estimates.
 // An empty prices_config_map uses the embedded ai_default_prices.yaml. When a ConfigMap
 // name is set, prices are read from DefaultAIPricingFilePath (mounted by the operator/helm
 // chart). If that file is missing or invalid, Kiali logs the error and falls back to the
 // built-in catalog.
-func (c *AIConsumptionConfig) resolveModelPricings() {
+func (c *AIConsumptionConfig) ResolveModelPricings() {
 	if strings.TrimSpace(c.PrizesConfigMap) == "" {
 		c.ModelPricings = loadDefaultModelPricings()
 		return
@@ -409,49 +408,6 @@ func (consumption *AIConsumptionConfig) ValidateConsumption(chatAI *ChatAIConfig
 	return nil
 }
 
-func (conf *Config) ValidateAI() error {
-	if conf.AI.Enabled {
-		if err := conf.AI.ChatAI.ValidateChatAI(); err != nil {
-			return err
-		}
-		if err := conf.AI.Consumption.ValidateConsumption(&conf.AI.ChatAI); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// migrateDeprecatedChatAI moves settings from the deprecated top-level "chat_ai" yaml
-// setting into the new "ai.chat" location. "defaultChatAI" is the zero-config default
-// for "ai.chat" (i.e. what it looked like before the yaml was parsed) so we can tell
-// whether the yaml itself set "ai.chat" or if it is still just sitting at the default.
-//
-// TODO: Remove this migration once the deprecated "chat_ai" top-level setting is no longer supported.
-func (conf *Config) migrateDeprecatedChatAI(defaultChatAI ChatAIConfig) {
-	if reflect.DeepEqual(conf.ChatAI, ChatAIConfig{}) {
-		// The deprecated "chat_ai" setting was not present in the yaml - nothing to migrate.
-		return
-	}
-
-	if !reflect.DeepEqual(conf.AI.ChatAI, defaultChatAI) {
-		// The new "ai.chat" setting was also explicitly configured - it wins, and the
-		// deprecated setting is discarded so there is only ever one source of truth.
-		log.Warning("Both the deprecated 'chat_ai' setting and the new 'ai.chat' setting are configured - 'ai.chat' will be used. Remove 'chat_ai' from your configuration.")
-		conf.ChatAI = ChatAIConfig{}
-		return
-	}
-
-	log.Info("DEPRECATION NOTICE: 'chat_ai' has been deprecated - switch to 'ai.chat'")
-	conf.AI.ChatAI = conf.ChatAI
-	if conf.AI.ChatAI.MaxToolIterations == 0 {
-		conf.AI.ChatAI.MaxToolIterations = defaultChatAI.MaxToolIterations
-	}
-	if conf.ChatAI.Enabled {
-		conf.AI.Enabled = true
-	}
-	conf.ChatAI = ChatAIConfig{}
-}
-
 func (chatAI *ChatAIConfig) ValidateChatAI() error {
 	if !chatAI.Enabled {
 		return nil
@@ -484,13 +440,6 @@ func (chatAI *ChatAIConfig) ValidateChatAI() error {
 
 		if p.Name == chatAI.DefaultProvider {
 			defaultProviderFound = true
-			if !p.Enabled {
-				return fmt.Errorf("chat_ai.default_provider %q must be enabled", chatAI.DefaultProvider)
-			}
-		}
-
-		if !p.Enabled {
-			continue
 		}
 
 		if err := validateProviderConfig(fmt.Sprintf("chat_ai.providers[%q]", p.Name), p); err != nil {
@@ -522,7 +471,12 @@ func validateProviderConfig(path string, p *ProviderConfig) error {
 		p.Type = OpenAIProvider
 	}
 	if _, valid := validCompatibleProviderTypes[p.Type]; !valid {
-		return fmt.Errorf("%s.type %q is invalid or not supported. Available types are: %v", path, p.Type, validCompatibleProviderTypes[p.Type])
+		validTypes := make([]ProviderType, 0, len(validCompatibleProviderTypes))
+		for t := range validCompatibleProviderTypes {
+			validTypes = append(validTypes, t)
+		}
+		slices.SortFunc(validTypes, func(a, b ProviderType) int { return strings.Compare(string(a), string(b)) })
+		return fmt.Errorf("%s.type %q is invalid or not supported. Available types are: %v", path, p.Type, validTypes)
 	}
 
 	if p.Config == "" {
@@ -536,6 +490,10 @@ func validateProviderConfig(path string, p *ProviderConfig) error {
 
 	if !slices.Contains(validCompatibleProviderTypes[p.Type], p.Config) {
 		return fmt.Errorf("%s.config %q is invalid. Available configs are: %v", path, p.Config, validCompatibleProviderTypes[p.Type])
+	}
+
+	if err := validateModelsReasoningEffort(path, p); err != nil {
+		return err
 	}
 
 	// LightSpeed is a special case:
@@ -645,26 +603,4 @@ func (ai *AIConfig) Obfuscate() {
 		providers[i].Models = models
 	}
 	ai.ChatAI.Providers = providers
-}
-
-func (conf *Config) aiCredentialOverrides() []credentialOverride {
-	var overrides []credentialOverride
-	for i := range conf.AI.ChatAI.Providers {
-		provider := &conf.AI.ChatAI.Providers[i]
-		if provider.Enabled {
-			overrides = append(overrides, credentialOverride{
-				configValue: &provider.Key,
-				fileName:    chatAIProviderSecretFileName(provider.Name),
-			})
-			for j := range provider.Models {
-				if provider.Models[j].Enabled {
-					overrides = append(overrides, credentialOverride{
-						configValue: &provider.Models[j].Key,
-						fileName:    chatAIModelSecretFileName(provider.Name, provider.Models[j].Name),
-					})
-				}
-			}
-		}
-	}
-	return overrides
 }

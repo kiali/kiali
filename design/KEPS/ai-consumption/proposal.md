@@ -24,7 +24,7 @@
 
 Add an AI consumption subsystem to Kiali that records ChatAI token usage, estimates monetary cost from a per-model price catalog, enforces optional per-user budgets, and exposes that data in the AI dashboard.
 
-Usage recording is gated by `ai.metrics`. Cost estimates, budgets, and the consumption dashboard are configured under `ai.consumption`. Prices come from a built-in catalog (`config/ai_default_prices.yaml`) unless the administrator names a user-managed ConfigMap in `ai.consumption.prices_config_map`; the operator/Helm chart then mounts that ConfigMap for the Kiali server to load.
+Usage recording is gated by `ai.metrics`. Cost estimates, budgets, and the consumption dashboard are configured under `ai.consumption`. Prices come from a built-in catalog (`config/ai/ai_default_prices.yaml`) unless the administrator names a user-managed ConfigMap in `ai.consumption.prices_config_map`; the operator/Helm chart then mounts that ConfigMap for the Kiali server to load.
 
 # Motivation
 
@@ -123,12 +123,12 @@ AI dashboard / consumption APIs
     ├─ query Prometheus AI counters
     └─ calculateCost() via resolved ModelPricings
            │
-           ├─ prices_config_map == ""  → embed config/ai_default_prices.yaml
+           ├─ prices_config_map == ""  → embed config/ai/ai_default_prices.yaml
            └─ prices_config_map set    → /kiali-ai-pricing/prices.yaml
                                          (fallback to embed on error)
 ```
 
-Handler entry points live in `handlers/ai.go` and `handlers/ai_longterm.go`. Catalog loading lives in `config/ai.go`. Counters live in `prometheus/internalmetrics`.
+Handler entry points live in `handlers/ai.go` and `handlers/ai_longterm.go`. Catalog loading lives in `config/ai/ai.go`. Counters live in `prometheus/internalmetrics`.
 
 ## Metrics
 
@@ -158,7 +158,7 @@ If no row matches, cost is omitted (tokens still display).
 
 ## Built-in catalog and `prices_config_map`
 
-The built-in catalog is `config/ai_default_prices.yaml`, embedded with `go:embed`. Entries cover Anthropic, OpenAI, and Google models with USD per million tokens.
+The built-in catalog is `config/ai/ai_default_prices.yaml`, embedded with `go:embed`. Entries cover Anthropic, OpenAI, and Google models with USD per million tokens.
 
 `prices_config_map` is a **string**: the name of a ConfigMap in the Kiali deployment namespace.
 

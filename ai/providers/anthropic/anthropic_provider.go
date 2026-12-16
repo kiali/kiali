@@ -19,10 +19,11 @@ const (
 )
 
 type AnthropicProvider struct {
-	client       anthropic.Client
-	conf         *config.Config
-	model        string
-	providerName string
+	client          anthropic.Client
+	conf            *config.Config
+	model           string
+	providerName    string
+	reasoningEffort string
 }
 
 type anthropicConversation struct {
@@ -41,10 +42,11 @@ func NewAnthropicProvider(conf *config.Config, provider *config.ProviderConfig, 
 	}
 
 	p := &AnthropicProvider{
-		client:       anthropic.NewClient(opts...),
-		conf:         conf,
-		model:        model.Model,
-		providerName: provider.Name,
+		client:          anthropic.NewClient(opts...),
+		conf:            conf,
+		model:           model.Model,
+		providerName:    provider.Name,
+		reasoningEffort: model.ReasoningEffort,
 	}
 	providers.LogFilteredDefaultTools(p.GetName(), conf, provider.Name)
 	return p, nil
@@ -299,4 +301,13 @@ func (p *AnthropicProvider) GetToolDefinitions() any {
 
 func (p *AnthropicProvider) LookupToolHandler(toolName string) (mcp.ToolDef, bool) {
 	return providers.LookupFilteredDefaultTool(p.conf, p.providerName, toolName)
+}
+
+func (p *AnthropicProvider) applyReasoningEffort(params *anthropic.MessageNewParams) {
+	if p == nil || params == nil || p.reasoningEffort == "" {
+		return
+	}
+	params.OutputConfig = anthropic.OutputConfigParam{
+		Effort: anthropic.OutputConfigEffort(p.reasoningEffort),
+	}
 }

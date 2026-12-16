@@ -16,11 +16,12 @@ import (
 
 // OpenAIProvider implements AIProvider using openai-go.
 type OpenAIProvider struct {
-	client         openai.Client
-	conf           *config.Config
-	model          string
-	providerConfig config.ProviderConfigType
-	providerName   string
+	client          openai.Client
+	conf            *config.Config
+	model           string
+	providerConfig  config.ProviderConfigType
+	providerName    string
+	reasoningEffort string
 }
 
 type BaseURL string
@@ -38,13 +39,18 @@ func NewOpenAIProvider(conf *config.Config, provider *config.ProviderConfig, mod
 	}
 
 	p := &OpenAIProvider{
-		client:         openai.NewClient(opts...),
-		conf:           conf,
-		model:          model.Model,
-		providerConfig: provider.Config,
-		providerName:   provider.Name,
+		client:          openai.NewClient(opts...),
+		conf:            conf,
+		model:           model.Model,
+		providerConfig:  provider.Config,
+		providerName:    provider.Name,
+		reasoningEffort: model.ReasoningEffort,
 	}
 	providers.LogFilteredDefaultTools(p.GetName(), conf, provider.Name)
+	if provider.Config == config.OpenAIProviderConfigAzure && !requiresOpenAIResponsesAPI(model.Model) {
+		providers.Log(p, providers.LogLevelWarn, "Config",
+			"Azure deployment %q does not match a gpt-6* model ID, so Kiali will use the Chat Completions API. GPT-6 deployments reject function tools on Chat Completions; name the deployment after its model family (e.g. gpt-6.2-sol) if tool calling is needed.", model.Model)
+	}
 	return p, nil
 }
 
@@ -130,4 +136,17 @@ func (p *OpenAIProvider) TransformToolCallToToolsProcessor(toolCall any) ([]type
 		}
 	}
 	return tools, toolNames, nil
+}
+
+func (p *OpenAIProvider) applyReasoningEffort(params *openai.ChatCompletionNewParams) {
+	if p == nil || params == nil {
+		return
+	}
+	// Prefer the configured effort. Do not force "none" just because a model
+	// accepts it — gpt-6* chat with tools already uses the Responses API, and
+	// models like gpt-5.1 support tools at any accepted effort.
+	if p.reasoningEffort == "" {
+		return
+	}
+	params.ReasoningEffort = openai.ReasoningEffort(p.reasoningEffort)
 }

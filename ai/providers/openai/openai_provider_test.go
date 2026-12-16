@@ -11,6 +11,38 @@ import (
 	"github.com/kiali/kiali/config"
 )
 
+func TestApplyReasoningEffort(t *testing.T) {
+	params := openai.ChatCompletionNewParams{}
+	(&OpenAIProvider{}).applyReasoningEffort(&params)
+	assert.Empty(t, params.ReasoningEffort)
+
+	params = openai.ChatCompletionNewParams{}
+	(&OpenAIProvider{reasoningEffort: "medium"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffortMedium, params.ReasoningEffort)
+
+	params = openai.ChatCompletionNewParams{}
+	(&OpenAIProvider{reasoningEffort: "max"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffort("max"), params.ReasoningEffort)
+
+	params = openai.ChatCompletionNewParams{
+		Tools: []openai.ChatCompletionToolUnionParam{{}},
+	}
+	(&OpenAIProvider{model: "gpt-5.1", reasoningEffort: "high"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffortHigh, params.ReasoningEffort, "configured effort wins even when tools are attached")
+
+	params = openai.ChatCompletionNewParams{
+		Tools: []openai.ChatCompletionToolUnionParam{{}},
+	}
+	(&OpenAIProvider{model: "gpt-6.2-sol", reasoningEffort: "medium"}).applyReasoningEffort(&params)
+	assert.Equal(t, openai.ReasoningEffortMedium, params.ReasoningEffort, "send configured medium")
+
+	params = openai.ChatCompletionNewParams{
+		Tools: []openai.ChatCompletionToolUnionParam{{}},
+	}
+	(&OpenAIProvider{model: "gpt-4o"}).applyReasoningEffort(&params)
+	assert.Empty(t, params.ReasoningEffort, "non-reasoning models must omit the parameter even with tools")
+}
+
 func TestGetProviderOptions_NilConfig(t *testing.T) {
 	provider := &config.ProviderConfig{
 		Name: "test-provider",

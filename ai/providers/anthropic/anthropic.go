@@ -72,6 +72,7 @@ func (p *AnthropicProvider) SendChat(onChunk func(chunk string), r *http.Request
 		System:    modelConversation.System,
 		Tools:     p.GetToolDefinitions().([]anthropic.ToolUnionParam),
 	}
+	p.applyReasoningEffort(&params)
 
 	// streamTurn executes one Anthropic streaming request.
 	// An inner loop handles StopReasonPauseTurn transparently: the model is asked
@@ -318,7 +319,7 @@ func (p *AnthropicProvider) ReduceConversation(ctx context.Context, ptr *types.C
 	toSummarize := ptr.Conversation[anchorIndex+1 : splitPoint]
 	recentMessages := ptr.Conversation[splitPoint:]
 
-	resp, err := p.client.Messages.New(ctx, anthropic.MessageNewParams{
+	reduceParams := anthropic.MessageNewParams{
 		MaxTokens: reduceConversationMaxTokens,
 		Messages: []anthropic.MessageParam{
 			anthropic.NewUserMessage(anthropic.NewTextBlock(fmt.Sprintf("Summarize the following chat history: %+v", toSummarize))),
@@ -327,7 +328,9 @@ func (p *AnthropicProvider) ReduceConversation(ctx context.Context, ptr *types.C
 		System: []anthropic.TextBlockParam{{
 			Text: "You are a technical assistant for Kiali (Istio Service Mesh). Summarize the preceding troubleshooting steps, tool outputs, and user intents into a concise technical summary. Preserve key findings like pod names, error codes, or metrics.",
 		}},
-	})
+	}
+	p.applyReasoningEffort(&reduceParams)
+	resp, err := p.client.Messages.New(ctx, reduceParams)
 	if err != nil {
 		log.Warningf("[Chat AI] Failed to reduce conversation: %v", err)
 		return

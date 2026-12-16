@@ -237,7 +237,9 @@ case config.GoogleProvider:
 }
 ```
 
-Three provider types are implemented:
+Three provider types are implemented. Each model may set `reasoning_effort`. An empty value omits the parameter. When it is set, `config/ai/ai_compatibility.go` checks that the provider and model accept it, and the provider client maps it: OpenAI Chat Completions `reasoning_effort`, Anthropic `output_config.effort`, and Google `thinkingConfig.thinkingLevel`. The model subsets are documented in `ai/providers-model-compatibility.md`.
+
+
 
 ### OpenAI Provider (`ai/providers/openai/`)
 

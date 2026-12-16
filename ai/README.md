@@ -11,6 +11,7 @@ This package provides the Kiali AI Assistant backend. It wires the chat provider
   - [Chat keys (`ai.chat`)](#chat-keys-aichat)
   - [Provider keys (`ai.chat.providers[]`)](#provider-keys-aichatproviders)
   - [Model keys (`ai.chat.providers[].models[]`)](#model-keys-aichatprovidersmodels)
+  - [Provider and model compatibility](providers-model-compatibility.md)
   - [Store config keys (`ai.chat.store_config`)](#store-config-keys-aichatstore_config)
   - [API Key Configuration](#api-key-configuration)
 - [Metrics and consumption](#metrics-and-consumption)
@@ -74,7 +75,7 @@ ai:
             key: "secret:my-key-secret:openai-gemini"
   consumption:
     allowed_users_dashboard: []
-    prices_config_map: ""   # empty = built-in catalog (config/ai_default_prices.yaml)
+    prices_config_map: ""   # empty = built-in catalog (config/ai/ai_default_prices.yaml)
     budgets: []
 ```
 
@@ -136,6 +137,7 @@ Reference for every configuration key under `ai`, with type, allowed values, and
 | `description` | string | no | Human-readable description of the model (e.g. for UI). |
 | `endpoint` | string | conditional | Base URL for the API. Required for `config: azure`. Optional for `openai`/`gemini` (e.g. override for OpenAI or Gemini endpoint). Not used for `type: google`. |
 | `key` | string | conditional | Per-model API key. Overrides the provider `key` when set. Inline value or `secret:<secret-name>:<key-in-secret>`. Required when the provider has no `key`. |
+| `reasoning_effort` | string | no | Reasoning effort. If the model does not accept the parameter, leave empty (Kiali omits it). If the model accepts it and this is empty, Kiali defaults to `medium`. If set, that value is validated and sent. Maps to OpenAI `reasoning.effort` (Responses, for `gpt-6*`) or `reasoning_effort` (Chat Completions), Anthropic `output_config.effort`, or Google `thinkingConfig.thinkingLevel`. See [Provider and model compatibility](providers-model-compatibility.md). |
 
 ### Store config keys (`ai.chat.store_config`)
 
@@ -193,7 +195,7 @@ Then configure `ai.chat` to reference the secret. The Kiali Operator and Helm ch
 |-----|------|---------|-------------|
 | `allowed_users_dashboard` | array | `[]` | Users allowed to view the consumption dashboard. Empty means all users. |
 | `budgets` | array | `[]` | Per-user budget limits. Empty means no budget restrictions. See [Budget keys](#budget-keys-aiconsumptionbudgets). |
-| `prices_config_map` | string | `""` | Name of a user-managed ConfigMap in the Kiali deployment namespace that holds a custom token pricing catalog. Empty uses the built-in catalog (`config/ai_default_prices.yaml`). |
+| `prices_config_map` | string | `""` | Name of a user-managed ConfigMap in the Kiali deployment namespace that holds a custom token pricing catalog. Empty uses the built-in catalog (`config/ai/ai_default_prices.yaml`). |
 
 ### Budget keys (`ai.consumption.budgets[]`)
 
@@ -208,7 +210,7 @@ Then configure `ai.chat` to reference the secret. The Kiali Operator and Helm ch
 
 ### Custom pricing ConfigMap (`prices_config_map`)
 
-When `prices_config_map` is empty, Kiali loads the embedded catalog from `config/ai_default_prices.yaml`.
+When `prices_config_map` is empty, Kiali loads the embedded catalog from `config/ai/ai_default_prices.yaml`.
 
 When it is set to a ConfigMap name, the operator (and the `kiali-server` Helm chart) mounts that ConfigMap at `/kiali-ai-pricing` (`optional: true`, `readOnly: true`). The ConfigMap must live in the Kiali deployment namespace and contain a `prices.yaml` key in the same format as the built-in catalog. That catalog **replaces** the built-in list. If the file is missing or invalid, Kiali logs an error and falls back to the built-in catalog. Restart the Kiali pod after changing ConfigMap contents.
 

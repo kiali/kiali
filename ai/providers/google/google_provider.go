@@ -11,11 +11,12 @@ import (
 
 // GoogleGenAIProvider implements AIProvider using google-go.
 type GoogleAIProvider struct {
-	client       *google.Client
-	conf         *config.Config
-	config       google.ClientConfig
-	model        string
-	providerName string
+	client          *google.Client
+	conf            *config.Config
+	config          google.ClientConfig
+	model           string
+	providerName    string
+	reasoningEffort string
 }
 
 func (p *GoogleAIProvider) GetName() string {
@@ -28,11 +29,12 @@ func NewGoogleAIProvider(conf *config.Config, provider *config.ProviderConfig, m
 		return nil, fmt.Errorf("get provider config: %w", err)
 	}
 	p := &GoogleAIProvider{
-		client:       nil,
-		conf:         conf,
-		config:       opts,
-		model:        model.Model,
-		providerName: provider.Name,
+		client:          nil,
+		conf:            conf,
+		config:          opts,
+		model:           model.Model,
+		providerName:    provider.Name,
+		reasoningEffort: model.ReasoningEffort,
 	}
 	providers.LogFilteredDefaultTools(p.GetName(), conf, provider.Name)
 	return p, nil
@@ -58,5 +60,33 @@ func getProviderOptions(conf *config.Config, provider *config.ProviderConfig, mo
 		}, nil
 	default:
 		return google.ClientConfig{}, fmt.Errorf("unsupported provider config type %q", provider.Config)
+	}
+}
+
+func (p *GoogleAIProvider) applyReasoningEffort(cfg *google.GenerateContentConfig) {
+	if p == nil || cfg == nil || p.reasoningEffort == "" {
+		return
+	}
+	level, ok := googleThinkingLevel(p.reasoningEffort)
+	if !ok {
+		return
+	}
+	cfg.ThinkingConfig = &google.ThinkingConfig{ThinkingLevel: level}
+}
+
+func googleThinkingLevel(effort string) (google.ThinkingLevel, bool) {
+	switch effort {
+	case "minimal":
+		return google.ThinkingLevelMinimal, true
+	case "low":
+		return google.ThinkingLevelLow, true
+	case "medium":
+		return google.ThinkingLevelMedium, true
+	case "high":
+		return google.ThinkingLevelHigh, true
+	case "xhigh":
+		return google.ThinkingLevel("XHIGH"), true
+	default:
+		return "", false
 	}
 }
