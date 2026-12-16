@@ -123,6 +123,67 @@ func TestTelemetryHasTargetRefs(t *testing.T) {
 	}))
 }
 
+func TestAuthorizationPolicyHasAmbientTargetRefs(t *testing.T) {
+	assert.False(t, AuthorizationPolicyHasAmbientTargetRefs(nil))
+	assert.False(t, AuthorizationPolicyHasAmbientTargetRefs(&security_v1_api.AuthorizationPolicy{}))
+
+	// Core Service refs count.
+	assert.True(t, AuthorizationPolicyHasAmbientTargetRefs(&security_v1_api.AuthorizationPolicy{
+		TargetRefs: []*type_v1beta1.PolicyTargetReference{{Group: "", Kind: "Service", Name: "reviews"}},
+	}))
+	assert.True(t, AuthorizationPolicyHasAmbientTargetRefs(&security_v1_api.AuthorizationPolicy{
+		TargetRef: &type_v1beta1.PolicyTargetReference{Group: "core", Kind: "Service", Name: "reviews"},
+	}))
+
+	// Gateway API Gateway refs count.
+	assert.True(t, AuthorizationPolicyHasAmbientTargetRefs(&security_v1_api.AuthorizationPolicy{
+		TargetRef: &type_v1beta1.PolicyTargetReference{Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "waypoint"},
+	}))
+
+	// HTTPRoute refs do not attach to waypoints and must not satisfy KIA0110.
+	assert.False(t, AuthorizationPolicyHasAmbientTargetRefs(&security_v1_api.AuthorizationPolicy{
+		TargetRefs: []*type_v1beta1.PolicyTargetReference{{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "my-route"}},
+	}))
+
+	// Mixed kinds: the Service ref still counts.
+	assert.True(t, AuthorizationPolicyHasAmbientTargetRefs(&security_v1_api.AuthorizationPolicy{
+		TargetRefs: []*type_v1beta1.PolicyTargetReference{
+			{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "my-route"},
+			{Group: "", Kind: "Service", Name: "reviews"},
+		},
+	}))
+}
+
+func TestRequestAuthenticationHasAmbientTargetRefs(t *testing.T) {
+	assert.False(t, RequestAuthenticationHasAmbientTargetRefs(nil))
+	assert.False(t, RequestAuthenticationHasAmbientTargetRefs(&security_v1_api.RequestAuthentication{}))
+	assert.True(t, RequestAuthenticationHasAmbientTargetRefs(&security_v1_api.RequestAuthentication{
+		TargetRefs: []*type_v1beta1.PolicyTargetReference{{Group: "", Kind: "Service", Name: "reviews"}},
+	}))
+	assert.True(t, RequestAuthenticationHasAmbientTargetRefs(&security_v1_api.RequestAuthentication{
+		TargetRef: &type_v1beta1.PolicyTargetReference{Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "waypoint"},
+	}))
+	assert.False(t, RequestAuthenticationHasAmbientTargetRefs(&security_v1_api.RequestAuthentication{
+		TargetRefs: []*type_v1beta1.PolicyTargetReference{{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "my-route"}},
+	}))
+}
+
+func TestIsL7DestinationRule_BackendUtilization(t *testing.T) {
+	spec := &networking_v1_api.DestinationRule{
+		Host: "reviews.bookinfo.svc.cluster.local",
+		TrafficPolicy: &networking_v1_api.TrafficPolicy{
+			LoadBalancer: &networking_v1_api.LoadBalancerSettings{
+				LbPolicy: &networking_v1_api.LoadBalancerSettings_BackendUtilization{
+					BackendUtilization: &networking_v1_api.LoadBalancerSettings_BackendUtilizationLB{},
+				},
+			},
+		},
+	}
+	isL7, reason := IsL7DestinationRule(spec)
+	assert.True(t, isL7)
+	assert.Equal(t, "Uses backend utilization (ORCA) load balancing", reason)
+}
+
 func TestIsDataplaneAmbientNamespace_ControlPlane(t *testing.T) {
 	assert.False(t, IsDataplaneAmbientNamespace(nil))
 	assert.False(t, IsDataplaneAmbientNamespace(&models.Namespace{

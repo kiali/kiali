@@ -1,13 +1,16 @@
 package references
 
 import (
+	api_v1beta1 "istio.io/api/type/v1beta1"
 	networking_v1 "istio.io/client-go/pkg/apis/networking/v1"
 	security_v1 "istio.io/client-go/pkg/apis/security/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	k8s_networking_v1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/models"
+	"github.com/kiali/kiali/util"
 )
 
 type AuthorizationPolicyReferences struct {
@@ -15,6 +18,7 @@ type AuthorizationPolicyReferences struct {
 	Cluster               string
 	Conf                  *config.Config
 	IdentityDomain        string
+	K8sHTTPRoutes         []*k8s_networking_v1.HTTPRoute
 	KubeServiceHosts      kubernetes.KubeServiceHosts
 	Namespace             string
 	Namespaces            []string
@@ -36,6 +40,7 @@ func NewAuthorizationPolicyReferences(
 	namespaces []string,
 	serviceEntries []*networking_v1.ServiceEntry,
 	virtualServices []*networking_v1.VirtualService,
+	k8sHTTPRoutes []*k8s_networking_v1.HTTPRoute,
 	kubeServiceHosts kubernetes.KubeServiceHosts,
 	workloadsPerNamespace map[string]models.Workloads,
 ) AuthorizationPolicyReferences {
@@ -44,6 +49,7 @@ func NewAuthorizationPolicyReferences(
 		Cluster:               cluster,
 		Conf:                  conf,
 		IdentityDomain:        identityDomain,
+		K8sHTTPRoutes:         k8sHTTPRoutes,
 		KubeServiceHosts:      kubeServiceHosts,
 		Namespace:             namespace,
 		Namespaces:            namespaces,
@@ -85,9 +91,43 @@ func (n AuthorizationPolicyReferences) References() models.IstioReferencesMap {
 			}
 		}
 		references.WorkloadReferences = append(references.WorkloadReferences, n.getWorkloadReferences(ap)...)
+		references.ObjectReferences = append(references.ObjectReferences, n.getHTTPRouteReferences(ap)...)
 		result.MergeReferencesMap(models.IstioReferencesMap{key: references})
 	}
 
+	return result
+}
+
+// getHTTPRouteReferences returns references to the Gateway API HTTPRoutes the
+// policy attaches to via targetRef(s) (Istio 1.32+ ingress policy attachment).
+func (n AuthorizationPolicyReferences) getHTTPRouteReferences(ap *security_v1.AuthorizationPolicy) []models.IstioReference {
+	result := make([]models.IstioReference, 0)
+	spec := &ap.Spec
+	refs := make([]*api_v1beta1.PolicyTargetReference, 0, len(spec.TargetRefs)+1)
+	if spec.TargetRef != nil {
+		refs = append(refs, spec.TargetRef)
+	}
+	refs = append(refs, spec.TargetRefs...)
+
+	keys := make(map[string]bool)
+	for _, ref := range refs {
+		if ref == nil || ref.Kind != kubernetes.K8sHTTPRoutes.Kind || ref.Group != kubernetes.K8sHTTPRoutes.Group {
+			continue
+		}
+		// HTTPRoute attachment requires the route to be in the policy namespace.
+		if ref.Namespace != "" && ref.Namespace != ap.Namespace {
+			continue
+		}
+		for _, rt := range n.K8sHTTPRoutes {
+			if rt.Namespace == ap.Namespace && rt.Name == ref.Name {
+				key := util.BuildNameNSTypeKey(rt.Name, rt.Namespace, kubernetes.K8sHTTPRoutes)
+				if !keys[key] {
+					result = append(result, models.IstioReference{Name: rt.Name, Namespace: rt.Namespace, ObjectGVK: kubernetes.K8sHTTPRoutes})
+					keys[key] = true
+				}
+			}
+		}
+	}
 	return result
 }
 

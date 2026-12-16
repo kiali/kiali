@@ -206,6 +206,26 @@ var checkDescriptors = map[string]IstioCheck{
 		Message:  "L7 AuthorizationPolicy in Ambient requires targetRefs to a Service or Gateway; selector policies are ignored by waypoints",
 		Severity: WarningSeverity,
 	},
+	"authorizationpolicy.targetrefs.httproute.notfound": {
+		Code:     "KIA0111",
+		Message:  "The targetRefs HTTPRoute does not exist in this namespace",
+		Severity: ErrorSeverity,
+	},
+	"authorizationpolicy.targetrefs.httproute.wrongnamespace": {
+		Code:     "KIA0112",
+		Message:  "AuthorizationPolicies targeting an HTTPRoute must be in the same namespace as the route",
+		Severity: ErrorSeverity,
+	},
+	"authorizationpolicy.targetrefs.wrongaction": {
+		Code:     "KIA0113",
+		Message:  "Only ALLOW and DENY actions are supported when targeting an HTTPRoute",
+		Severity: ErrorSeverity,
+	},
+	"authorizationpolicy.targetrefs.mixedkinds": {
+		Code:     "KIA0114",
+		Message:  "HTTPRoute targetRefs cannot be mixed with other target kinds in the same AuthorizationPolicy",
+		Severity: WarningSeverity,
+	},
 	"destinationrules.multimatch": {
 		Code:     "KIA0201",
 		Message:  "More than one DestinationRules for the same host subset combination",
@@ -366,6 +386,11 @@ var checkDescriptors = map[string]IstioCheck{
 		Message:  "Deployment exposing same port as Service not found",
 		Severity: WarningSeverity,
 	},
+	"serviceentries.catchall.address": {
+		Code:     "KIA1213",
+		Message:  "This address is a catch-all or overly broad CIDR; combined with resolution NONE and mesh-wide exportTo it can open mesh-wide passthrough traffic and bypass REGISTRY_ONLY outbound policy. Use a narrower CIDR and restrict visibility with exportTo: [\".\"]",
+		Severity: WarningSeverity,
+	},
 	"serviceentries.multimatch": {
 		Code:     "KIA1211",
 		Message:  "More than one ServiceEntry for the same host and port",
@@ -449,6 +474,11 @@ var checkDescriptors = map[string]IstioCheck{
 	"requestauthentication.ambient.l7notargetrefs": {
 		Code:     "KIA1115",
 		Message:  "RequestAuthentication in Ambient requires targetRefs to a Service or Gateway; selector policies are ignored by waypoints",
+		Severity: WarningSeverity,
+	},
+	"requestauthentication.jwt.presence.optional": {
+		Code:     "KIA1118",
+		Message:  "An AuthorizationPolicy in this namespace relies on JWT identity/claims, but this jwtRule is OPTIONAL: with multiple jwtRules, requests missing this token are still accepted and lack its claims. Set presence: REQUIRED when the token must always be present",
 		Severity: WarningSeverity,
 	},
 	"wasmplugin.ambient.l7nowaypoint": {

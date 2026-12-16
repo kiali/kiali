@@ -84,8 +84,9 @@ func (c AmbientPolicyChecker) Check() models.IstioValidations {
 		if !isL7 {
 			continue
 		}
-		// Waypoints ignore selector-based policies; L7 AuthPolicies must use targetRefs.
-		if !ambient.AuthorizationPolicyHasTargetRefs(&ap.Spec) {
+		// Waypoints ignore selector-based policies; L7 AuthPolicies must use targetRefs
+		// to a Service or Gateway (HTTPRoute and other kinds do not attach to waypoints).
+		if !ambient.AuthorizationPolicyHasAmbientTargetRefs(&ap.Spec) {
 			validations.MergeValidations(c.buildCheck(ap.Name, ap.Namespace, kubernetes.AuthorizationPolicies, "authorizationpolicy.ambient.l7notargetrefs", ""))
 		}
 		matchLabels := map[string]string{}
@@ -102,8 +103,9 @@ func (c AmbientPolicyChecker) Check() models.IstioValidations {
 		if !ok || !nsStatus.IsAmbient {
 			continue
 		}
-		// Waypoints ignore selector-based policies; RequestAuthentication must use targetRefs.
-		if !ambient.RequestAuthenticationHasTargetRefs(&ra.Spec) {
+		// Waypoints ignore selector-based policies; RequestAuthentication must use targetRefs
+		// to a Service or Gateway (HTTPRoute and other kinds do not attach to waypoints).
+		if !ambient.RequestAuthenticationHasAmbientTargetRefs(&ra.Spec) {
 			validations.MergeValidations(c.buildCheck(ra.Name, ra.Namespace, kubernetes.RequestAuthentications, "requestauthentication.ambient.l7notargetrefs", ""))
 		}
 		matchLabels := map[string]string{}

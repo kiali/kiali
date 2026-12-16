@@ -109,6 +109,94 @@ func TestAmbientPolicyChecker_L7WithTargetRefsAndEnrollment_NoWarning(t *testing
 	assert.Empty(t, vals)
 }
 
+func TestAmbientPolicyChecker_L7WithHTTProuteTargetRef_StillWarnsMissingTargetRefs(t *testing.T) {
+	conf := config.NewConfig()
+	config.Set(conf)
+	cluster := conf.KubernetesConfig.ClusterName
+	ns := "ambient-ns"
+
+	// HTTPRoute targetRefs are ingress-only (experimental); waypoints ignore them,
+	// so an L7 policy in an Ambient namespace must still get the KIA0110 warning.
+	ap := data.CreateEmptyAuthorizationPolicy("reviews-l7", ns)
+	ap.Spec.Rules = []*security_v1_api.Rule{
+		{
+			To: []*security_v1_api.Rule_To{
+				{Operation: &security_v1_api.Operation{Methods: []string{"GET"}}},
+			},
+		},
+	}
+	ap.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
+		{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "my-route"},
+	}
+
+	vals := AmbientPolicyChecker{
+		AuthorizationPolicies: []*security_v1.AuthorizationPolicy{ap},
+		Cluster:               cluster,
+		IdentityDomain:        conf.ExternalServices.Istio.IstioIdentityDomain,
+		Namespaces: models.Namespaces{
+			{Name: ns, Cluster: cluster, IsAmbient: true, Labels: map[string]string{
+				config.WaypointUseLabel: "waypoint",
+			}},
+		},
+		WorkloadsPerNamespace: map[string]models.Workloads{
+			ns: {data.CreateWorkload(ns, "reviews-v1", map[string]string{"app": "reviews"})},
+		},
+	}.Check()
+
+	key := models.BuildKey(kubernetes.AuthorizationPolicies, ap.Name, ns, cluster)
+	validation, ok := vals[key]
+	require.True(t, ok)
+	found := false
+	for _, check := range validation.Checks {
+		if check.Code == "KIA0110" {
+			found = true
+			assert.NoError(t, validations.ConfirmIstioCheckMessage("authorizationpolicy.ambient.l7notargetrefs", check))
+		}
+	}
+	assert.True(t, found, "expected KIA0110 for HTTPRoute-only targetRefs")
+}
+
+func TestAmbientPolicyChecker_L7WithGatewayTargetRef_NoMissingTargetRefsWarning(t *testing.T) {
+	conf := config.NewConfig()
+	config.Set(conf)
+	cluster := conf.KubernetesConfig.ClusterName
+	ns := "ambient-ns"
+
+	ap := data.CreateEmptyAuthorizationPolicy("reviews-l7", ns)
+	ap.Spec.Rules = []*security_v1_api.Rule{
+		{
+			To: []*security_v1_api.Rule_To{
+				{Operation: &security_v1_api.Operation{Methods: []string{"GET"}}},
+			},
+		},
+	}
+	ap.Spec.TargetRef = &api_v1beta1.PolicyTargetReference{
+		Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "waypoint",
+	}
+
+	vals := AmbientPolicyChecker{
+		AuthorizationPolicies: []*security_v1.AuthorizationPolicy{ap},
+		Cluster:               cluster,
+		IdentityDomain:        conf.ExternalServices.Istio.IstioIdentityDomain,
+		Namespaces: models.Namespaces{
+			{Name: ns, Cluster: cluster, IsAmbient: true, Labels: map[string]string{
+				config.WaypointUseLabel: "waypoint",
+			}},
+		},
+		WorkloadsPerNamespace: map[string]models.Workloads{
+			ns: {data.CreateWorkload(ns, "reviews-v1", map[string]string{"app": "reviews"})},
+		},
+	}.Check()
+
+	key := models.BuildKey(kubernetes.AuthorizationPolicies, ap.Name, ns, cluster)
+	validation, ok := vals[key]
+	if ok {
+		for _, check := range validation.Checks {
+			assert.NotEqual(t, "KIA0110", check.Code)
+		}
+	}
+}
+
 func TestAmbientPolicyChecker_L4AuthPolicy_NoWarning(t *testing.T) {
 	conf := config.NewConfig()
 	config.Set(conf)
