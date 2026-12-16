@@ -47,6 +47,10 @@ func NewOpenAIProvider(conf *config.Config, provider *config.ProviderConfig, mod
 		reasoningEffort: model.ReasoningEffort,
 	}
 	providers.LogFilteredDefaultTools(p.GetName(), conf, provider.Name)
+	if provider.Config == config.OpenAIProviderConfigAzure && !requiresOpenAIResponsesAPI(model.Model) {
+		providers.Log(p, providers.LogLevelWarn, "Config",
+			"Azure deployment %q does not match a gpt-6* model ID, so Kiali will use the Chat Completions API. GPT-6 deployments reject function tools on Chat Completions; name the deployment after its model family (e.g. gpt-6.2-sol) if tool calling is needed.", model.Model)
+	}
 	return p, nil
 }
 
