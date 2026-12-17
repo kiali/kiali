@@ -312,6 +312,15 @@ else
   ' -)
 fi
 
+# Override the former registry embedded in this Sail chart.
+if [ "${SAIL_CHART_VERSION}" == "1.28.3" ]; then
+  ISTIO_YAML=$(yq '.spec.values.global.hub = "docker.io/istio"' <<< "$ISTIO_YAML")
+  if [ "${CONFIG_PROFILE}" == "ambient" ]; then
+    cniYAML=$(yq '.spec.values.cni.hub = "docker.io/istio"' <<< "$cniYAML")
+    ztunnelYAML=$(yq '.spec.values.ztunnel.hub = "docker.io/istio"' <<< "$ztunnelYAML")
+  fi
+fi
+
 if [ -n "${PATCH_FILE}" ]; then
   base_yaml=$(mktemp)
   echo "$ISTIO_YAML" > "$base_yaml"
