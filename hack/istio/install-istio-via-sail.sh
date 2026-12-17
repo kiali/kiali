@@ -142,13 +142,25 @@ if [ -n "${SAIL_CHART_VERSION}" ]; then
   echo "Pinning Sail operator Helm chart to version ${SAIL_CHART_VERSION} (Istio ${ISTIO_VERSION:-})"
 fi
 
+# Set the operator defaults for Istio resources created outside this script.
+SAIL_IMAGE_OVERRIDES=()
+if [[ "${SAIL_CHART_VERSION}" == "1.28.3" ]]; then
+  SAIL_IMAGE_OVERRIDES=(
+    --set-string 'deployment.annotations.images\.v1_28_3\.istiod=docker.io/istio/pilot:1.28.3'
+    --set-string 'deployment.annotations.images\.v1_28_3\.proxy=docker.io/istio/proxyv2:1.28.3'
+    --set-string 'deployment.annotations.images\.v1_28_3\.cni=docker.io/istio/install-cni:1.28.3'
+    --set-string 'deployment.annotations.images\.v1_28_3\.ztunnel=docker.io/istio/ztunnel:1.28.3'
+  )
+fi
+
 helm upgrade sail-operator sail-operator \
   --install \
   --create-namespace \
   --namespace sail-operator \
   --wait \
   --repo https://istio-ecosystem.github.io/sail-operator \
-  ${SAIL_CHART_VERSION:+--version "$SAIL_CHART_VERSION"}
+  ${SAIL_CHART_VERSION:+--version "$SAIL_CHART_VERSION"} \
+  "${SAIL_IMAGE_OVERRIDES[@]}"
 
 # Pin Gateway API version based on Istio version:
 case "${ISTIO_MINOR}" in
