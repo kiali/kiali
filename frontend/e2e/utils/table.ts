@@ -101,17 +101,6 @@ export const expectHealthIconInRow = async (page: Page, rowText: string): Promis
   expect(healthIconClasses.some(cls => className!.includes(cls))).toBeTruthy();
 };
 
-export const expectOnlyHealthyApps = async (page: Page): Promise<void> => {
-  const icons = page.locator('tbody td[data-label="Health"] span.pf-v6-c-icon');
-  const count = await icons.count();
-  expect(count).toBeGreaterThan(0);
-  for (let i = 0; i < count; i++) {
-    const className = await icons.nth(i).getAttribute('class');
-    expect(className).toBeTruthy();
-    expect(className!.includes('icon-healthy')).toBeTruthy();
-  }
-};
-
 const rowDataTestId = (cluster: string, namespace: string, type: string | null, name: string): string => {
   const selector = type ? `${namespace}_${type}_${name}` : `${namespace}_${name}`;
   return `VirtualItem_Cluster${cluster}_Ns${selector}`;
@@ -295,13 +284,11 @@ export const expectMtlsTooltipOnRow = async (page: Page, rowText: string, text: 
 
 export const expectOnlyHealthyInTable = async (page: Page): Promise<void> => {
   const icons = page.locator('tbody td[data-label="Health"] span.pf-v6-c-icon');
-  const count = await icons.count();
-  expect(count).toBeGreaterThan(0);
-  for (let i = 0; i < count; i++) {
-    const className = await icons.nth(i).getAttribute('class');
-    expect(className).toBeTruthy();
-    expect(className!.includes('icon-healthy')).toBeTruthy();
-  }
+  await expect(icons.first()).toBeVisible();
+  await expect(icons.first()).toHaveClass(/icon-healthy/);
+  await expect(
+    page.locator('tbody td[data-label="Health"] span[class*="icon-"]:not([class*="icon-healthy"])')
+  ).toHaveCount(0);
   await expect(
     page.locator(
       'tbody span[class*="icon-unhealthy"], tbody span[class*="icon-degraded"], tbody span[class*="icon-na"]'

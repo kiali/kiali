@@ -6,7 +6,7 @@ import {
   ensureObjectsInTable,
   expectHealthIconInRow,
   expectLabelsInRow,
-  expectOnlyHealthyApps,
+  expectOnlyHealthyInTable,
   expectOnlyRow,
   expectTableContainsRow,
   getColWithRowText,
@@ -52,7 +52,7 @@ export class AppsPage extends ListPage {
   }
 
   async expectOnlyHealthyApps(): Promise<void> {
-    await expectOnlyHealthyApps(this.page);
+    await expectOnlyHealthyInTable(this.page);
   }
 
   async expectOnlyAppsNamed(name: string): Promise<void> {
