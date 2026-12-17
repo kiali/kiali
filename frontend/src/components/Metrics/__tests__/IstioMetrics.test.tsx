@@ -5,7 +5,7 @@ import { IstioMetrics } from '../IstioMetrics';
 import * as API from '../../../services/Api';
 import { store } from '../../../store/ConfigStore';
 import { MetricsObjectTypes } from '../../../types/Metrics';
-import { MounterMocker } from 'services/__mocks__/MounterMocker';
+import { MounterMocker } from 'test-utils/MounterMocker';
 import type { ChartModel, DashboardModel } from 'types/Dashboards';
 
 const createMetricChart = (name: string): ChartModel => {

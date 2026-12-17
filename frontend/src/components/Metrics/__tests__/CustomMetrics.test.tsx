@@ -5,7 +5,7 @@ import { CustomMetrics } from '../CustomMetrics';
 import * as API from '../../../services/Api';
 import { store } from '../../../store/ConfigStore';
 import type { DashboardModel } from 'types/Dashboards';
-import { MounterMocker } from 'services/__mocks__/MounterMocker';
+import { MounterMocker } from 'test-utils/MounterMocker';
 
 const dashboard: DashboardModel = {
   title: 'Envoy Metrics',
