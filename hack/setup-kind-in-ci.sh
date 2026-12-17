@@ -238,8 +238,8 @@ declare -A KIALI_BRANCH_DEFAULT_ISTIO_VERSION=(
   [v2.11]=1.26.8
   [v2.17]=1.27.9
   [v2.22]=1.28.10
-  [v2.27]=1.30.8
-  [v2.33]=1.31.4
+  [v2.27]=1.30.9
+  [v2.33]=1.31.5
 )
 
 kiali_default_istio_version_for_branch() {
