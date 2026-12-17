@@ -42,26 +42,18 @@ deploy_kiali() {
   # 1.30.9 / 1.31.5 / 1.32.1 (and later).
   if [ "${AMBIENT}" == "true" ]; then
     local effective_version=""
-    if [ -n "${ISTIO_VERSION:-}" ]; then
-      effective_version="$(kiali_istio_normalize_version "${ISTIO_VERSION}")" || {
-        echo "ERROR: Unable to parse --istio-version value '${ISTIO_VERSION}'." >&2
-        exit 1
-      }
-    else
-      effective_version="$(kiali_istio_detect_installed_version_from_istiod "${ISTIO_NAMESPACE}")" || {
-        echo "ERROR: Unable to detect the installed Istio version from the cluster (istiod image tag) while running ambient tests." >&2
-        echo "ERROR: Please pass --istio-version explicitly or ensure the istiod deployment image has a version tag." >&2
-        exit 1
-      }
-    fi
+    effective_version="$(kiali_istio_resolve_version_for_tracing "${ISTIO_NAMESPACE}")" || {
+      echo "ERROR: Unable to resolve Istio version for tracing.use_waypoint_name." >&2
+      exit 1
+    }
 
     local use_waypoint_name
     use_waypoint_name="$(kiali_istio_tracing_use_waypoint_name "${effective_version}")"
     if [ "${use_waypoint_name}" == "true" ]; then
-      echo "Ambient detected. Istio version resolved to [${effective_version}]. Setting external_services.tracing.use_waypoint_name=true"
+      echo "Ambient detected. Istio effective version [${effective_version}] (pin=${ISTIO_VERSION:-none}). Setting external_services.tracing.use_waypoint_name=true"
       helm_args+=(--set external_services.tracing.use_waypoint_name="true")
     else
-      echo "Ambient detected. Istio version resolved to [${effective_version}]. Leaving external_services.tracing.use_waypoint_name=false (default)"
+      echo "Ambient detected. Istio effective version [${effective_version}] (pin=${ISTIO_VERSION:-none}). Leaving external_services.tracing.use_waypoint_name=false (default)"
     fi
   fi
 

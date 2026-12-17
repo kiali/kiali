@@ -37,20 +37,15 @@ determine_tracing_use_waypoint_name() {
   fi
 
   local effective_version=""
-  if [ -n "${ISTIO_VERSION:-}" ]; then
-    effective_version="$(kiali_istio_normalize_version "${ISTIO_VERSION}")" || {
-      echo "ERROR: Unable to parse --istio-version value '${ISTIO_VERSION}'." >&2
-      return 1
-    }
-  else
-    effective_version="$(kiali_istio_detect_installed_version_from_istiod "istio-system")" || {
-      echo "ERROR: Unable to detect the installed Istio version from the cluster (istiod image tag) while running ambient tests." >&2
-      echo "ERROR: Please pass --istio-version explicitly or ensure the istiod deployment image has a version tag." >&2
-      return 1
-    }
-  fi
+  effective_version="$(kiali_istio_resolve_version_for_tracing "istio-system")" || {
+    infomsg "ERROR: Unable to resolve Istio version for tracing.use_waypoint_name"
+    return 1
+  }
 
-  kiali_istio_tracing_use_waypoint_name "${effective_version}"
+  local result
+  result="$(kiali_istio_tracing_use_waypoint_name "${effective_version}")"
+  infomsg "external_services.tracing.use_waypoint_name=${result} (ambient=${AMBIENT:-false}, istio_effective_version=${effective_version}, istio_version_pin=${ISTIO_VERSION:-none})"
+  echo "${result}"
 }
 
 helpmsg() {
@@ -504,7 +499,6 @@ setup_kind_singlecluster() {
   if [ "${tracing_use_waypoint_name}" == "true" ]; then
     tracing_use_waypoint_args=(--set external_services.tracing.use_waypoint_name="true")
   fi
-  infomsg "external_services.tracing.use_waypoint_name=${tracing_use_waypoint_name} (ambient=${AMBIENT:-false}, istio_version=${ISTIO_VERSION:-auto})"
 
   PERSES_ARGS=()
   if [ "${INSTALL_PERSES}" == "true" ]; then
@@ -671,7 +665,6 @@ setup_kind_tempo() {
   if [ "${tracing_use_waypoint_name}" == "true" ]; then
     tracing_use_waypoint_args=(--set external_services.tracing.use_waypoint_name="true")
   fi
-  infomsg "external_services.tracing.use_waypoint_name=${tracing_use_waypoint_name} (ambient=${AMBIENT:-false}, istio_version=${ISTIO_VERSION:-auto})"
 
   if [ "${DEPLOY_KIALI}" != "true" ]; then
     infomsg "Skipping Kiali deployment as requested"
