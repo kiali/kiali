@@ -58,9 +58,11 @@ const waitForResourceHealthStatus = async (
 };
 
 /**
- * Resolve as soon as any one of `services` reports `expectedStatus`. Use this when a test needs
- * the namespace to have at least one row in a health-filtered table: pinning the wait to a single
- * service makes it hostage to that service's error rate rolling out of the health rate window.
+ * Resolve as soon as any one of `services` reports `expectedStatus` and return that service's
+ * name, so callers can anchor a positive assertion on a row known to satisfy the health filter.
+ * Use this when a test needs the namespace to have at least one row in a health-filtered table:
+ * pinning the wait to a single service makes it hostage to that service's error rate rolling out
+ * of the health rate window.
  */
 export const waitForAnyServiceHealthStatus = async (
   request: APIRequestContext,
@@ -68,7 +70,7 @@ export const waitForAnyServiceHealthStatus = async (
   services: string[],
   expectedStatus: string,
   timeoutMs = 90_000
-): Promise<void> => {
+): Promise<string> => {
   const deadline = Date.now() + timeoutMs;
   const lastStatuses = new Map<string, string>();
 
@@ -76,7 +78,7 @@ export const waitForAnyServiceHealthStatus = async (
     for (const service of services) {
       const probe = await probeHealthStatus(request, `/api/namespaces/${namespace}/services/${service}?health=true`);
       if (probe.status === expectedStatus) {
-        return;
+        return service;
       }
       lastStatuses.set(service, probe.status ?? `HTTP ${probe.httpStatus}`);
     }
