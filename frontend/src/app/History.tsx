@@ -139,7 +139,7 @@ export class HistoryManager {
     const urlParams = new URLSearchParams(location.getSearch());
     urlParams.set(name, value);
 
-    router.navigate(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
+    void navigateApp(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
   };
 
   static getParam = (name: URLParam | string, urlParams?: URLSearchParams): string | undefined => {
@@ -165,7 +165,7 @@ export class HistoryManager {
     const urlParams = new URLSearchParams(location.getSearch());
     urlParams.delete(name);
 
-    router.navigate(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
+    void navigateApp(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
   };
 
   static getClusterName = (urlParams?: URLSearchParams): string | undefined => {
