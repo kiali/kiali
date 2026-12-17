@@ -1,7 +1,6 @@
-import { http, HttpResponse } from 'msw/http';
+import * as API from '../Api';
 import { GraphDataSource, EMPTY_GRAPH_DATA } from '../GraphDataSource';
 import { DefaultTrafficRates, GraphType } from '../../types/Graph';
-import { createTestMswServer, startTestMswServer } from '../../test-utils/mswServer';
 
 const GRAPH_EMPTY_RESPONSE = {
   timestamp: 1581459185,
@@ -30,19 +29,9 @@ const FETCH_PARAMS = {
   trafficRates: DefaultTrafficRates
 };
 
-const server = createTestMswServer();
-
 describe('GraphDataSource', () => {
-  beforeAll(() => {
-    startTestMswServer(server);
-  });
-
   afterEach(() => {
-    server.resetHandlers();
-  });
-
-  afterAll(() => {
-    server.close();
+    rstest.restoreAllMocks();
   });
 
   it('has an initial well known state', () => {
@@ -57,7 +46,7 @@ describe('GraphDataSource', () => {
   });
 
   it('informs data loading is starting', () => {
-    server.use(http.get('*/api/namespaces/graph', () => HttpResponse.json(GRAPH_EMPTY_RESPONSE)));
+    rstest.spyOn(API, 'getGraphElements').mockResolvedValue({ data: GRAPH_EMPTY_RESPONSE } as any);
     const ds = new GraphDataSource();
 
     const mockLoadStartCallback = rstest.fn();
@@ -70,7 +59,7 @@ describe('GraphDataSource', () => {
   });
 
   it('informs data loading succeeded', () => {
-    server.use(http.get('*/api/namespaces/graph', () => HttpResponse.json(GRAPH_EMPTY_RESPONSE)));
+    rstest.spyOn(API, 'getGraphElements').mockResolvedValue({ data: GRAPH_EMPTY_RESPONSE } as any);
     const ds = new GraphDataSource();
 
     return new Promise<void>(resolve => {
@@ -95,9 +84,19 @@ describe('GraphDataSource', () => {
   });
 
   it('informs data loading failed', () => {
-    server.use(
-      http.get('*/api/namespaces/graph', () => HttpResponse.json({ error: 'foo bar', FETCH_PARAMS }, { status: 500 }))
-    );
+    rstest.spyOn(API, 'getGraphElements').mockRejectedValue({
+      config: { method: 'GET' },
+      message: 'Error in Response',
+      name: 'ApiError',
+      response: {
+        config: {},
+        data: { error: 'foo bar' },
+        headers: null,
+        status: 500,
+        statusText: 'Internal Server Error'
+      }
+    });
+
     const ds = new GraphDataSource();
 
     return new Promise<void>(resolve => {

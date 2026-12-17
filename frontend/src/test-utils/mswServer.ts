@@ -1,7 +1,7 @@
 import type { HttpHandler } from 'msw/http';
 import { setupServer } from 'msw/node';
 
-/** Shared MSW server for unit tests that stub axios HTTP calls (replaces axios-mock-adapter). */
+/** MSW server helpers for unit tests that assert real axios HTTP behavior (e.g. Api.ts headers). */
 export const createTestMswServer = (...handlers: HttpHandler[]): ReturnType<typeof setupServer> =>
   setupServer(...handlers);
 

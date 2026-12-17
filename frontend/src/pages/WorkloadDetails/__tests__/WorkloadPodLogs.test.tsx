@@ -1,16 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
-import { http, HttpResponse } from 'msw/http';
+import * as API from '../../../services/Api';
 import type { WorkloadPodLogsProps } from '../WorkloadPodLogs';
 import { WorkloadPodLogsComponent } from '../WorkloadPodLogs';
 import { store } from '../../../store/ConfigStore';
-import { createTestMswServer, startTestMswServer } from '../../../test-utils/mswServer';
-
-const podLogsHandler = http.get('*/api/namespaces/namespace/pods/testingpod/logs', () => HttpResponse.json({}));
-const podLogLevelHandler = http.post('*/api/namespaces/namespace/pods/testingpod/logging', () => HttpResponse.json({}));
-
-const server = createTestMswServer(podLogsHandler, podLogLevelHandler);
 
 const defaultProps = (): WorkloadPodLogsProps => ({
   colorScheme: '',
@@ -37,18 +31,13 @@ const defaultProps = (): WorkloadPodLogsProps => ({
 });
 
 describe('WorkloadPodLogsComponent', () => {
-  beforeAll(() => {
-    startTestMswServer(server);
+  beforeEach(() => {
+    rstest.spyOn(API, 'getPodLogs').mockResolvedValue({ data: {} } as any);
+    rstest.spyOn(API, 'getWorkloadSpans').mockResolvedValue({ data: [] } as any);
   });
 
   afterEach(() => {
-    rstest.clearAllMocks();
-    server.resetHandlers();
-    server.use(podLogsHandler, podLogLevelHandler);
-  });
-
-  afterAll(() => {
-    server.close();
+    rstest.restoreAllMocks();
   });
 
   it('renders', () => {
@@ -99,8 +88,7 @@ describe('WorkloadPodLogsComponent', () => {
   it('calls set log level when action selected', async () => {
     const user = userEvent.setup();
 
-    const api = require('../../../services/Api');
-    const spy = rstest.spyOn(api, 'setPodEnvoyProxyLogLevel');
+    const spy = rstest.spyOn(API, 'setPodEnvoyProxyLogLevel').mockResolvedValue({ data: {} } as any);
 
     render(
       <Provider store={store}>
