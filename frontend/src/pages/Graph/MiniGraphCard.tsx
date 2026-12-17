@@ -530,7 +530,9 @@ class MiniGraphCardComponent extends React.Component<MiniGraphCardProps, MiniGra
       trafficRates: this.props.dataSource.fetchParameters.trafficRates
     };
 
-    // Close the kebab before navigating so PatternFly 6 MenuToggle is not still unmounting.
+    // Close the kebab before navigating. With React 18 + PatternFly 6, navigating while the
+    // dropdown is unmounting can leave the URL updated without rendering the graph route.
+    // flushSync (via navigateApp) forces the route commit after the kebab has closed.
     const graphUrl = makeNodeGraphUrlFromParams(urlParams);
     this.setState({ isKebabOpen: false }, () => {
       // Allow PF6 MenuToggle to finish closing before committing the route.
