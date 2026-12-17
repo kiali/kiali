@@ -141,9 +141,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend:
-    name: Run frontend integration tests
-    uses: ./.github/workflows/integration-tests-frontend.yml
+  integration_tests_frontend_playwright_core_1:
+    name: Run Playwright core 1 integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-core-1.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
@@ -153,9 +153,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_multicluster_primary_remote:
-    name: Run frontend multicluster primary-remote integration tests
-    uses: ./.github/workflows/integration-tests-frontend-multicluster-primary-remote.yml
+  integration_tests_frontend_playwright_core_2:
+    name: Run Playwright core 2 integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-core-2.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
@@ -165,9 +165,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_multicluster_multi_primary:
-    name: Run frontend multicluster multi-primary integration tests
-    uses: ./.github/workflows/integration-tests-frontend-multicluster-multi-primary.yml
+  integration_tests_frontend_playwright_core_caching:
+    name: Run Playwright core caching integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-core-caching.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
@@ -177,9 +177,45 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_ambient:
-    name: Run Ambient frontend integration tests
-    uses: ./.github/workflows/integration-tests-frontend-ambient.yml
+  integration_tests_frontend_playwright_core_optional:
+    name: Run Playwright core optional integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-core-optional.yml
+    needs: [initialize, build_backend]
+    with:
+      target_branch: ${{ needs.initialize.outputs.target-branch }}
+      build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
+      sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
+
+  integration_tests_frontend_playwright_primary_remote:
+    name: Run Playwright multicluster primary-remote integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-primary-remote.yml
+    needs: [initialize, build_backend]
+    with:
+      target_branch: ${{ needs.initialize.outputs.target-branch }}
+      build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
+      sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
+
+  integration_tests_frontend_playwright_multi_primary:
+    name: Run Playwright multicluster multi-primary integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-multi-primary.yml
+    needs: [initialize, build_backend]
+    with:
+      target_branch: ${{ needs.initialize.outputs.target-branch }}
+      build_branch: ${{ needs.initialize.outputs.build-branch }}
+      istio_version: ${{ needs.initialize.outputs.istio-version }}
+      sail: ${{ needs.initialize.outputs.sail }}
+      sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
+      sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
+
+  integration_tests_frontend_playwright_ambient:
+    name: Run Playwright Ambient frontend integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-ambient.yml
     needs: [initialize, build_backend]
     if: needs.initialize.outputs.istio-version >= '1.23'
     with:
@@ -190,9 +226,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_tempo:
-    name: Run tracing frontend integration tests
-    uses: ./.github/workflows/integration-tests-frontend-tempo.yml
+  integration_tests_frontend_playwright_tempo:
+    name: Run Playwright tracing frontend integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-tempo.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
@@ -214,9 +250,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_ambient_multi_primary:
-    name: Run frontend Ambient Multi-Primary integration tests
-    uses: ./.github/workflows/integration-tests-frontend-ambient-multi-primary.yml
+  integration_tests_frontend_playwright_ambient_multi_primary:
+    name: Run Playwright frontend Ambient Multi-Primary integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-ambient-multi-primary.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
@@ -238,9 +274,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_local_offline:
-    name: Run frontend local and offline mode integration tests
-    uses: ./.github/workflows/integration-tests-frontend-local-offline.yml
+  integration_tests_frontend_playwright_local_offline:
+    name: Run Playwright frontend local and offline mode integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-local-offline.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
@@ -250,9 +286,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_multicluster_external_kiali:
-    name: Run frontend multicluster external-kiali integration tests
-    uses: ./.github/workflows/integration-tests-frontend-multicluster-external-kiali.yml
+  integration_tests_frontend_playwright_external_kiali:
+    name: Run Playwright frontend multicluster external-kiali integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-external-kiali.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
@@ -262,9 +298,9 @@ jobs:
       sail_operator_source: ${{ needs.initialize.outputs.sail-operator-source }}
       sail_operator_git_ref: ${{ needs.initialize.outputs.sail-operator-git-ref }}
 
-  integration_tests_frontend_multi_mesh:
-    name: Run frontend multi mesh integration tests
-    uses: ./.github/workflows/integration-tests-frontend-multi-mesh.yml
+  integration_tests_frontend_playwright_multi_mesh:
+    name: Run Playwright frontend multi mesh integration tests
+    uses: ./.github/workflows/integration-tests-frontend-playwright-multi-mesh.yml
     needs: [initialize, build_backend]
     with:
       target_branch: ${{ needs.initialize.outputs.target-branch }}
