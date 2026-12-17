@@ -3651,6 +3651,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@remix-run/router@patch:@remix-run/router@npm%3A1.23.2#~/.yarn/patches/@remix-run-router-npm-1.23.2-2a27837809.patch":
+  version: 1.23.2
+  resolution: "@remix-run/router@patch:@remix-run/router@npm%3A1.23.2#~/.yarn/patches/@remix-run-router-npm-1.23.2-2a27837809.patch::version=1.23.2&hash=9f04fd"
+  checksum: 10c0/5d878780118617f2cda4c5aed6016492d37bf2161949d637d7e589acce8d927585a6983816308077785b776d93fd6c5dffb62d3d7159dc5b717a9c26512ccbd9
+  languageName: node
+  linkType: hard
+
 "@rollup/plugin-babel@npm:^5.2.0":
   version: 5.3.1
   resolution: "@rollup/plugin-babel@npm:5.3.1"
