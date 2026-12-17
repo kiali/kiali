@@ -47,6 +47,7 @@ describe('WorkloadPodLogsComponent', () => {
       </Provider>
     );
     expect(container).toBeTruthy();
+    expect(API.getPodLogs).toHaveBeenCalled();
   });
 
   it('renders a kebab toggle dropdown', () => {

@@ -45,8 +45,13 @@ describe('GraphDataSource', () => {
     expect(ds.graphTimestamp).toBe(0);
   });
 
-  it('informs data loading is starting', () => {
-    rstest.spyOn(API, 'getGraphElements').mockResolvedValue({ data: GRAPH_EMPTY_RESPONSE } as any);
+  it('informs data loading is starting', async () => {
+    let resolveGraph!: (value: any) => void;
+    rstest.spyOn(API, 'getGraphElements').mockReturnValue(
+      new Promise<any>(resolve => {
+        resolveGraph = resolve;
+      })
+    );
     const ds = new GraphDataSource();
 
     const mockLoadStartCallback = rstest.fn();
@@ -56,13 +61,16 @@ describe('GraphDataSource', () => {
 
     expect(ds.isLoading).toBeTruthy();
     expect(mockLoadStartCallback).toHaveBeenCalledWith(true, FETCH_PARAMS);
+
+    resolveGraph({ data: GRAPH_EMPTY_RESPONSE });
+    await Promise.resolve();
   });
 
-  it('informs data loading succeeded', () => {
+  it('informs data loading succeeded', async () => {
     rstest.spyOn(API, 'getGraphElements').mockResolvedValue({ data: GRAPH_EMPTY_RESPONSE } as any);
     const ds = new GraphDataSource();
 
-    return new Promise<void>(resolve => {
+    const successPromise = new Promise<void>(resolve => {
       ds.on('fetchSuccess', (graphTimestamp, graphDuration, graphData, fetchParams) => {
         expect(ds.isLoading).toBeFalsy();
         expect(ds.isError).toBeFalsy();
@@ -78,12 +86,13 @@ describe('GraphDataSource', () => {
 
         resolve();
       });
-
-      ds.fetchGraphData(FETCH_PARAMS);
     });
+
+    ds.fetchGraphData(FETCH_PARAMS);
+    await successPromise;
   });
 
-  it('informs data loading failed', () => {
+  it('informs data loading failed', async () => {
     rstest.spyOn(API, 'getGraphElements').mockRejectedValue({
       config: { method: 'GET' },
       message: 'Error in Response',
@@ -99,7 +108,7 @@ describe('GraphDataSource', () => {
 
     const ds = new GraphDataSource();
 
-    return new Promise<void>(resolve => {
+    const errorPromise = new Promise<void>(resolve => {
       ds.on('fetchError', errorMsg => {
         expect(ds.isLoading).toBeFalsy();
         expect(ds.isError).toBeTruthy();
@@ -109,8 +118,9 @@ describe('GraphDataSource', () => {
 
         resolve();
       });
-
-      ds.fetchGraphData(FETCH_PARAMS);
     });
+
+    ds.fetchGraphData(FETCH_PARAMS);
+    await errorPromise;
   });
 });
