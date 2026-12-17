@@ -14,7 +14,7 @@ import { serverConfig, setServerConfig } from 'config/ServerConfig';
 import { triggerRefresh } from 'hooks/refresh';
 import { i18n } from 'i18n';
 import { AiTroubleshootingStateReducer, INITIAL_TROUBLESHOOTING_STATE } from 'reducers/ChatAIState';
-import { TroubleshootingListStateReducer } from 'reducers/TroubleshootingListState';
+import { INITIAL_TROUBLESHOOTING_LIST_STATE, TroubleshootingListStateReducer } from 'reducers/TroubleshootingListState';
 import * as API from 'services/Api';
 import type { TroubleshootingAIState, TroubleshootingListState } from 'store/Store';
 import type { TroubleshootingHideRules, TroubleshootingProblem } from 'types/Chatbot';
@@ -111,7 +111,7 @@ const testState = (hideRules: TroubleshootingHideRules = emptyTroubleshootingHid
       { cluster: 'west', name: 'istio-system' }
     ]
   },
-  troubleshootingList: { columnOrder: [], hiddenColumnIds: [] },
+  troubleshootingList: INITIAL_TROUBLESHOOTING_LIST_STATE,
   userSettings: { duration: 600, refreshInterval: 0 }
 });
 
@@ -240,7 +240,7 @@ describe('TroubleshootingListPage', () => {
       expect(await screen.findByText(productpage)).toBeInTheDocument();
       expect(screen.getByText(ratings)).toBeInTheDocument();
     } finally {
-      setRouter([{ element: <></> }]);
+      setRouter([{ path: '/', element: <></> }], '/');
     }
   });
 
@@ -296,7 +296,7 @@ describe('TroubleshootingListPage', () => {
       expect(screen.queryByText(productpage)).not.toBeInTheDocument();
     } finally {
       translation.mockRestore();
-      setRouter([{ element: <></> }]);
+      setRouter([{ path: '/', element: <></> }], '/');
     }
   });
 

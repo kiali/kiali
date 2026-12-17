@@ -1,12 +1,21 @@
 import type { HttpHandler } from 'msw/http';
 import { setupServer } from 'msw/node';
 
-/** MSW server helpers for unit tests that assert real axios HTTP behavior (e.g. Api.ts headers). */
-export const createTestMswServer = (...handlers: HttpHandler[]): ReturnType<typeof setupServer> =>
-  setupServer(...handlers);
+export type TestMswServer = ReturnType<typeof setupServer>;
 
-export const startTestMswServer = (server: ReturnType<typeof setupServer>): void => {
+/**
+ * MSW server for unit tests that must exercise real axios HTTP (e.g. Api.ts headers).
+ * Lifecycle: `beforeAll(() => startTestMswServer(server))`, `afterEach(() => server.resetHandlers())`,
+ * `afterAll(() => stopTestMswServer(server))`.
+ */
+export const createTestMswServer = (...handlers: HttpHandler[]): TestMswServer => setupServer(...handlers);
+
+export const startTestMswServer = (server: TestMswServer): void => {
   server.listen({ onUnhandledFrame: 'error' });
+};
+
+export const stopTestMswServer = (server: TestMswServer): void => {
+  server.close();
 };
 
 export const headersToRecord = (headers: Headers): Record<string, string> => {

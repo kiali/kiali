@@ -50,7 +50,7 @@ describe('NamespaceActions', () => {
   });
 
   it('should success if api request success', async () => {
-    rstest.spyOn(Api, 'getNamespaces').mockResolvedValue({
+    const getNamespacesSpy = rstest.spyOn(Api, 'getNamespaces').mockResolvedValue({
       data: [{ name: 'a' }, { name: 'b' }, { name: 'c' }]
     } as any);
 
@@ -58,17 +58,19 @@ describe('NamespaceActions', () => {
     await store.dispatch(NamespaceThunkActions.asyncFetchNamespaces() as any);
 
     const state = store.getState().namespaces;
+    expect(getNamespacesSpy).toHaveBeenCalledTimes(1);
     expect(state.isFetching).toBe(false);
     expect(state.items).toEqual([{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
   });
 
   it('should fail if api request fails', async () => {
-    rstest.spyOn(Api, 'getNamespaces').mockRejectedValue(new Error('network error'));
+    const getNamespacesSpy = rstest.spyOn(Api, 'getNamespaces').mockRejectedValue(new Error('network error'));
 
     const store = createTestStore();
     await store.dispatch(NamespaceThunkActions.asyncFetchNamespaces() as any);
 
     const state = store.getState().namespaces;
+    expect(getNamespacesSpy).toHaveBeenCalledTimes(1);
     expect(state.isFetching).toBe(false);
     expect(state.items).toEqual([]);
   });
