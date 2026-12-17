@@ -1,13 +1,15 @@
-import axios from 'axios';
-import axiosMockAdapter from 'axios-mock-adapter';
-import { createStore, applyMiddleware, Store } from 'redux';
+import { http, HttpResponse } from 'msw/http';
+import { applyMiddleware, createStore, type Store } from 'redux';
 import { NamespaceActions } from '../NamespaceAction';
 import { NamespaceThunkActions } from '../NamespaceThunkActions';
-import { NamespaceState } from '../../store/Store';
+import type { NamespaceState } from '../../store/Store';
 import { NamespaceStateReducer, INITIAL_NAMESPACE_STATE } from '../../reducers/NamespaceState';
+import { createTestMswServer, startTestMswServer } from '../../test-utils/mswServer';
 
 const reduxThunkModule = require('redux-thunk');
 const thunk = reduxThunkModule.thunk ?? reduxThunkModule.default;
+
+const server = createTestMswServer();
 
 interface TestState {
   namespaces: NamespaceState;
@@ -24,8 +26,17 @@ const createTestStore = (initialNamespaces = INITIAL_NAMESPACE_STATE): Store<Tes
 describe('NamespaceActions', () => {
   const RealDate = Date;
 
+  beforeAll(() => {
+    startTestMswServer(server);
+  });
+
   afterEach(() => {
+    server.resetHandlers();
     global.Date = RealDate;
+  });
+
+  afterAll(() => {
+    server.close();
   });
 
   it('should set active namespaces', () => {
@@ -50,8 +61,7 @@ describe('NamespaceActions', () => {
   });
 
   it('should success if api request success', async () => {
-    const axiosMock = new axiosMockAdapter(axios);
-    axiosMock.onGet('/api/namespaces').reply(200, [{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
+    server.use(http.get('*/api/namespaces', () => HttpResponse.json([{ name: 'a' }, { name: 'b' }, { name: 'c' }])));
 
     const store = createTestStore();
     await store.dispatch(NamespaceThunkActions.asyncFetchNamespaces() as any);
@@ -62,8 +72,7 @@ describe('NamespaceActions', () => {
   });
 
   it('should fail if api request fails', async () => {
-    const axiosMock = new axiosMockAdapter(axios);
-    axiosMock.onGet('/api/namespaces').reply(404);
+    server.use(http.get('*/api/namespaces', () => new HttpResponse(null, { status: 404 })));
 
     const store = createTestStore();
     await store.dispatch(NamespaceThunkActions.asyncFetchNamespaces() as any);

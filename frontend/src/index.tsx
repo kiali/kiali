@@ -71,7 +71,7 @@ if (process.env.NODE_ENV !== 'production' && process.env.REACT_APP_MOCK_API === 
   import('./mocks/browser').then(({ worker }) => {
     worker
       .start({
-        onUnhandledRequest: 'warn',
+        onUnhandledFrame: 'warn',
         quiet: false
       })
       .then(() => {

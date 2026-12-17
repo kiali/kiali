@@ -1,12 +1,16 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
+import { http, HttpResponse } from 'msw/http';
 import type { WorkloadPodLogsProps } from '../WorkloadPodLogs';
 import { WorkloadPodLogsComponent } from '../WorkloadPodLogs';
 import { store } from '../../../store/ConfigStore';
-import axios from 'axios';
-import axiosMockAdapter from 'axios-mock-adapter';
-import type MockAdapter from 'axios-mock-adapter';
+import { createTestMswServer, startTestMswServer } from '../../../test-utils/mswServer';
+
+const podLogsHandler = http.get('*/api/namespaces/namespace/pods/testingpod/logs', () => HttpResponse.json({}));
+const podLogLevelHandler = http.post('*/api/namespaces/namespace/pods/testingpod/logging', () => HttpResponse.json({}));
+
+const server = createTestMswServer(podLogsHandler, podLogLevelHandler);
 
 const defaultProps = (): WorkloadPodLogsProps => ({
   colorScheme: '',
@@ -33,24 +37,21 @@ const defaultProps = (): WorkloadPodLogsProps => ({
 });
 
 describe('WorkloadPodLogsComponent', () => {
-  let axiosMock: MockAdapter;
-
   beforeAll(() => {
-    axiosMock = new axiosMockAdapter(axios);
-  });
-
-  afterAll(() => {
-    axiosMock.restore();
+    startTestMswServer(server);
   });
 
   afterEach(() => {
     rstest.clearAllMocks();
-    axiosMock.reset();
+    server.resetHandlers();
+    server.use(podLogsHandler, podLogLevelHandler);
+  });
+
+  afterAll(() => {
+    server.close();
   });
 
   it('renders', () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
-
     const { container } = render(
       <Provider store={store}>
         <WorkloadPodLogsComponent {...defaultProps()} />
@@ -60,8 +61,6 @@ describe('WorkloadPodLogsComponent', () => {
   });
 
   it('renders a kebab toggle dropdown', () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
-
     render(
       <Provider store={store}>
         <WorkloadPodLogsComponent {...defaultProps()} />
@@ -72,7 +71,6 @@ describe('WorkloadPodLogsComponent', () => {
   });
 
   it('renders a log level action in the kebab', async () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
     const user = userEvent.setup();
 
     render(
@@ -85,7 +83,6 @@ describe('WorkloadPodLogsComponent', () => {
   });
 
   it('does not render log level actions in the kebab when proxy not present', async () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
     const user = userEvent.setup();
 
     const props = defaultProps();
@@ -100,7 +97,6 @@ describe('WorkloadPodLogsComponent', () => {
   });
 
   it('calls set log level when action selected', async () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
     const user = userEvent.setup();
 
     const api = require('../../../services/Api');

@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import type {
   AITimeSeriesEntry,
   AITimeSeriesPoint,
@@ -36,15 +36,15 @@ const toMillionsSeries = (entry: AITimeSeriesEntry): AITimeSeriesEntry => ({
 // ---------------------------------------------------------------------------
 
 interface ProviderModel {
-  model: string;
-  peakPromptTokens: number;
-  completionRatio: number;
-  provider: string;
   /**
    * Probability (0–1) that this model is used in any given business-hour bucket.
    * Heavy/default models are active most hours; niche/expensive models are sporadic.
    */
   activityProbability: number;
+  completionRatio: number;
+  model: string;
+  peakPromptTokens: number;
+  provider: string;
 }
 
 const PROVIDER_MODELS: ProviderModel[] = [
