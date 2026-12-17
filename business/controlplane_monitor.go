@@ -102,6 +102,16 @@ func (p *controlPlaneMonitor) RefreshIstioCache(ctx context.Context) error {
 				log.Warn().Msgf("Unable to get proxy status from istiod. Proxy status may be stale: %s", err)
 				continue
 			}
+			servingCP := kubernetes.ProxyControlPlane{
+				Cluster:  cluster,
+				Revision: controlPlane.Revision,
+				Version:  p.servingControlPlaneVersion(cluster, controlPlane),
+			}
+			for _, ps := range pstatus {
+				if ps != nil {
+					ps.ControlPlane = servingCP
+				}
+			}
 			proxyStatus = append(proxyStatus, pstatus...)
 		}
 	}
@@ -109,6 +119,30 @@ func (p *controlPlaneMonitor) RefreshIstioCache(ctx context.Context) error {
 	p.cache.SetPodProxyStatus(proxyStatus)
 
 	return nil
+}
+
+// servingControlPlaneVersion returns the cached version of the control plane revision when it represents
+// every healthy istiod replica of that revision. The cached version is read from a single replica, so while
+// replicas run different images (for example during a rollout) it is not known which version a proxy's
+// istiod has, and an empty string is returned. Only the kube cache is read: no extra calls to istiod.
+func (p *controlPlaneMonitor) servingControlPlaneVersion(cluster string, controlPlane models.ControlPlane) string {
+	// Vendor product versions (e.g. OpenShift Service Mesh) are not Istio versions and cannot be
+	// compared with the Istio version a proxy reports.
+	if controlPlane.Version == nil || !istio.IsUpstreamIstio(controlPlane.Version) {
+		return ""
+	}
+	kubeCache, err := p.cache.GetKubeCache(cluster)
+	if err != nil {
+		return ""
+	}
+	istiods, err := istio.GetHealthyIstiodPods(kubeCache, controlPlane.Revision, controlPlane.IstiodNamespace)
+	if err != nil || len(istiods) == 0 {
+		return ""
+	}
+	if !istio.SameIstiodImage(istiods) {
+		return ""
+	}
+	return controlPlane.Version.Version
 }
 
 func (p *controlPlaneMonitor) PollIstiodForProxyStatus(ctx context.Context) {

@@ -45,6 +45,12 @@ const (
 	istioProductNameUnknown          = "Unknown Istio Implementation"
 )
 
+// IsUpstreamIstio reports whether the version info describes an upstream Istio release,
+// whose version can be compared with the Istio version a proxy reports.
+func IsUpstreamIstio(info *models.ExternalServiceInfo) bool {
+	return info != nil && info.Name == istioProductNameUpstream
+}
+
 func parseRawIstioVersion(rawVersion string) *models.ExternalServiceInfo {
 	product := models.ExternalServiceInfo{Name: "Unknown", Version: "Unknown"}
 

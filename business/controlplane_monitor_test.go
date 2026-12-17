@@ -13,6 +13,7 @@ import (
 	apps_v1 "k8s.io/api/apps/v1"
 	core_v1 "k8s.io/api/core/v1"
 	meta_v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
@@ -226,4 +227,77 @@ func TestPollingPopulatesCache(t *testing.T) {
 	// pump gets primed before polling starts.
 	podProxyStatus := cache.GetPodProxyStatus("Kubernetes", "beta", "b-client-8b97458bb-tghx9")
 	require.NotNil(podProxyStatus)
+}
+
+// refreshWithIstiods runs one scrape against the given istiod pods of the default revision and
+// returns the cached status of a pod from "../tests/data/registry/registry-syncz.json".
+func refreshWithIstiods(t *testing.T, cpVersion *models.ExternalServiceInfo, istiods ...runtime.Object) *kubernetes.ProxyStatus {
+	t.Helper()
+	conf := config.NewConfig()
+	conf.KubernetesConfig.ClusterName = "Kubernetes"
+
+	objects := append([]runtime.Object{
+		fakeIstiodDeployment(conf.KubernetesConfig.ClusterName, true),
+		kubetest.FakeNamespace("istio-system"),
+	}, istiods...)
+	k8s := kubetest.NewFakeK8sClient(objects...)
+	k8s.KubeClusterInfo.Name = conf.KubernetesConfig.ClusterName
+
+	testServer := istiodTestServer(t)
+	k8sclients := map[string]kubernetes.UserClientInterface{
+		conf.KubernetesConfig.ClusterName: &fakeForwarder{UserClientInterface: k8s, testURL: testServer.URL},
+	}
+	cf := kubetest.NewFakeClientFactory(conf, k8sclients)
+	cache := cache.NewTestingCacheWithFactory(t, cf, *conf)
+	discovery := &istiotest.FakeDiscovery{
+		MeshReturn: models.Mesh{
+			ControlPlanes: []models.ControlPlane{{
+				Cluster:         &models.KubeCluster{Name: conf.KubernetesConfig.ClusterName},
+				IstiodName:      "istio",
+				IstiodNamespace: "istio-system",
+				Revision:        "default",
+				Status:          kubernetes.ComponentHealthy,
+				Version:         cpVersion,
+			}},
+		},
+	}
+	require.NoError(t, NewControlPlaneMonitor(cache, cf, conf, discovery).RefreshIstioCache(context.TODO()))
+
+	ps := cache.GetPodProxyStatus("Kubernetes", "beta", "b-client-8b97458bb-tghx9")
+	require.NotNil(t, ps)
+	return ps
+}
+
+func istiodReplica(name, image string) *core_v1.Pod {
+	pod := runningIstiodPod()
+	pod.Name = name
+	pod.Spec.Containers = []core_v1.Container{{Name: "discovery", Image: image}}
+	return pod
+}
+
+func TestRefreshIstioCacheRecordsServingControlPlane(t *testing.T) {
+	ps := refreshWithIstiods(t, &models.ExternalServiceInfo{Name: "Istio", Version: "1.28.0"},
+		istiodReplica("istiod-a", "istio/pilot:1.28.0"),
+		istiodReplica("istiod-b", "istio/pilot:1.28.0"),
+	)
+
+	assert.Equal(t, kubernetes.ProxyControlPlane{Cluster: "Kubernetes", Revision: "default", Version: "1.28.0"}, ps.ControlPlane)
+}
+
+func TestRefreshIstioCacheMixedIstiodImagesLeaveVersionUnknown(t *testing.T) {
+	ps := refreshWithIstiods(t, &models.ExternalServiceInfo{Name: "Istio", Version: "1.28.0"},
+		istiodReplica("istiod-a", "istio/pilot:1.27.3"),
+		istiodReplica("istiod-b", "istio/pilot:1.28.0"),
+	)
+
+	assert.Equal(t, "default", ps.ControlPlane.Revision)
+	assert.Empty(t, ps.ControlPlane.Version)
+}
+
+func TestRefreshIstioCacheVendorVersionIsNotCompared(t *testing.T) {
+	ps := refreshWithIstiods(t, &models.ExternalServiceInfo{Name: "OpenShift Service Mesh", Version: "3.0.1"},
+		istiodReplica("istiod-a", "registry.redhat.io/pilot:3.0.1"),
+	)
+
+	assert.Empty(t, ps.ControlPlane.Version)
 }

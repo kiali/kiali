@@ -81,7 +81,7 @@ func TestAnalyzeMonitoredNamespacesBoundsWorkersAndStopsOnCancellation(t *testin
 		// Give every namespace a lookup slot so the worker limit is exercised independently.
 		sem := make(chan struct{}, namespaceCount)
 		done := make(chan [][]Problem, 1)
-		go func() { done <- analyzeMonitoredNamespaces(ki, namespaces, "", sem) }()
+		go func() { done <- analyzeMonitoredNamespaces(ki, namespaces, sem) }()
 		synctest.Wait()
 		assert.Len(t, namespaceCache.started, troubleshootingNamespaceParallelism)
 
@@ -454,12 +454,16 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 				IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
 				Name:            "reviews-v1-6f8b9c-crash",
 				ProxyStatus:     &models.ProxyStatus{CDS: "SYNCED", EDS: "STALE", LDS: "SYNCED", RDS: "NOT_SENT"},
-				Status:          "Failed",
+				ProxyVersion: &models.ProxyVersionComparison{
+					State: models.ProxyVersionSkew, ProxyVersion: "1.28.0", ControlPlaneVersion: "1.30.5", ControlPlaneRevision: "default",
+				},
+				Status: "Failed",
 			},
 			{
 				ContainerFailures: []models.ContainerFailure{{Name: models.IstioProxy, Reason: "CrashLoopBackOff"}},
 				IstioContainers:   []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2:1.28.0"}},
 				Name:              "reviews-v1-6f8b9c-unready",
+				ProxyVersion:      models.UnknownProxyVersion(models.ProxyVersionReasonProxyNotConnected),
 				Status:            "Running",
 			},
 		},
@@ -471,7 +475,7 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 		},
 	}
 
-	problems := inspectNamespaceWorkloads("Kubernetes", "bookinfo", "1.30.5", models.Workloads{workload})
+	problems := inspectNamespaceWorkloads("Kubernetes", "bookinfo", models.Workloads{workload})
 	require.Len(t, problems, 4)
 
 	assert.Equal(t, "k8s-kubernetes-bookinfo-reviews-v1-reviews-v1-6f8b9c-crash", problems[0].ID)
@@ -488,8 +492,12 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 	assert.Equal(t, "mesh-kubernetes-bookinfo-version-reviews-v1", problems[2].ID)
 	assert.Equal(t, RuleMeshProxyVersion, problems[2].RuleID)
 	assert.Equal(t, SeverityWarning, problems[2].Severity)
-	assert.Contains(t, problems[2].Problem, "1.28.0")
-	assert.Contains(t, problems[2].Problem, "1.30.5")
+	assert.Equal(t, "Istio proxy version skew", problems[2].Title)
+	// Only the pod with a comparable skew is named; the unknown comparison is not reported.
+	assert.Contains(t, problems[2].Problem, "1 of 2 pods")
+	assert.Contains(t, problems[2].Problem, "reviews-v1-6f8b9c-crash: proxy 1.28.0, control plane 1.30.5 (revision default)")
+	assert.NotContains(t, problems[2].Problem, "reviews-v1-6f8b9c-unready")
+	assert.NotContains(t, problems[2].Impact, "Restart")
 
 	assert.Equal(t, "mesh-kubernetes-bookinfo-xds-reviews-v1", problems[3].ID)
 	assert.Equal(t, RuleMeshXDSSync, problems[3].RuleID)
@@ -507,7 +515,7 @@ func TestInspectNamespaceWorkloads_XDSSyncAcrossReplicas(t *testing.T) {
 
 	for _, pods := range []models.Pods{{notSent, stale, synced, unknown}, {unknown, synced, stale, notSent}} {
 		workload.Pods = pods
-		findings := inspectNamespaceWorkloads("east", "bookinfo", "", models.Workloads{workload})
+		findings := inspectNamespaceWorkloads("east", "bookinfo", models.Workloads{workload})
 		require.Len(t, findings, 1)
 		finding := findings[0]
 		assert.Equal(t, meshSyncID("east", "bookinfo", "reviews"), finding.ID)
@@ -519,7 +527,7 @@ func TestInspectNamespaceWorkloads_XDSSyncAcrossReplicas(t *testing.T) {
 	}
 
 	workload.Pods = models.Pods{synced, unknown}
-	assert.Empty(t, inspectNamespaceWorkloads("east", "bookinfo", "", models.Workloads{workload}))
+	assert.Empty(t, inspectNamespaceWorkloads("east", "bookinfo", models.Workloads{workload}))
 }
 
 func TestInspectNamespaceWorkloads_ContainerLifecycle(t *testing.T) {
@@ -559,7 +567,7 @@ func TestInspectNamespaceWorkloads_ContainerLifecycle(t *testing.T) {
 			}
 			workload := &models.Workload{WorkloadListItem: models.WorkloadListItem{Name: "reviews"}}
 			workload.SetPods([]corev1.Pod{pod}, func(context.Context, string, string) bool { return false })
-			problems := inspectNamespaceWorkloads("east", "bookinfo", "", models.Workloads{workload})
+			problems := inspectNamespaceWorkloads("east", "bookinfo", models.Workloads{workload})
 			if tc.want == "" {
 				require.Empty(t, problems)
 				return
@@ -1214,4 +1222,56 @@ func TestMultiClusterIDs_IncludeClusterName(t *testing.T) {
 	})
 	require.Len(t, ambient, 1)
 	assert.Equal(t, "sec-ambient-west-bookinfo-authorizationpolicy-allow-get", ambient[0].ID)
+}
+
+func TestInspectNamespaceWorkloads_ProxyVersionSkewPerPod(t *testing.T) {
+	pod := func(name string, pv *models.ProxyVersionComparison) *models.Pod {
+		return &models.Pod{
+			IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: "proxyv2@sha256:abc", IsProxy: true, IsReady: true}},
+			Name:            name,
+			ProxyStatus:     &models.ProxyStatus{CDS: "Synced", EDS: "Synced", LDS: "Synced", RDS: "Synced"},
+			ProxyVersion:    pv,
+			Status:          "Running",
+		}
+	}
+	workload := func(pods ...*models.Pod) *models.Workload {
+		return &models.Workload{
+			Pods: models.Pods(pods),
+			WorkloadListItem: models.WorkloadListItem{
+				IstioSidecar: true,
+				Name:         "reviews-v1",
+				Namespace:    "bookinfo",
+				WorkloadGVK:  schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"},
+			},
+		}
+	}
+
+	t.Run("mixed proxy versions within a workload name only the skewed pods", func(t *testing.T) {
+		wl := workload(
+			pod("reviews-v1-a", &models.ProxyVersionComparison{State: models.ProxyVersionSkew, ProxyVersion: "1.27.3", ControlPlaneVersion: "1.28.0", ControlPlaneRevision: "default"}),
+			pod("reviews-v1-b", &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.28.0", ControlPlaneVersion: "1.28.0", ControlPlaneRevision: "default"}),
+			pod("reviews-v1-c", &models.ProxyVersionComparison{State: models.ProxyVersionSkew, ProxyVersion: "1.26.5", ControlPlaneVersion: "1.28.0", ControlPlaneRevision: "default"}),
+		)
+		problems := inspectNamespaceWorkloads("east", "bookinfo", models.Workloads{wl})
+		require.Len(t, problems, 1)
+		assert.Equal(t, RuleMeshProxyVersion, problems[0].RuleID)
+		assert.Contains(t, problems[0].Problem, "2 of 3 pods")
+		assert.Contains(t, problems[0].Problem, "reviews-v1-a: proxy 1.27.3")
+		assert.Contains(t, problems[0].Problem, "reviews-v1-c: proxy 1.26.5")
+		assert.NotContains(t, problems[0].Problem, "reviews-v1-b")
+	})
+
+	t.Run("pods matching their own canary revision are not reported", func(t *testing.T) {
+		wl := workload(
+			pod("reviews-v1-a", &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.27.3", ControlPlaneVersion: "1.27.3", ControlPlaneRevision: "canary"}),
+			pod("reviews-v1-b", &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.28.0", ControlPlaneVersion: "1.28.0", ControlPlaneRevision: "default"}),
+		)
+		assert.Empty(t, inspectNamespaceWorkloads("east", "bookinfo", models.Workloads{wl}))
+	})
+
+	t.Run("missing status with the Istio API disabled is not reported", func(t *testing.T) {
+		wl := workload(pod("reviews-v1-a", models.UnknownProxyVersion(models.ProxyVersionReasonIstioAPIDisabled)))
+		wl.Pods[0].ProxyStatus = nil
+		assert.Empty(t, inspectNamespaceWorkloads("east", "bookinfo", models.Workloads{wl}))
+	})
 }

@@ -124,7 +124,7 @@ func mtlsFromGraphPercent(isMTLS string) *bool {
 
 // analyzeMonitoredNamespaces lists unhealthy or misconfigured resources for each namespace in parallel.
 // Results stay in the same order as namespaces. Resource types inside a namespace are also fetched together.
-func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealthyNamespace, controlPlaneVersion string, sem chan struct{}) [][]Problem {
+func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealthyNamespace, sem chan struct{}) [][]Problem {
 	results := make([][]Problem, len(namespaces))
 	if ki == nil || ki.Request == nil || ki.BusinessLayer == nil || len(namespaces) == 0 {
 		return results
@@ -148,7 +148,7 @@ func analyzeMonitoredNamespaces(ki *mcputil.KialiInterface, namespaces []unhealt
 				if ctx.Err() != nil {
 					return
 				}
-				results[job.index] = analyzeNamespaceResources(ki, namespaces[job.index], controlPlaneVersion, sem, job.argoLister)
+				results[job.index] = analyzeNamespaceResources(ki, namespaces[job.index], sem, job.argoLister)
 			}
 		})
 	}
@@ -533,7 +533,6 @@ func istioProblemsFromTargets(cluster string, multiCluster bool, targets []istio
 func analyzeNamespaceResources(
 	ki *mcputil.KialiInterface,
 	ns unhealthyNamespace,
-	controlPlaneVersion string,
 	sem chan struct{},
 	argoLister func() list_or_get_resources.ArgoCDApplicationLister,
 ) []Problem {
@@ -598,7 +597,7 @@ func analyzeNamespaceResources(
 			return
 		}
 		wlList = res
-		workloadDetailProblems = inspectNamespaceWorkloads(ns.Cluster, ns.Name, controlPlaneVersion, workloads)
+		workloadDetailProblems = inspectNamespaceWorkloads(ns.Cluster, ns.Name, workloads)
 	}()
 	go func() {
 		defer wg.Done()
@@ -1114,19 +1113,19 @@ func inspectServiceDetail(cluster, namespace string, detail list_or_get_resource
 	return nil
 }
 
-func inspectNamespaceWorkloads(cluster, namespace, controlPlaneVersion string, workloads models.Workloads) []Problem {
+func inspectNamespaceWorkloads(cluster, namespace string, workloads models.Workloads) []Problem {
 	var problems []Problem
 	for _, workload := range workloads {
 		if workload.Name == "" || len(workload.Pods) == 0 {
 			continue
 		}
-		problems = append(problems, inspectWorkloadDetail(cluster, namespace, controlPlaneVersion, workload)...)
+		problems = append(problems, inspectWorkloadDetail(cluster, namespace, workload)...)
 	}
 	sort.Slice(problems, func(i, j int) bool { return problems[i].ID < problems[j].ID })
 	return problems
 }
 
-func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, workload *models.Workload) []Problem {
+func inspectWorkloadDetail(cluster, namespace string, workload *models.Workload) []Problem {
 	detail := list_or_get_resources.TransformWorkloadDetail(workload, nil, nil)
 	wlName := workload.Name
 	label := resourceLabel("workload", detail.Workload.Kind)
@@ -1173,26 +1172,8 @@ func inspectWorkloadDetail(cluster, namespace, controlPlaneVersion string, workl
 		problems = append(problems, p)
 	}
 
-	// Outdated Proxy Version vs Control Plane
-	if detail.Istio.ProxyVersion != "" && controlPlaneVersion != "" &&
-		normalizeIstioVersion(detail.Istio.ProxyVersion) != normalizeIstioVersion(controlPlaneVersion) {
-		p := newProblemWithSeverity(
-			meshProxyVersionID(cluster, namespace, wlName),
-			CategoryDataPlane,
-			RuleMeshProxyVersion,
-			"Proxy version differs from control plane",
-			target,
-			fmt.Sprintf("proxy version %s differs from control plane %s", detail.Istio.ProxyVersion, controlPlaneVersion),
-			fmt.Sprintf("%s %q in namespace %q is running Envoy proxy version %s while control plane is %s. Restart the workload to re-inject the matching proxy version.", label, wlName, namespace, detail.Istio.ProxyVersion, controlPlaneVersion),
-			SeverityWarning,
-		)
-		p.Cluster = cluster
-		p.Namespace = namespace
-		p.Resource = wlRes
-		p.SuggestedPrompt = fmt.Sprintf(
-			"Analyze the proxy version mismatch on workload %q in namespace %q (proxy=%s, control plane=%s) and explain how to safely roll out a restart.",
-			wlName, namespace, detail.Istio.ProxyVersion, controlPlaneVersion,
-		)
+	// Istio proxy version skew, from the per-pod comparison shared with Workload Details.
+	if p, ok := proxyVersionSkewProblem(cluster, namespace, wlName, label, target, wlRes, workload.Pods); ok {
 		problems = append(problems, p)
 	}
 
@@ -1301,12 +1282,47 @@ func unsyncedXDS(syncStatus *models.ProxyStatus) []string {
 	return out
 }
 
-func normalizeIstioVersion(v string) string {
-	v = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "v"))
-	if i := strings.Index(v, "-"); i > 0 {
-		v = v[:i]
+// proxyVersionSkewProblem reports pods of a workload whose proxy reports a different Istio version than
+// the control plane serving it. It uses the per-pod comparison computed by the business layer, which is the
+// same result shown in Workload Details. Pods whose comparison is unknown are not reported.
+func proxyVersionSkewProblem(cluster, namespace, wlName, label, target string, wlRes *ResourceRef, pods models.Pods) (Problem, bool) {
+	var skewed []string
+	for _, pod := range pods {
+		if pod.ProxyVersion == nil || pod.ProxyVersion.State != models.ProxyVersionSkew {
+			continue
+		}
+		cp := pod.ProxyVersion.ControlPlaneVersion
+		if rev := pod.ProxyVersion.ControlPlaneRevision; rev != "" {
+			cp = fmt.Sprintf("%s (revision %s)", cp, rev)
+		}
+		skewed = append(skewed, fmt.Sprintf("%s: proxy %s, control plane %s", pod.Name, pod.ProxyVersion.ProxyVersion, cp))
 	}
-	return v
+	if len(skewed) == 0 {
+		return Problem{}, false
+	}
+	sort.Strings(skewed)
+	summary := strings.Join(skewed, "; ")
+
+	p := newProblemWithSeverity(
+		meshProxyVersionID(cluster, namespace, wlName),
+		CategoryDataPlane,
+		RuleMeshProxyVersion,
+		"Istio proxy version skew",
+		target,
+		fmt.Sprintf("%d of %d pods report an Istio proxy version different from their control plane: %s", len(skewed), len(pods), summary),
+		fmt.Sprintf("%s %q in namespace %q has Istio version skew between its proxies and the control plane serving them. "+
+			"Skew within Istio's supported range is expected after an in-place control plane upgrade and does not mean the proxies are out of sync.", label, wlName, namespace),
+		SeverityWarning,
+	)
+	p.Cluster = cluster
+	p.Namespace = namespace
+	p.Resource = wlRes
+	p.SuggestedPrompt = fmt.Sprintf(
+		"Analyze the Istio proxy version skew on workload %q in namespace %q (%s). Check whether the skew is within Istio's supported range. "+
+			"Before suggesting a restart, check which proxy version the current injector configuration and any workload image override would inject.",
+		wlName, namespace, summary,
+	)
+	return p, true
 }
 
 // ambientPolicyProblems calls analyze_ambient_policies for Ambient namespaces and converts

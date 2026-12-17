@@ -153,6 +153,8 @@ export interface Status {
 export interface ProxyStatus {
   CDS: string;
   EDS: string;
+  // Istio version the proxy reports to istiod, if known
+  istioVersion?: string;
   LDS: string;
   RDS: string;
 }

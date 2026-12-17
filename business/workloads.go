@@ -1679,8 +1679,11 @@ func (in *WorkloadService) fetchWorkloadsInNamespaces(ctx context.Context, clust
 			addedWaypointsForWorkload := false
 			for _, pod := range w.Pods {
 				isWaypoint := w.IsWaypointWorkload()
-				if in.conf.ExternalServices.Istio.IstioAPIEnabled && (pod.HasIstioSidecar() || isWaypoint) {
-					pod.ProxyStatus = in.businessLayer.ProxyStatus.GetPodProxyStatus(cluster, w.Namespace, pod.Name, !isWaypoint)
+				if pod.HasIstioSidecar() || isWaypoint {
+					if in.conf.ExternalServices.Istio.IstioAPIEnabled {
+						pod.ProxyStatus = in.businessLayer.ProxyStatus.GetPodProxyStatus(cluster, w.Namespace, pod.Name, !isWaypoint)
+					}
+					pod.ProxyVersion = in.businessLayer.ProxyStatus.GetPodProxyVersion(cluster, w.Namespace, pod.Name)
 				}
 				if !addedWaypointsForWorkload && pod.AmbientEnabled() {
 					w.WaypointWorkloads = in.getWaypointsForWorkload(ctx, *w, false, waypoints)
@@ -2411,8 +2414,11 @@ func (in *WorkloadService) fetchWorkload(ctx context.Context, criteria WorkloadC
 		// Add the Proxy Status to the workload
 		istioAPIEnabled := in.conf.ExternalServices.Istio.IstioAPIEnabled
 		for _, pod := range w.Pods {
-			if istioAPIEnabled && (pod.HasIstioSidecar() || isWaypoint) {
-				pod.ProxyStatus = in.businessLayer.ProxyStatus.GetPodProxyStatus(criteria.Cluster, criteria.Namespace, pod.Name, !isWaypoint)
+			if pod.HasIstioSidecar() || isWaypoint {
+				if istioAPIEnabled {
+					pod.ProxyStatus = in.businessLayer.ProxyStatus.GetPodProxyStatus(criteria.Cluster, criteria.Namespace, pod.Name, !isWaypoint)
+				}
+				pod.ProxyVersion = in.businessLayer.ProxyStatus.GetPodProxyVersion(criteria.Cluster, criteria.Namespace, pod.Name)
 			}
 			// If Ambient is enabled for pod, check if has any Waypoint proxy
 			if !isWaypoint && pod.AmbientEnabled() && criteria.IncludeWaypoints {

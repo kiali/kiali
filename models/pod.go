@@ -36,6 +36,10 @@ type Pod struct {
 	ProxyStatus         *ProxyStatus      `json:"proxyStatus"`
 	ServiceAccountName  string            `json:"serviceAccountName"`
 
+	// ProxyVersion compares the proxy's reported Istio version with its serving control plane.
+	// Set only for pods with an Istio proxy (sidecar or waypoint).
+	ProxyVersion *ProxyVersionComparison `json:"proxyVersion,omitempty"`
+
 	// Used by Troubleshooting when the pod phase alone does not identify a crash.
 	ContainerFailures []ContainerFailure `json:"-"`
 }
