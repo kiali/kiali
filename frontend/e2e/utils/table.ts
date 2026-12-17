@@ -285,6 +285,7 @@ export const expectMtlsTooltipOnRow = async (page: Page, rowText: string, text: 
 export const expectOnlyHealthyInTable = async (page: Page): Promise<void> => {
   const icons = page.locator('tbody td[data-label="Health"] span.pf-v6-c-icon');
   await expect(icons.first()).toBeVisible();
+  await expect(icons.first()).toHaveClass(/icon-healthy/);
   await expect(
     page.locator('tbody td[data-label="Health"] span[class*="icon-"]:not([class*="icon-healthy"])')
   ).toHaveCount(0);

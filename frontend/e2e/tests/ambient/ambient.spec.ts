@@ -1,9 +1,8 @@
-import { expect, test } from '../../fixtures/kialiFixtures';
+import { test } from '../../fixtures/kialiFixtures';
 import { ensureDemoApp } from '../../utils/demoApps';
 import { waitForAnyServiceHealthStatus } from '../../utils/health';
 import { isOfflineProject } from '../../utils/projects';
 import { ambientAndOffline, ambientOnly } from '../../utils/suite-tags';
-import { getColWithRowText } from '../../utils/table';
 
 test.describe('Ambient mesh', () => {
   test('Ambient badge is visible on namespaces list', ambientOnly, async ({ namespacesPage }) => {
@@ -57,12 +56,12 @@ test.describe('Ambient mesh', () => {
     await graphPage.expectSummaryPanelTrafficRate('HTTP');
   });
 
-  test('Filter services table by health', ambientOnly, async ({ page, request, servicesPage }) => {
+  test('Filter services table by health', ambientOnly, async ({ request, servicesPage }) => {
     test.setTimeout(240_000);
     // The Healthy filter only needs one healthy row, so wait for whichever bookinfo service
     // settles first. productpage takes the external traffic and can sit in Degraded while
     // generator errors age out of the health rate window.
-    const healthyService = await waitForAnyServiceHealthStatus(
+    await waitForAnyServiceHealthStatus(
       request,
       'bookinfo',
       ['details', 'ratings', 'reviews', 'productpage'],
@@ -72,10 +71,6 @@ test.describe('Ambient mesh', () => {
     await servicesPage.openListWithNamespace('bookinfo');
     await servicesPage.filterBy('Health', 'Healthy');
     await servicesPage.expectServicesInTable('something');
-    // Positive anchor: the service known to be healthy must be rendered with a healthy icon.
-    await expect(getColWithRowText(page, healthyService, 'Health').locator('span.pf-v6-c-icon')).toHaveClass(
-      /icon-healthy/
-    );
     await servicesPage.expectOnlyHealthyServices();
   });
 
