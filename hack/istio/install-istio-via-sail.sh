@@ -181,6 +181,11 @@ spec:
 EOF
 )
 
+# Override the former registry embedded in this Sail chart.
+if [ "${SAIL_CHART_VERSION}" == "1.26.3" ]; then
+  ISTIO_YAML=$(yq '.spec.values.global.hub = "docker.io/istio"' <<< "$ISTIO_YAML")
+fi
+
 if [ -n "${PATCH_FILE}" ]; then
   base_yaml=$(mktemp)
   echo "$ISTIO_YAML" > "$base_yaml"
