@@ -1095,3 +1095,76 @@ func TestGetStatusControlPlaneExemptionIsClusterScoped(t *testing.T) {
 	assert.True(componentNames["gw-configured"], "the configured component namespace is a global exemption and must be kept")
 	assert.False(componentNames["gw-tenant-collision"], "a tenant gateway in another cluster's same-named namespace must not be exempted")
 }
+
+func TestProbeAddonHealthy(t *testing.T) {
+	assert := assert.New(t)
+
+	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer healthy.Close()
+
+	conf := config.NewConfig()
+	conf.ExternalServices.Prometheus.Enabled = true
+	conf.ExternalServices.Prometheus.HealthCheckUrl = healthy.URL
+
+	iss := &IstioStatusService{conf: conf}
+	health, errMsg := iss.ProbeAddon(context.Background(), "east", "prometheus")
+	assert.Equal(kubernetes.ComponentHealthy, health)
+	assert.Empty(errMsg)
+}
+
+func TestProbeAddonUnreachable(t *testing.T) {
+	assert := assert.New(t)
+
+	unreachable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer unreachable.Close()
+
+	conf := config.NewConfig()
+	conf.ExternalServices.Grafana.Enabled = true
+	conf.ExternalServices.Grafana.HealthCheckUrl = unreachable.URL
+
+	iss := &IstioStatusService{conf: conf}
+	health, errMsg := iss.ProbeAddon(context.Background(), "east", "grafana")
+	assert.Equal(kubernetes.ComponentUnreachable, health)
+	assert.Contains(errMsg, "returned status 503")
+}
+
+func TestProbeAddonPromHealthCheckURLFallback(t *testing.T) {
+	assert := assert.New(t)
+
+	var probedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		probedPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	conf := config.NewConfig()
+	conf.ExternalServices.Prometheus.Enabled = true
+	conf.ExternalServices.Prometheus.URL = server.URL
+
+	iss := &IstioStatusService{conf: conf}
+	health, errMsg := iss.ProbeAddon(context.Background(), "east", "prometheus")
+	assert.Equal(kubernetes.ComponentHealthy, health)
+	assert.Empty(errMsg)
+	assert.Equal("/-/healthy", probedPath)
+}
+
+func TestProbeAddonDisabledAndUnknown(t *testing.T) {
+	assert := assert.New(t)
+
+	conf := config.NewConfig()
+	conf.ExternalServices.Grafana.Enabled = false
+
+	iss := &IstioStatusService{conf: conf}
+	health, errMsg := iss.ProbeAddon(context.Background(), "east", "grafana")
+	assert.Equal("Unknown", health)
+	assert.Contains(errMsg, "grafana is disabled")
+
+	health, errMsg = iss.ProbeAddon(context.Background(), "east", "unknown-addon")
+	assert.Equal("Unknown", health)
+	assert.Contains(errMsg, "unknown observability addon")
+}

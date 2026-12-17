@@ -21,6 +21,7 @@ This directory contains the Model Context Protocol (MCP) tools that enable the K
   - [manage_istio_config_read](#11-manage_istio_config_read)
   - [manage_istio_config](#12-manage_istio_config)
   - [troubleshooting](#13-troubleshooting)
+  - [get_troubleshooting_snapshot](#14-get_troubleshooting_snapshot)
 - [Tool Definitions (YAML)](#tool-definitions-yaml)
 - [Tool Execution Flow](#tool-execution-flow)
   - [ExcludedToolNames](#excludedtoolnames)
@@ -350,6 +351,42 @@ The Kiali UI calls this through `POST /api/ai/troubleshooting`. An empty body ru
 
 ---
 
+### 14. `get_troubleshooting_snapshot`
+
+Returns one time-scoped troubleshooting snapshot for a workload, service, External Service, or observability stack component (Prometheus, Grafana, Perses, Tempo/Jaeger). The tool calls Kiali's internal business, graph, tracing, and log services directly, aggregating Kiali workload/service health, Istio config validations related to the target, pod logs summarized to error and warning lines, pod CPU/memory vs requests/limits, Istio metrics, namespace traffic topology, and distributed traces. Health, metrics, topology, and pod performance require Prometheus when enabled; traces are omitted when tracing is disabled. Validations use Kiali's validation cache and do not require Prometheus. This is the preferred first tool for workload and service diagnostics.
+
+External Services (ServiceEntry-backed services, addressed by any of their hosts) have no pods of their own: logs and pod performance are skipped with an explanatory reason, and the snapshot includes the backing ServiceEntry definition (`target.serviceEntry`: hosts, location, resolution). Because external destinations have no sidecar reporting telemetry, metrics default to `reporter=source` for these targets unless overridden.
+
+When the target resolves to a configured observability integration (its `name.namespace` or host matches one of the `external_services` URLs), the snapshot also includes an `observabilityStack` section with a live reachability health check of the integration, plus its configured URLs. If the integration has no in-cluster resource (pure external URL), the target kind is `observabilityService` and mesh sources are skipped; when the component also runs in the cluster, the regular service diagnostics (logs, pod performance, etc.) apply on top.
+
+**Parameters**:
+- `namespace` (string, required): Namespace of the target.
+- `since` (string, optional): Start of an explicit window, in RFC3339 format. Omit both `since` and `to` to use `durationSeconds`.
+- `to` (string, optional): End of an explicit window, in RFC3339 format. Omit both `since` and `to` to use `durationSeconds`.
+- `durationSeconds` (integer, optional): Length of a current window ending now. Defaults to `900`.
+- `workloadName` (string, optional): Target workload. Provide exactly one of `workloadName` or `serviceName`.
+- `serviceName` (string, optional): Target service. Can be a Kubernetes service, an External Service (any host of a ServiceEntry in the namespace), or an observability stack component (e.g. the Prometheus service). Provide exactly one of `workloadName` or `serviceName`.
+- `clusterName` (string, optional): Cluster name.
+- `direction` (string, optional): Metrics traffic direction. `"inbound"` or `"outbound"`. Default: `"outbound"` for workload targets, `"inbound"` for service targets.
+- `graphType` (string, optional): `"versionedApp"` (default), `"app"`, `"service"`, or `"workload"`. The graph is trimmed to the target and its immediate neighbors (capped at 40 nodes) so a busy namespace does not dominate the response.
+- `includeHealth`, `includeValidations`, `includeLogs`, `includeMetrics`, `includeGraph`, `includePodPerformance`, `includeTraces` (boolean, optional): Source selectors. All default to `true`.
+- `maxLogPods` (integer, optional): Bound for high-cardinality targets; caps both log and pod performance collection. Default is `3`.
+- `reporter` (string, optional): Metrics reporter. Default: `"source"` for workload targets, `"destination"` for service targets.
+
+**Returns**: A structured snapshot with `target`, per-source status, and the collected data.
+
+**Example**:
+```json
+{
+  "namespace": "bookinfo",
+  "serviceName": "productpage",
+  "since": "2026-01-01T10:00:00Z",
+  "to": "2026-01-01T11:00:00Z"
+}
+```
+
+---
+
 ## ArgoCD RBAC Setup
 
 To use the `argoapp` resource type in `list_or_get_resources`, the Kiali Service Account needs read access to ArgoCD Application CRDs. Create a `ClusterRole` and `ClusterRoleBinding` (or namespace-scoped `Role`/`RoleBinding` if ArgoCD applications are limited to specific namespaces):
@@ -439,6 +476,7 @@ The AI model calls tools based on user queries:
 - Resource metrics → `get_metrics`
 - CPU/memory analysis → `get_pod_performance`
 - Distributed traces (list) → `list_traces`; drill-down by id → `get_trace_details`
+- Time-scoped incident troubleshooting → `get_troubleshooting_snapshot`
 - List/detail resources → `list_or_get_resources`
 - List accessible clusters → `list_clusters`
 - List/get Istio config → `manage_istio_config_read`

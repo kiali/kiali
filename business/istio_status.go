@@ -2,6 +2,7 @@ package business
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -650,6 +651,15 @@ func (iss *IstioStatusService) getAddonStatus(cluster string, name string, enabl
 		return
 	}
 
+	status, _ := iss.probeAddon(cluster, name, isCore, auth, url, healthCheckUrl)
+	staChan <- kubernetes.IstioComponentStatus{status}
+}
+
+// probeAddon performs a single live addon reachability check and returns the
+// resulting component status plus a message describing the failure (empty when
+// the addon is healthy). It is the synchronous core shared by the mesh status
+// fan-out and by ProbeAddon.
+func (iss *IstioStatusService) probeAddon(cluster string, name string, isCore bool, auth *config.Auth, url string, healthCheckUrl string) (kubernetes.ComponentStatus, string) {
 	// Take the alternative health check url if present
 	if healthCheckUrl != "" {
 		url = healthCheckUrl
@@ -662,19 +672,70 @@ func (iss *IstioStatusService) getAddonStatus(cluster string, name string, enabl
 	status := kubernetes.ComponentHealthy
 	// Call the addOn service endpoint to find out whether is reachable or not
 	_, statusCode, _, err := httputil.HttpGet(url, auth, 10*time.Second, nil, nil, iss.conf)
-	if err != nil || statusCode > 399 {
+	var errMsg string
+	if err != nil {
 		log.Tracef("addon health check failed: name=[%v], url=[%v], code=[%v]", name, url, statusCode)
 		status = kubernetes.ComponentUnreachable
+		errMsg = fmt.Sprintf("%s health check failed at %s: %v", name, url, err)
+	} else if statusCode > 399 {
+		log.Tracef("addon health check failed: name=[%v], url=[%v], code=[%v]", name, url, statusCode)
+		status = kubernetes.ComponentUnreachable
+		errMsg = fmt.Sprintf("%s health check at %s returned status %d", name, url, statusCode)
 	}
 
-	staChan <- kubernetes.IstioComponentStatus{
-		kubernetes.ComponentStatus{
-			Cluster: cluster,
-			Name:    name,
-			Status:  status,
-			IsCore:  isCore,
-		},
+	return kubernetes.ComponentStatus{
+		Cluster: cluster,
+		Name:    name,
+		Status:  status,
+		IsCore:  isCore,
+	}, errMsg
+}
+
+// ProbeAddon performs a live reachability check of one configured observability
+// addon ("prometheus", "grafana", "perses", or "tracing") in the given cluster,
+// bypassing the cached mesh component status that the UI shows: the cached
+// status can report Healthy long after the addon went down, which is not
+// acceptable for diagnostics. Returns the addon status ("Healthy" or
+// "Unreachable", or "Unknown" when the addon is disabled or unknown) and a
+// message describing the failure when it is not healthy.
+func (iss *IstioStatusService) ProbeAddon(ctx context.Context, cluster, name string) (string, string) {
+	extServices := iss.conf.ExternalServices
+
+	var status kubernetes.ComponentStatus
+	var errMsg string
+	switch name {
+	case "prometheus":
+		prom := extServices.Prometheus
+		if !prom.Enabled {
+			return "Unknown", fmt.Sprintf("%s is disabled", name)
+		}
+		healthCheckURL := prom.HealthCheckUrl
+		if healthCheckURL == "" {
+			// https://github.com/kiali/kiali/issues/6966 - use the well-known Prom healthy endpoint
+			healthCheckURL = prom.URL + "/-/healthy"
+		}
+		status, errMsg = iss.probeAddon(cluster, name, prom.IsCore, &prom.Auth, prom.URL, healthCheckURL)
+	case "grafana":
+		grafana := extServices.Grafana
+		if !grafana.Enabled {
+			return "Unknown", fmt.Sprintf("%s is disabled", name)
+		}
+		status, errMsg = iss.probeAddon(cluster, name, grafana.IsCore, &grafana.Auth, grafana.InternalURL, grafana.HealthCheckUrl)
+	case "perses":
+		perses := extServices.Perses
+		if !perses.Enabled {
+			return "Unknown", fmt.Sprintf("%s is disabled", name)
+		}
+		status, errMsg = iss.probeAddon(cluster, name, perses.IsCore, &perses.Auth, perses.InternalURL, perses.HealthCheckUrl)
+	case "tracing":
+		if !extServices.Tracing.Enabled {
+			return "Unknown", fmt.Sprintf("%s is disabled", name)
+		}
+		status, errMsg = iss.probeTracing(ctx, cluster, name, extServices.Tracing.IsCore)
+	default:
+		return "Unknown", fmt.Sprintf("unknown observability addon %q", name)
 	}
+	return status.Status, errMsg
 }
 
 func (iss *IstioStatusService) getTracingStatus(ctx context.Context, cluster string, name string, enabled bool, isCore bool, staChan chan<- kubernetes.IstioComponentStatus, wg *sync.WaitGroup) {
@@ -684,20 +745,31 @@ func (iss *IstioStatusService) getTracingStatus(ctx context.Context, cluster str
 		return
 	}
 
-	status := kubernetes.ComponentHealthy
+	status, _ := iss.probeTracing(ctx, cluster, name, isCore)
+	staChan <- kubernetes.IstioComponentStatus{status}
+}
 
+// probeTracing is the synchronous tracing reachability check shared by the mesh
+// status fan-out and ProbeAddon.
+func (iss *IstioStatusService) probeTracing(ctx context.Context, cluster string, name string, isCore bool) (kubernetes.ComponentStatus, string) {
 	accessible, err := iss.tracing.GetStatus(ctx)
 	if !accessible {
 		log.Errorf("Error fetching availability of the tracing service: %v", err)
-		status = kubernetes.ComponentUnreachable
-	}
-
-	staChan <- kubernetes.IstioComponentStatus{
-		kubernetes.ComponentStatus{
+		errMsg := fmt.Sprintf("%s is not accessible", name)
+		if err != nil {
+			errMsg = fmt.Sprintf("%s health check failed: %v", name, err)
+		}
+		return kubernetes.ComponentStatus{
 			Cluster: cluster,
 			Name:    name,
-			Status:  status,
+			Status:  kubernetes.ComponentUnreachable,
 			IsCore:  isCore,
-		},
+		}, errMsg
 	}
+	return kubernetes.ComponentStatus{
+		Cluster: cluster,
+		Name:    name,
+		Status:  kubernetes.ComponentHealthy,
+		IsCore:  isCore,
+	}, ""
 }
