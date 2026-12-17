@@ -204,7 +204,7 @@
     "globals": "^17.8.0",
     "husky": "^9.1.7",
     "i18next-parser": "^9.4.0",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.3.0",
     "junit-report-merger": "^9.0.4",
     "mocha-junit-reporter": "^2.2.1",
     "msw": "^3.0.11",
