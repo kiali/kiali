@@ -186,6 +186,7 @@
     "typescript": "^5.9.0"
   },
   "resolutions": {
+    "@remix-run/router@npm:1.23.2": "patch:@remix-run/router@npm%3A1.23.2#~/.yarn/patches/@remix-run-router-npm-1.23.2-2a27837809.patch",
     "dompurify": "^3.4.13",
     "esbuild": "^0.25.2",
     "fflate": "^0.8.3",
