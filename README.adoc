@@ -494,7 +494,7 @@ spec:
 
 === Frontend development guidelines
 
-Frontend development guidelines (styles, i18n, etc.) can be found link:./frontend/README.adoc#developing[here]
+Frontend development guidelines (styles, i18n, etc.) can be found link:./frontend/README.adoc#developing[here]. To analyze production bundle size locally or understand CI bundle diff comments, see link:./frontend/README.adoc#_bundle_analysis_rsdoctor[bundle analysis (Rsdoctor)] in the frontend README.
 
 === Upgrading Go
 
