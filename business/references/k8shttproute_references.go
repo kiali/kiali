@@ -1,6 +1,8 @@
 package references
 
 import (
+	api_v1beta1 "istio.io/api/type/v1beta1"
+	security_v1 "istio.io/client-go/pkg/apis/security/v1"
 	k8s_inference_v1 "sigs.k8s.io/gateway-api-inference-extension/api/v1"
 	k8s_networking_v1 "sigs.k8s.io/gateway-api/apis/v1"
 	k8s_networking_v1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
@@ -12,12 +14,13 @@ import (
 )
 
 type K8sHTTPRouteReferences struct {
-	Conf               *config.Config
-	IdentityDomain     string
-	K8sHTTPRoutes      []*k8s_networking_v1.HTTPRoute
-	K8sInferencePools  []*k8s_inference_v1.InferencePool
-	K8sReferenceGrants []*k8s_networking_v1beta1.ReferenceGrant
-	Namespaces         []string
+	AuthorizationPolicies []*security_v1.AuthorizationPolicy
+	Conf                  *config.Config
+	IdentityDomain        string
+	K8sHTTPRoutes         []*k8s_networking_v1.HTTPRoute
+	K8sInferencePools     []*k8s_inference_v1.InferencePool
+	K8sReferenceGrants    []*k8s_networking_v1beta1.ReferenceGrant
+	Namespaces            []string
 }
 
 func (n K8sHTTPRouteReferences) References() models.IstioReferencesMap {
@@ -28,9 +31,40 @@ func (n K8sHTTPRouteReferences) References() models.IstioReferencesMap {
 		references := &models.IstioReferences{}
 		references.ServiceReferences = n.getServiceReferences(rt)
 		references.ObjectReferences = n.getConfigReferences(rt)
+		references.ObjectReferences = append(references.ObjectReferences, n.getAuthorizationPolicyReferences(rt)...)
 		result.MergeReferencesMap(models.IstioReferencesMap{key: references})
 	}
 
+	return result
+}
+
+// getAuthorizationPolicyReferences returns the AuthorizationPolicies that attach
+// to the HTTPRoute via targetRef(s) (Istio 1.32+ ingress policy attachment).
+func (n K8sHTTPRouteReferences) getAuthorizationPolicyReferences(rt *k8s_networking_v1.HTTPRoute) []models.IstioReference {
+	result := make([]models.IstioReference, 0)
+	for _, ap := range n.AuthorizationPolicies {
+		// HTTPRoute attachment requires the policy to be in the route's namespace.
+		if ap.Namespace != rt.Namespace {
+			continue
+		}
+		spec := &ap.Spec
+		refs := make([]*api_v1beta1.PolicyTargetReference, 0, len(spec.TargetRefs)+1)
+		if spec.TargetRef != nil {
+			refs = append(refs, spec.TargetRef)
+		}
+		refs = append(refs, spec.TargetRefs...)
+		for _, ref := range refs {
+			if ref == nil {
+				continue
+			}
+			// Istio rejects any explicit targetRef namespace; only unset namespace attaches.
+			if ref.Kind == kubernetes.K8sHTTPRoutes.Kind && ref.Group == kubernetes.K8sHTTPRoutes.Group &&
+				ref.Name == rt.Name && ref.Namespace == "" {
+				result = append(result, models.IstioReference{Name: ap.Name, Namespace: ap.Namespace, ObjectGVK: kubernetes.AuthorizationPolicies})
+				break
+			}
+		}
+	}
 	return result
 }
 
