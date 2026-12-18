@@ -31,6 +31,7 @@ import { SimpleTable } from 'components/Table/SimpleTable';
 import { infoStyle } from 'styles/IconStyle';
 import { INJECTION_LABEL_REV } from 'config/ServerConfig';
 import { useKialiTranslation } from 'utils/I18nUtils';
+import { controlPlaneVersionText, proxyVersionComparisonText } from 'utils/ProxyVersionUtils';
 
 type WorkloadPodsProps = {
   namespace: string;
@@ -154,6 +155,31 @@ export const WorkloadPods: React.FC<WorkloadPodsProps> = (props: WorkloadPodsPro
           </DescriptionListDescription>
         </DescriptionListGroup>
 
+        {pod.proxyVersion && (
+          <>
+            <DescriptionListGroup>
+              <DescriptionListTerm>{t('Istio Proxy Version')}</DescriptionListTerm>
+              <DescriptionListDescription data-test="proxy-version">
+                {pod.proxyVersion.proxyVersion || t('Unknown')}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+
+            <DescriptionListGroup>
+              <DescriptionListTerm>{t('Control Plane Version')}</DescriptionListTerm>
+              <DescriptionListDescription data-test="control-plane-version">
+                {controlPlaneVersionText(pod.proxyVersion)}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+
+            <DescriptionListGroup>
+              <DescriptionListTerm>{t('Version Comparison')}</DescriptionListTerm>
+              <DescriptionListDescription data-test="proxy-version-comparison">
+                {proxyVersionComparisonText(pod.proxyVersion)}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+          </>
+        )}
+
         <DescriptionListGroup>
           <DescriptionListTerm data-test="protocol">Protocol</DescriptionListTerm>
           <DescriptionListDescription data-test="protocol-value">
@@ -202,7 +228,7 @@ export const WorkloadPods: React.FC<WorkloadPodsProps> = (props: WorkloadPodsPro
           <span className={podNameStyle}>{pod.annotations?.[INJECTION_LABEL_REV] ?? 'N/A'}</span>
         </Tooltip>,
 
-        <PodStatus proxyStatus={pod.proxyStatus} checks={validation.checks} />
+        <PodStatus proxyStatus={pod.proxyStatus} proxyVersion={pod.proxyVersion} checks={validation.checks} />
       ]
     };
   });

@@ -240,25 +240,6 @@ func TestControlPlaneProblems_UsesScopedNodeHealth(t *testing.T) {
 	assert.Empty(t, mesh[0].Cluster)
 }
 
-func TestProxyComparisonVersion_RequiresAgreementAcrossIstiods(t *testing.T) {
-	summary := get_mesh_status.MeshSummaryFormatted{
-		Components: get_mesh_status.MeshSummaryComponents{
-			ControlPlane: get_mesh_status.MeshSummaryControlPlane{
-				Nodes: []get_mesh_status.MeshSummaryControlPlaneNode{
-					{Cluster: "east", Version: "v1.29.0"},
-					{Cluster: "west", Version: "1.29.0-vendor"},
-					{Cluster: "west"},
-				},
-			},
-		},
-		Environment: get_mesh_status.MeshSummaryEnvironment{IstioVersion: "1.29.0-vendor"},
-	}
-	assert.Equal(t, "1.29.0-vendor", proxyComparisonVersion(summary))
-
-	summary.Components.ControlPlane.Nodes[0].Version = "1.28.0"
-	assert.Empty(t, proxyComparisonVersion(summary))
-}
-
 func TestGenerateSuggestions(t *testing.T) {
 	prompt, actions := generateSuggestions("Grafana", "status is Unreachable")
 	assert.Equal(t, "Analyze why Grafana is reporting: 'status is Unreachable'. What are the potential root causes and how can I fix it?", prompt)

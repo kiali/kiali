@@ -34,6 +34,29 @@ func (in *ProxyStatusService) GetPodProxyStatus(cluster, ns, pod string, isSubsc
 	return castProxyStatus(in.kialiCache.GetPodProxyStatus(cluster, ns, pod), isSubscribed)
 }
 
+// GetPodProxyVersion compares the Istio version reported by the pod's proxy with the version of the
+// control plane serving it. It reads only the proxy status cache filled by the istiod poll.
+func (in *ProxyStatusService) GetPodProxyVersion(cluster, ns, pod string) *models.ProxyVersionComparison {
+	if !in.conf.ExternalServices.Istio.IstioAPIEnabled {
+		return models.UnknownProxyVersion(models.ProxyVersionReasonIstioAPIDisabled)
+	}
+	return proxyVersionComparison(in.kialiCache.GetPodProxyStatus(cluster, ns, pod))
+}
+
+func proxyVersionComparison(ps *kubernetes.ProxyStatus) *models.ProxyVersionComparison {
+	if ps == nil {
+		return models.UnknownProxyVersion(models.ProxyVersionReasonProxyNotConnected)
+	}
+	comparison := &models.ProxyVersionComparison{
+		ProxyVersion:         ps.IstioVersion,
+		ControlPlaneVersion:  ps.ControlPlane.Version,
+		ControlPlaneRevision: ps.ControlPlane.Revision,
+		ControlPlaneCluster:  ps.ControlPlane.Cluster,
+	}
+	comparison.State, comparison.Reason = models.CompareProxyVersions(ps.IstioVersion, ps.ControlPlane.Version)
+	return comparison
+}
+
 // castProxyStatus returns a status string depending on the proxyStatus and whether the proxy is subscribed
 // See https://github.com/istio/istio/pull/51638/files#diff-fded610aca2639111f0d6b42e18dfc1ce047126340a2d36bb976cfa4c575b984R8
 func castProxyStatus(ps *kubernetes.ProxyStatus, isSubscribed bool) *models.ProxyStatus {
@@ -46,6 +69,8 @@ func castProxyStatus(ps *kubernetes.ProxyStatus, isSubscribed bool) *models.Prox
 		EDS: xdsStatus(ps.EndpointSent, ps.EndpointAcked, isSubscribed),
 		LDS: xdsStatus(ps.ListenerSent, ps.ListenerAcked, isSubscribed),
 		RDS: xdsStatus(ps.RouteSent, ps.RouteAcked, isSubscribed),
+
+		IstioVersion: ps.IstioVersion,
 	}
 }
 

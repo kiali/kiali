@@ -248,6 +248,21 @@ type RBACDetails struct {
 type ProxyStatus struct {
 	Pilot string
 	SyncStatus
+
+	// ControlPlane identifies the control plane whose istiod reported this status.
+	// It is set by Kiali while scraping and is not part of the istiod response.
+	ControlPlane ProxyControlPlane `json:"-"`
+}
+
+// ProxyControlPlane is the control plane serving a proxy, as known at scrape time.
+type ProxyControlPlane struct {
+	// Cluster is the cluster where the reporting istiod runs.
+	Cluster string
+	// Revision is the revision of the reporting istiod.
+	Revision string
+	// Version is the Istio version of the reporting istiod. Empty when it is not known,
+	// for example while istiod replicas of the same revision run different images.
+	Version string
 }
 
 // SyncStatus is the synchronization status between Pilot and a given Envoy
