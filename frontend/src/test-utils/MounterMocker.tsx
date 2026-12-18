@@ -1,8 +1,8 @@
 import { render, waitFor } from '@testing-library/react';
-import * as API from '../Api';
+import * as API from 'services/Api';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
-import { store } from '../../store/ConfigStore';
+import { store } from 'store/ConfigStore';
 
 export class MounterMocker {
   private promises: Promise<void>[] = [];

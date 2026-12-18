@@ -1,8 +1,6 @@
-import axios from 'axios';
-import axiosMockAdapter from 'axios-mock-adapter';
+import * as API from '../Api';
 import { GraphDataSource, EMPTY_GRAPH_DATA } from '../GraphDataSource';
 import { DefaultTrafficRates, GraphType } from '../../types/Graph';
-import MockAdapter from 'axios-mock-adapter';
 
 const GRAPH_EMPTY_RESPONSE = {
   timestamp: 1581459185,
@@ -32,19 +30,8 @@ const FETCH_PARAMS = {
 };
 
 describe('GraphDataSource', () => {
-  let axiosMock: MockAdapter;
-
-  beforeAll(() => {
-    // Mock axios just to avoid any network trip.
-    axiosMock = new axiosMockAdapter(axios);
-  });
-
   afterEach(() => {
-    axiosMock.reset();
-  });
-
-  afterAll(() => {
-    axiosMock.restore();
+    rstest.restoreAllMocks();
   });
 
   it('has an initial well known state', () => {
@@ -58,8 +45,13 @@ describe('GraphDataSource', () => {
     expect(ds.graphTimestamp).toBe(0);
   });
 
-  it('informs data loading is starting', () => {
-    axiosMock.onGet('/api/namespaces/graph').reply(200, GRAPH_EMPTY_RESPONSE);
+  it('informs data loading is starting', async () => {
+    let resolveGraph!: (value: any) => void;
+    rstest.spyOn(API, 'getGraphElements').mockReturnValue(
+      new Promise<any>(resolve => {
+        resolveGraph = resolve;
+      })
+    );
     const ds = new GraphDataSource();
 
     const mockLoadStartCallback = rstest.fn();
@@ -69,14 +61,17 @@ describe('GraphDataSource', () => {
 
     expect(ds.isLoading).toBeTruthy();
     expect(mockLoadStartCallback).toHaveBeenCalledWith(true, FETCH_PARAMS);
+
+    resolveGraph({ data: GRAPH_EMPTY_RESPONSE });
+    await Promise.resolve();
   });
 
-  it('informs data loading succeeded', () => {
-    axiosMock.onGet('/api/namespaces/graph').reply(200, GRAPH_EMPTY_RESPONSE);
+  it('informs data loading succeeded', async () => {
+    rstest.spyOn(API, 'getGraphElements').mockResolvedValue({ data: GRAPH_EMPTY_RESPONSE } as any);
     const ds = new GraphDataSource();
 
-    return new Promise<void>(resolve => {
-      ds.on('fetchSuccess', (graphTimestamp, graphDuration, graphData, FETCH_PARAMS) => {
+    const successPromise = new Promise<void>(resolve => {
+      ds.on('fetchSuccess', (graphTimestamp, graphDuration, graphData, fetchParams) => {
         expect(ds.isLoading).toBeFalsy();
         expect(ds.isError).toBeFalsy();
         expect(ds.errorMessage).toBeFalsy();
@@ -87,20 +82,33 @@ describe('GraphDataSource', () => {
         expect(ds.graphTimestamp).toEqual(graphTimestamp);
         expect(ds.graphDuration).toEqual(graphDuration);
         expect(ds.graphData).toEqual(graphData);
-        expect(ds.fetchParameters).toEqual(FETCH_PARAMS);
+        expect(ds.fetchParameters).toEqual(fetchParams);
 
         resolve();
       });
-
-      ds.fetchGraphData(FETCH_PARAMS);
     });
+
+    ds.fetchGraphData(FETCH_PARAMS);
+    await successPromise;
   });
 
-  it('informs data loading failed', () => {
-    axiosMock.onGet('/api/namespaces/graph').reply(500, { error: 'foo bar', FETCH_PARAMS });
+  it('informs data loading failed', async () => {
+    rstest.spyOn(API, 'getGraphElements').mockRejectedValue({
+      config: { method: 'GET' },
+      message: 'Error in Response',
+      name: 'ApiError',
+      response: {
+        config: {},
+        data: { error: 'foo bar' },
+        headers: null,
+        status: 500,
+        statusText: 'Internal Server Error'
+      }
+    });
+
     const ds = new GraphDataSource();
 
-    return new Promise<void>(resolve => {
+    const errorPromise = new Promise<void>(resolve => {
       ds.on('fetchError', errorMsg => {
         expect(ds.isLoading).toBeFalsy();
         expect(ds.isError).toBeTruthy();
@@ -110,8 +118,9 @@ describe('GraphDataSource', () => {
 
         resolve();
       });
-
-      ds.fetchGraphData(FETCH_PARAMS);
     });
+
+    ds.fetchGraphData(FETCH_PARAMS);
+    await errorPromise;
   });
 });

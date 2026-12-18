@@ -1,4 +1,5 @@
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
+import { delay } from 'msw/utils/delay';
 import { getResponseDelay, shouldApiReturnEmpty, shouldApiTimeout } from '../scenarios';
 import {
   generateMockDashboard,

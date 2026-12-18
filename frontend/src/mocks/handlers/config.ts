@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { RunMode, type ServerConfig } from '../../types/ServerConfig';
 import { getScenarioConfig } from '../scenarios';
 import type { ChatAIConfig } from 'types/Chatbot';

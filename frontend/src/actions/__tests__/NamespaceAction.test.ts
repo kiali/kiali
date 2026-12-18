@@ -1,9 +1,8 @@
-import axios from 'axios';
-import axiosMockAdapter from 'axios-mock-adapter';
-import { createStore, applyMiddleware, Store } from 'redux';
+import { applyMiddleware, createStore, type Store } from 'redux';
+import * as Api from '../../services/Api';
 import { NamespaceActions } from '../NamespaceAction';
 import { NamespaceThunkActions } from '../NamespaceThunkActions';
-import { NamespaceState } from '../../store/Store';
+import type { NamespaceState } from '../../store/Store';
 import { NamespaceStateReducer, INITIAL_NAMESPACE_STATE } from '../../reducers/NamespaceState';
 
 const reduxThunkModule = require('redux-thunk');
@@ -25,6 +24,7 @@ describe('NamespaceActions', () => {
   const RealDate = Date;
 
   afterEach(() => {
+    rstest.restoreAllMocks();
     global.Date = RealDate;
   });
 
@@ -50,25 +50,27 @@ describe('NamespaceActions', () => {
   });
 
   it('should success if api request success', async () => {
-    const axiosMock = new axiosMockAdapter(axios);
-    axiosMock.onGet('/api/namespaces').reply(200, [{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
+    const getNamespacesSpy = rstest.spyOn(Api, 'getNamespaces').mockResolvedValue({
+      data: [{ name: 'a' }, { name: 'b' }, { name: 'c' }]
+    } as any);
 
     const store = createTestStore();
     await store.dispatch(NamespaceThunkActions.asyncFetchNamespaces() as any);
 
     const state = store.getState().namespaces;
+    expect(getNamespacesSpy).toHaveBeenCalledTimes(1);
     expect(state.isFetching).toBe(false);
     expect(state.items).toEqual([{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
   });
 
   it('should fail if api request fails', async () => {
-    const axiosMock = new axiosMockAdapter(axios);
-    axiosMock.onGet('/api/namespaces').reply(404);
+    const getNamespacesSpy = rstest.spyOn(Api, 'getNamespaces').mockRejectedValue(new Error('network error'));
 
     const store = createTestStore();
     await store.dispatch(NamespaceThunkActions.asyncFetchNamespaces() as any);
 
     const state = store.getState().namespaces;
+    expect(getNamespacesSpy).toHaveBeenCalledTimes(1);
     expect(state.isFetching).toBe(false);
     expect(state.items).toEqual([]);
   });

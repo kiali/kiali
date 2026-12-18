@@ -1,5 +1,5 @@
-import { http, HttpResponse } from 'msw';
-import { ChatRequest, ChatResponse } from '../../../types/Chatbot';
+import { http, HttpResponse } from 'msw/http';
+import type { ChatRequest, ChatResponse } from '../../../types/Chatbot';
 import { conversationEntries } from './conversations';
 
 const buildDefaultResponse = (chatRequest: ChatRequest, provider: string, model: string): ChatResponse => {

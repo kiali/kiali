@@ -1,12 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
+import * as API from '../../../services/Api';
 import type { WorkloadPodLogsProps } from '../WorkloadPodLogs';
 import { WorkloadPodLogsComponent } from '../WorkloadPodLogs';
 import { store } from '../../../store/ConfigStore';
-import axios from 'axios';
-import axiosMockAdapter from 'axios-mock-adapter';
-import type MockAdapter from 'axios-mock-adapter';
 
 const defaultProps = (): WorkloadPodLogsProps => ({
   colorScheme: '',
@@ -33,35 +31,26 @@ const defaultProps = (): WorkloadPodLogsProps => ({
 });
 
 describe('WorkloadPodLogsComponent', () => {
-  let axiosMock: MockAdapter;
-
-  beforeAll(() => {
-    axiosMock = new axiosMockAdapter(axios);
-  });
-
-  afterAll(() => {
-    axiosMock.restore();
+  beforeEach(() => {
+    rstest.spyOn(API, 'getPodLogs').mockResolvedValue({ data: {} } as any);
+    rstest.spyOn(API, 'getWorkloadSpans').mockResolvedValue({ data: [] } as any);
   });
 
   afterEach(() => {
-    rstest.clearAllMocks();
-    axiosMock.reset();
+    rstest.restoreAllMocks();
   });
 
   it('renders', () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
-
     const { container } = render(
       <Provider store={store}>
         <WorkloadPodLogsComponent {...defaultProps()} />
       </Provider>
     );
     expect(container).toBeTruthy();
+    expect(API.getPodLogs).toHaveBeenCalled();
   });
 
   it('renders a kebab toggle dropdown', () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
-
     render(
       <Provider store={store}>
         <WorkloadPodLogsComponent {...defaultProps()} />
@@ -72,7 +61,6 @@ describe('WorkloadPodLogsComponent', () => {
   });
 
   it('renders a log level action in the kebab', async () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
     const user = userEvent.setup();
 
     render(
@@ -85,7 +73,6 @@ describe('WorkloadPodLogsComponent', () => {
   });
 
   it('does not render log level actions in the kebab when proxy not present', async () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
     const user = userEvent.setup();
 
     const props = defaultProps();
@@ -100,11 +87,9 @@ describe('WorkloadPodLogsComponent', () => {
   });
 
   it('calls set log level when action selected', async () => {
-    axiosMock.onGet('api/namespaces/namespace/pods/testingpod/logs').reply(200, {});
     const user = userEvent.setup();
 
-    const api = require('../../../services/Api');
-    const spy = rstest.spyOn(api, 'setPodEnvoyProxyLogLevel');
+    const spy = rstest.spyOn(API, 'setPodEnvoyProxyLogLevel').mockResolvedValue({ data: {} } as any);
 
     render(
       <Provider store={store}>

@@ -1,5 +1,6 @@
-import { http, HttpResponse } from 'msw';
-import { AuthInfo, AuthStrategy } from '../../types/Auth';
+import { http, HttpResponse } from 'msw/http';
+import type { AuthInfo } from '../../types/Auth';
+import { AuthStrategy } from '../../types/Auth';
 import { getScenarioConfig } from '../scenarios';
 
 // Generate cluster info from scenario - called dynamically

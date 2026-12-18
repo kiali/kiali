@@ -2,11 +2,12 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { Mock } from '@rstest/core';
 import { Provider } from 'react-redux';
-import { Link, MemoryRouter, RouterProvider } from 'react-router';
+import { Link, MemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { createStore, type Store } from 'redux';
 
 import type { KialiAppAction } from 'actions/KialiAppAction';
-import { router, setRouter, URLParam } from 'app/History';
+import { navigateApp, router, setRouter, URLParam } from 'app/History';
 import { FilterSelected } from 'components/Filters/StatefulFilters';
 import { Paths } from 'config/Paths';
 import { serverConfig, setServerConfig } from 'config/ServerConfig';
@@ -127,6 +128,8 @@ const renderListPage = (
   hideRules: TroubleshootingHideRules = emptyTroubleshootingHideRules(),
   initialEntry = '/troubleshooting'
 ): ReturnType<typeof render> & { store: Store<TestState, KialiAppAction> } => {
+  setRouter([{ path: '*', element: <></> }], '/');
+  void navigateApp(initialEntry, { replace: true });
   const store = createStore(testReducer, testState(hideRules));
   return {
     store,
@@ -145,10 +148,12 @@ describe('TroubleshootingListPage', () => {
     rstest.clearAllMocks();
     sessionStorage.clear();
     FilterSelected.resetFilters(Paths.TROUBLESHOOTING);
+    setRouter([{ path: '/', element: <></> }], '/');
   });
 
   afterEach(() => {
     setServerConfig(originalServerConfig);
+    setRouter([{ path: '/', element: <></> }], '/');
   });
 
   it('loads flat problems and fetches again when refresh is triggered', async () => {
@@ -235,7 +240,7 @@ describe('TroubleshootingListPage', () => {
       expect(await screen.findByText(productpage)).toBeInTheDocument();
       expect(screen.getByText(ratings)).toBeInTheDocument();
     } finally {
-      setRouter([{ element: <></> }]);
+      setRouter([{ path: '/', element: <></> }], '/');
     }
   });
 
@@ -291,7 +296,7 @@ describe('TroubleshootingListPage', () => {
       expect(screen.queryByText(productpage)).not.toBeInTheDocument();
     } finally {
       translation.mockRestore();
-      setRouter([{ element: <></> }]);
+      setRouter([{ path: '/', element: <></> }], '/');
     }
   });
 
@@ -542,7 +547,7 @@ describe('TroubleshootingListPage', () => {
         false
       );
     } finally {
-      setRouter([{ element: <></> }]);
+      setRouter([{ path: '/', element: <></> }], '/');
     }
   });
 
