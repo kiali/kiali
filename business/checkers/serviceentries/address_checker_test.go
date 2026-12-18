@@ -44,7 +44,8 @@ func TestAddressCheckerWarnsOnCatchAllAddresses(t *testing.T) {
 		vals := ac.Check()
 		assert.Len(vals, 1, "expected a validation for address %s", address)
 		for _, validation := range vals {
-			assert.False(validation.Valid)
+			// KIA1213 is warning severity: the ServiceEntry stays valid.
+			assert.True(validation.Valid)
 			assert.Len(validation.Checks, 1)
 			check := validation.Checks[0]
 			assert.Equal(models.WarningSeverity, check.Severity)

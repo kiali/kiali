@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	security_api "istio.io/api/security/v1"
+	api_v1beta1 "istio.io/api/type/v1beta1"
 	security_v1 "istio.io/client-go/pkg/apis/security/v1"
 
+	"github.com/kiali/kiali/business/checkers/ambient"
 	"github.com/kiali/kiali/business/checkers/common"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/models"
@@ -16,7 +18,11 @@ type RequestAuthenticationChecker struct {
 	AuthorizationPolicies  []*security_v1.AuthorizationPolicy
 	Cluster                string
 	RequestAuthentications []*security_v1.RequestAuthentication
-	WorkloadsPerNamespace  map[string]models.Workloads
+	// SupportsJwtRulePresence indicates the cluster's Istio understands
+	// jwtRule.presence (Istio 1.32+). KIA1118 is skipped otherwise: suggesting
+	// presence: REQUIRED on an older mesh would produce config istiod rejects.
+	SupportsJwtRulePresence bool
+	WorkloadsPerNamespace   map[string]models.Workloads
 }
 
 func (m RequestAuthenticationChecker) Check() models.IstioValidations {
@@ -28,7 +34,9 @@ func (m RequestAuthenticationChecker) Check() models.IstioValidations {
 		validations.MergeValidations(m.runChecks(peerAuthn))
 	}
 
-	validations.MergeValidations(m.checkJwtRulePresence())
+	if m.SupportsJwtRulePresence {
+		validations.MergeValidations(m.checkJwtRulePresence())
+	}
 
 	return validations
 }
@@ -79,7 +87,21 @@ func (m RequestAuthenticationChecker) checkJwtRulePresence() models.IstioValidat
 		}
 		authzUsesJwt := false
 		for _, ap := range m.AuthorizationPolicies {
-			if ap.Namespace == ra.Namespace && authzPolicyUsesJwtIdentity(&ap.Spec) {
+			if ap.Namespace != ra.Namespace || !authzPolicyUsesJwtIdentity(&ap.Spec) {
+				continue
+			}
+			// Ingress-attached policies (HTTPRoute targetRefs only, Istio 1.32+)
+			// are enforced at the gateway and never apply to the workloads the
+			// RequestAuthentication protects.
+			if ambient.AuthorizationPolicyHasOnlyHTTPRouteTargetRefs(&ap.Spec) {
+				continue
+			}
+			// Policies attached via targetRefs only (no workload selector)
+			// apply to specific resources, not to the namespace's workloads.
+			if ap.Spec.Selector == nil && (ap.Spec.TargetRef != nil || len(ap.Spec.TargetRefs) > 0) {
+				continue
+			}
+			if selectorsOverlap(ra.Spec.Selector, ap.Spec.Selector) {
 				authzUsesJwt = true
 				break
 			}
@@ -99,12 +121,29 @@ func (m RequestAuthenticationChecker) checkJwtRulePresence() models.IstioValidat
 			}
 		}
 		if added {
-			validation.Valid = false
+			// KIA1118 is warning severity: keep Valid true, like the other
+			// warning-only checkers (e.g. ServiceEntry multimatch).
 			validations.MergeValidations(models.IstioValidations{key: validation})
 		}
 	}
 
 	return validations
+}
+
+// selectorsOverlap reports whether two workload selectors can select a common
+// workload: a nil selector means namespace-wide (Istio's WorkloadSelector only
+// carries MatchLabels), and non-empty selectors overlap when they agree on
+// every shared key.
+func selectorsOverlap(a, b *api_v1beta1.WorkloadSelector) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	for k, v := range a.MatchLabels {
+		if other, ok := b.MatchLabels[k]; ok && other != v {
+			return false
+		}
+	}
+	return true
 }
 
 // authzPolicyUsesJwtIdentity reports whether an AuthorizationPolicy matches on JWT

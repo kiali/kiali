@@ -182,6 +182,30 @@ func AuthorizationPolicyHasAmbientTargetRefs(spec *security_v1_api.Authorization
 	return hasAmbientTargetRefs(spec.TargetRef, spec.TargetRefs)
 }
 
+// AuthorizationPolicyHasOnlyHTTPRouteTargetRefs reports whether the policy attaches
+// exclusively via Gateway API HTTPRoute targetRefs (Istio 1.32+ ingress attachment).
+// Such policies are enforced at the ingress gateway, never by a waypoint, so the
+// KIA0110/KIA0109 waypoint warnings do not apply to them.
+func AuthorizationPolicyHasOnlyHTTPRouteTargetRefs(spec *security_v1_api.AuthorizationPolicy) bool {
+	if spec == nil {
+		return false
+	}
+	refs := make([]*api_v1beta1.PolicyTargetReference, 0, len(spec.TargetRefs)+1)
+	if spec.TargetRef != nil {
+		refs = append(refs, spec.TargetRef)
+	}
+	refs = append(refs, spec.TargetRefs...)
+	if len(refs) == 0 {
+		return false
+	}
+	for _, ref := range refs {
+		if ref == nil || ref.Kind != "HTTPRoute" || ref.Group != "gateway.networking.k8s.io" {
+			return false
+		}
+	}
+	return true
+}
+
 // RequestAuthenticationHasAmbientTargetRefs reports whether the policy attaches to a
 // waypoint via targetRef(s) to a Service or Gateway, per KIA1115 semantics.
 func RequestAuthenticationHasAmbientTargetRefs(spec *security_v1_api.RequestAuthentication) bool {

@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	api_security_v1 "istio.io/api/security/v1"
+	api_v1beta1 "istio.io/api/type/v1beta1"
 	security_v1 "istio.io/client-go/pkg/apis/security/v1"
 	meta_v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -60,16 +61,17 @@ func TestRequestAuthenticationChecker_OptionalJwtRuleWithJwtAuthz_Warns(t *testi
 	ap := createAuthzUsingJwtClaims("jwt-authz", "bookinfo")
 
 	checker := RequestAuthenticationChecker{
-		AuthorizationPolicies:  []*security_v1.AuthorizationPolicy{ap},
-		Cluster:                conf.KubernetesConfig.ClusterName,
-		RequestAuthentications: []*security_v1.RequestAuthentication{ra},
+		AuthorizationPolicies:   []*security_v1.AuthorizationPolicy{ap},
+		Cluster:                 conf.KubernetesConfig.ClusterName,
+		RequestAuthentications:  []*security_v1.RequestAuthentication{ra},
+		SupportsJwtRulePresence: true,
 	}
 	vals := checker.Check()
 
 	key := models.BuildKey(kubernetes.RequestAuthentications, ra.Name, "bookinfo", conf.KubernetesConfig.ClusterName)
 	validation, ok := vals[key]
 	require.True(t, ok)
-	assert.False(validation.Valid)
+	assert.True(validation.Valid)
 
 	var found bool
 	for _, check := range validation.Checks {
@@ -80,6 +82,67 @@ func TestRequestAuthenticationChecker_OptionalJwtRuleWithJwtAuthz_Warns(t *testi
 		}
 	}
 	assert.True(found, "expected a KIA1118 check on spec/jwtRules[0]")
+}
+
+func TestRequestAuthenticationChecker_PresenceUnsupported_NoWarn(t *testing.T) {
+	conf := config.NewConfig()
+	config.Set(conf)
+	assert := assert.New(t)
+
+	// Pre-1.32 Istio does not understand jwtRule.presence: suggesting
+	// presence: REQUIRED would produce config istiod rejects, so no warning.
+	ra := createRequestAuthenticationWithJwtRules("multi-jwt", "bookinfo", []*api_security_v1.JWTRule{
+		createJwtRuleWithPresence("https://issuer-a.com", api_security_v1.JWTRule_OPTIONAL),
+		createJwtRuleWithPresence("https://issuer-b.com", api_security_v1.JWTRule_OPTIONAL),
+	})
+	ap := createAuthzUsingJwtClaims("jwt-authz", "bookinfo")
+
+	checker := RequestAuthenticationChecker{
+		AuthorizationPolicies:  []*security_v1.AuthorizationPolicy{ap},
+		Cluster:                conf.KubernetesConfig.ClusterName,
+		RequestAuthentications: []*security_v1.RequestAuthentication{ra},
+	}
+	vals := checker.Check()
+
+	key := models.BuildKey(kubernetes.RequestAuthentications, ra.Name, "bookinfo", conf.KubernetesConfig.ClusterName)
+	validation, ok := vals[key]
+	require.True(t, ok)
+	assert.True(validation.Valid)
+	for _, check := range validation.Checks {
+		assert.NotEqual("spec/jwtRules[0]", check.Path)
+	}
+}
+
+func TestRequestAuthenticationChecker_DisjointSelectors_NoWarn(t *testing.T) {
+	conf := config.NewConfig()
+	config.Set(conf)
+	assert := assert.New(t)
+
+	// The AuthZ targets workloads the RequestAuthentication does not protect:
+	// no workload sees both policies, so no KIA1118 warning.
+	ra := createRequestAuthenticationWithJwtRules("ra-productpage", "bookinfo", []*api_security_v1.JWTRule{
+		createJwtRuleWithPresence("https://issuer-a.com", api_security_v1.JWTRule_OPTIONAL),
+		createJwtRuleWithPresence("https://issuer-b.com", api_security_v1.JWTRule_OPTIONAL),
+	})
+	ra.Spec.Selector = &api_v1beta1.WorkloadSelector{MatchLabels: map[string]string{"app": "productpage"}}
+	ap := createAuthzUsingJwtClaims("jwt-authz", "bookinfo")
+	ap.Spec.Selector = &api_v1beta1.WorkloadSelector{MatchLabels: map[string]string{"app": "reviews"}}
+
+	checker := RequestAuthenticationChecker{
+		AuthorizationPolicies:   []*security_v1.AuthorizationPolicy{ap},
+		Cluster:                 conf.KubernetesConfig.ClusterName,
+		RequestAuthentications:  []*security_v1.RequestAuthentication{ra},
+		SupportsJwtRulePresence: true,
+	}
+	vals := checker.Check()
+
+	key := models.BuildKey(kubernetes.RequestAuthentications, ra.Name, "bookinfo", conf.KubernetesConfig.ClusterName)
+	validation, ok := vals[key]
+	require.True(t, ok)
+	assert.True(validation.Valid)
+	for _, check := range validation.Checks {
+		assert.NotEqual("spec/jwtRules[0]", check.Path)
+	}
 }
 
 func TestRequestAuthenticationChecker_AllRulesRequired_NoWarn(t *testing.T) {
@@ -180,18 +243,52 @@ func TestRequestAuthenticationChecker_ClaimsConditionAuthz_Warns(t *testing.T) {
 	})
 
 	checker := RequestAuthenticationChecker{
-		AuthorizationPolicies:  []*security_v1.AuthorizationPolicy{ap},
-		Cluster:                conf.KubernetesConfig.ClusterName,
-		RequestAuthentications: []*security_v1.RequestAuthentication{ra},
+		AuthorizationPolicies:   []*security_v1.AuthorizationPolicy{ap},
+		Cluster:                 conf.KubernetesConfig.ClusterName,
+		RequestAuthentications:  []*security_v1.RequestAuthentication{ra},
+		SupportsJwtRulePresence: true,
 	}
 	vals := checker.Check()
 
 	key := models.BuildKey(kubernetes.RequestAuthentications, ra.Name, "bookinfo", conf.KubernetesConfig.ClusterName)
 	validation, ok := vals[key]
 	require.True(t, ok)
-	assert.False(validation.Valid)
+	assert.True(validation.Valid)
 	assert.Len(validation.Checks, 2)
 	assert.NoError(validations.ConfirmIstioCheckMessage("requestauthentication.jwt.presence.optional", validation.Checks[0]))
 	assert.Equal("spec/jwtRules[0]", validation.Checks[0].Path)
 	assert.Equal("spec/jwtRules[1]", validation.Checks[1].Path)
+}
+
+func TestRequestAuthenticationChecker_TargetRefOnlyAuthz_NoWarn(t *testing.T) {
+	conf := config.NewConfig()
+	config.Set(conf)
+	assert := assert.New(t)
+
+	// A JWT AuthZ attached via targetRefs only applies to specific resources,
+	// not to the namespace workloads the RequestAuthentication protects.
+	ra := createRequestAuthenticationWithJwtRules("ra-productpage", "bookinfo", []*api_security_v1.JWTRule{
+		createJwtRuleWithPresence("https://issuer-a.com", api_security_v1.JWTRule_OPTIONAL),
+		createJwtRuleWithPresence("https://issuer-b.com", api_security_v1.JWTRule_OPTIONAL),
+	})
+	ap := createAuthzUsingJwtClaims("jwt-authz", "bookinfo")
+	ap.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
+		{Kind: "Service", Name: "reviews"},
+	}
+
+	checker := RequestAuthenticationChecker{
+		AuthorizationPolicies:   []*security_v1.AuthorizationPolicy{ap},
+		Cluster:                 conf.KubernetesConfig.ClusterName,
+		RequestAuthentications:  []*security_v1.RequestAuthentication{ra},
+		SupportsJwtRulePresence: true,
+	}
+	vals := checker.Check()
+
+	key := models.BuildKey(kubernetes.RequestAuthentications, ra.Name, "bookinfo", conf.KubernetesConfig.ClusterName)
+	validation, ok := vals[key]
+	require.True(t, ok)
+	assert.True(validation.Valid)
+	for _, check := range validation.Checks {
+		assert.NotEqual("spec/jwtRules[0]", check.Path)
+	}
 }

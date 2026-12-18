@@ -201,17 +201,21 @@ func TestAuthPolicyHTTPRouteReferences(t *testing.T) {
 		Kind:  "HTTPRoute",
 		Name:  "route1",
 	}
-	// A ref to a route in another namespace is not linked (HTTPRoute
-	// attachment requires the route to be in the policy namespace).
+	// Any explicit targetRef namespace is rejected by istiod, including the
+	// policy's own namespace — do not link those refs.
 	crossNsAp := data.CreateEmptyAuthorizationPolicy("cross-ns-authz", "bookinfo")
 	crossNsAp.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
 		{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "route1", Namespace: "other-ns"},
+	}
+	explicitSameNsAp := data.CreateEmptyAuthorizationPolicy("explicit-ns-authz", "bookinfo")
+	explicitSameNsAp.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
+		{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "route1", Namespace: "bookinfo"},
 	}
 
 	route := data.CreateEmptyHTTPRoute("route1", "bookinfo", []string{"details"})
 
 	refs := AuthorizationPolicyReferences{
-		AuthorizationPolicies: []*security_v1.AuthorizationPolicy{ap, crossNsAp},
+		AuthorizationPolicies: []*security_v1.AuthorizationPolicy{ap, crossNsAp, explicitSameNsAp},
 		Cluster:               config.DefaultClusterID,
 		Conf:                  conf,
 		K8sHTTPRoutes:         []*k8s_networking_v1.HTTPRoute{route},
@@ -228,4 +232,8 @@ func TestAuthPolicyHTTPRouteReferences(t *testing.T) {
 	crossNsRefs := refs[models.IstioReferenceKey{ObjectGVK: kubernetes.AuthorizationPolicies, Namespace: "bookinfo", Name: "cross-ns-authz"}]
 	assert.NotNil(crossNsRefs)
 	assert.Empty(crossNsRefs.ObjectReferences)
+
+	explicitSameNsRefs := refs[models.IstioReferenceKey{ObjectGVK: kubernetes.AuthorizationPolicies, Namespace: "bookinfo", Name: "explicit-ns-authz"}]
+	assert.NotNil(explicitSameNsRefs)
+	assert.Empty(explicitSameNsRefs.ObjectReferences)
 }

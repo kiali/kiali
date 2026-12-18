@@ -84,6 +84,11 @@ func (c AmbientPolicyChecker) Check() models.IstioValidations {
 		if !isL7 {
 			continue
 		}
+		// Ingress-attached policies (HTTPRoute targetRefs only, Istio 1.32+) are
+		// enforced at the gateway, not by a waypoint: no waypoint warnings apply.
+		if ambient.AuthorizationPolicyHasOnlyHTTPRouteTargetRefs(&ap.Spec) {
+			continue
+		}
 		// Waypoints ignore selector-based policies; L7 AuthPolicies must use targetRefs
 		// to a Service or Gateway (HTTPRoute and other kinds do not attach to waypoints).
 		if !ambient.AuthorizationPolicyHasAmbientTargetRefs(&ap.Spec) {

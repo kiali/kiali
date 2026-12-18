@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -845,6 +846,63 @@ func detectClusterConfigChange(vInfo *validationInfo) bool {
 	return change
 }
 
+// istioMajorMinorExpr extracts the leading "major.minor" of an Istio version,
+// tolerating release ("1.32.1"), RC ("1.32.0 (beta.1)") and dev
+// ("1.32 (dev abc)") forms. The minor is capped at two digits on a word
+// boundary so the date-encoded snapshot form ("1.3020260101-sha") does not
+// parse as minor=3020260101 — snapshots fail the match and stay ungated
+// (conservative: their exact minor is not recoverable).
+var istioMajorMinorExpr = regexp.MustCompile(`^(\d+)\.(\d{1,2})\b`)
+
+// controlPlaneManagesCluster reports whether the control plane runs on or
+// manages the given cluster (primary-remote: the remote hosts no istiod but
+// is listed in the control plane's ManagedClusters).
+func controlPlaneManagesCluster(cp *models.ControlPlane, cluster string) bool {
+	if cp.Cluster != nil && cp.Cluster.Name == cluster {
+		return true
+	}
+	for _, mc := range cp.ManagedClusters {
+		if mc != nil && mc.Name == cluster {
+			return true
+		}
+	}
+	return false
+}
+
+// clusterIstioVersionAtLeast reports whether every control plane managing the
+// given cluster reports an upstream Istio version of at least minMajor.minMinor.
+// It returns false when the version is unknown, not upstream Istio (e.g. OSSM,
+// whose Version is the product version, not the Istio one), or older for any
+// control plane: checks guarded by it (Istio 1.32-only features like
+// jwtRule.presence or HTTPRoute policy attachment) stay silent rather than
+// suggesting config the mesh rejects at admission.
+func clusterIstioVersionAtLeast(mesh *models.Mesh, cluster string, minMajor, minMinor int) bool {
+	if mesh == nil {
+		return false
+	}
+	matched := false
+	for i := range mesh.ControlPlanes {
+		cp := &mesh.ControlPlanes[i]
+		if !controlPlaneManagesCluster(cp, cluster) {
+			continue
+		}
+		if cp.Version == nil || !strings.HasPrefix(cp.Version.Name, "Istio") {
+			return false
+		}
+		m := istioMajorMinorExpr.FindStringSubmatch(strings.TrimSpace(cp.Version.Version))
+		if m == nil {
+			return false
+		}
+		major, _ := strconv.Atoi(m[1])
+		minor, _ := strconv.Atoi(m[2])
+		if major < minMajor || (major == minMajor && minor < minMinor) {
+			return false
+		}
+		matched = true
+	}
+	return matched
+}
+
 // getAllObjectCheckers returns all of the checkers to be executed for a full validation.
 // TODO: we may want to to pass vInfo into all of these, if the checkers themselves are re-computing information
 // getAllObjectCheckers returns all of the checkers to be executed for a full validation.
@@ -874,9 +932,10 @@ func (in *IstioValidationsService) getAllObjectCheckers(ctx context.Context, vIn
 
 	identityDomain := vInfo.clusterInfo.identityDomain
 	importScope := in.buildImportScope(vInfo, nsNames, identityDomain)
+	supportsIstio132 := clusterIstioVersionAtLeast(vInfo.mesh, cluster, 1, 32)
 
 	return []checkers.ObjectChecker{
-		checkers.AuthorizationPolicyChecker{AuthorizationPolicies: rbacDetails.AuthorizationPolicies, Cluster: cluster, Conf: conf, IdentityDomain: identityDomain, K8sHTTPRoutes: istioConfigList.K8sHTTPRoutes, KnownTrustDomains: vInfo.knownTrustDomains, KubeServiceHosts: kubeServiceHosts, MtlsDetails: *mtlsDetails, Namespaces: nsNames, PolicyAllowAny: policyAllowAny, ServiceAccounts: vInfo.saMap, ServiceEntries: istioConfigList.ServiceEntries, Services: services, VirtualServices: istioConfigList.VirtualServices, WorkloadsPerNamespace: workloadsPerNamespace},
+		checkers.AuthorizationPolicyChecker{AuthorizationPolicies: rbacDetails.AuthorizationPolicies, Cluster: cluster, Conf: conf, IdentityDomain: identityDomain, K8sHTTPRoutes: istioConfigList.K8sHTTPRoutes, KnownTrustDomains: vInfo.knownTrustDomains, KubeServiceHosts: kubeServiceHosts, MtlsDetails: *mtlsDetails, Namespaces: nsNames, PolicyAllowAny: policyAllowAny, ServiceAccounts: vInfo.saMap, ServiceEntries: istioConfigList.ServiceEntries, Services: services, SupportsHTTPRouteTargetRefs: supportsIstio132, VirtualServices: istioConfigList.VirtualServices, WorkloadsPerNamespace: workloadsPerNamespace},
 		checkers.DestinationRulesChecker{Cluster: cluster, Conf: conf, DestinationRules: istioConfigList.DestinationRules, IdentityDomain: identityDomain, ImportScope: importScope, MTLSDetails: *mtlsDetails, Namespaces: namespaces},
 		checkers.GatewayChecker{Cluster: cluster, Conf: conf, Gateways: istioConfigList.Gateways, IsGatewayToNamespace: gatewayToNamespace, WorkloadsPerNamespace: workloadsPerNamespace},
 		checkers.K8sGatewayChecker{Cluster: cluster, GatewayClasses: in.kialiCache.GatewayAPIClasses(ctx, cluster), K8sGateways: istioConfigList.K8sGateways},
@@ -885,7 +944,7 @@ func (in *IstioValidationsService) getAllObjectCheckers(ctx context.Context, vIn
 		checkers.K8sReferenceGrantChecker{Cluster: cluster, K8sReferenceGrants: istioConfigList.K8sReferenceGrants, Namespaces: namespaces},
 		checkers.NoServiceChecker{AuthorizationDetails: rbacDetails, Cluster: cluster, Conf: conf, IdentityDomain: identityDomain, IsGatewayToNamespace: gatewayToNamespace, IstioConfigList: istioConfigList, KubeServiceHosts: kubeServiceHosts, Namespaces: namespaces, PolicyAllowAny: policyAllowAny, Services: services, ValidatingNamespace: vInfo.nsInfo.namespace.Name, WorkloadsPerNamespace: workloadsPerNamespace},
 		checkers.NewPeerAuthenticationChecker(cluster, conf, identityDomain, vInfo.clusterInfo.rootNamespaces, *mtlsDetails, mtlsDetails.PeerAuthentications, workloadsPerNamespace),
-		checkers.RequestAuthenticationChecker{AuthorizationPolicies: rbacDetails.AuthorizationPolicies, Cluster: cluster, RequestAuthentications: istioConfigList.RequestAuthentications, WorkloadsPerNamespace: workloadsPerNamespace},
+		checkers.RequestAuthenticationChecker{AuthorizationPolicies: rbacDetails.AuthorizationPolicies, Cluster: cluster, RequestAuthentications: istioConfigList.RequestAuthentications, SupportsJwtRulePresence: supportsIstio132, WorkloadsPerNamespace: workloadsPerNamespace},
 		checkers.ServiceEntryChecker{Cluster: cluster, ImportScope: importScope, ServiceEntries: istioConfigList.ServiceEntries},
 		checkers.NewSidecarChecker(cluster, conf, identityDomain, vInfo.clusterInfo.rootNamespaces, namespaces, kubeServiceHosts, istioConfigList.ServiceEntries, istioConfigList.Sidecars, workloadsPerNamespace),
 		checkers.TelemetryChecker{Namespaces: namespaces, Telemetries: istioConfigList.Telemetries},
@@ -1187,6 +1246,7 @@ func (in *IstioValidationsService) getSingleObjectCheckers(ctx context.Context, 
 
 	noServiceChecker := checkers.NoServiceChecker{AuthorizationDetails: rbacDetails, Cluster: cluster, Conf: conf, IdentityDomain: identityDomain, IsGatewayToNamespace: gatewayToNamespace, IstioConfigList: istioConfigList, KubeServiceHosts: kubeServiceHosts, Namespaces: namespaces, PolicyAllowAny: policyAllowAny, Services: services, ValidatingNamespace: namespace, WorkloadsPerNamespace: workloadsPerNamespace}
 	importScope := in.buildImportScope(vInfo, nsNames, identityDomain)
+	supportsIstio132 := clusterIstioVersionAtLeast(vInfo.mesh, cluster, 1, 32)
 
 	switch objectGVK {
 	case kubernetes.Gateways:
@@ -1212,21 +1272,22 @@ func (in *IstioValidationsService) getSingleObjectCheckers(ctx context.Context, 
 		referenceChecker = references.SidecarReferences{Conf: conf, IdentityDomain: identityDomain, KubeServiceHosts: kubeServiceHosts, Namespace: namespace, Namespaces: namespaces, ServiceEntries: istioConfigList.ServiceEntries, Sidecars: istioConfigList.Sidecars, WorkloadsPerNamespace: workloadsPerNamespace}
 	case kubernetes.AuthorizationPolicies:
 		authPoliciesChecker := checkers.AuthorizationPolicyChecker{
-			AuthorizationPolicies: rbacDetails.AuthorizationPolicies,
-			Cluster:               cluster,
-			Conf:                  conf,
-			IdentityDomain:        identityDomain,
-			KnownTrustDomains:     vInfo.knownTrustDomains,
-			KubeServiceHosts:      kubeServiceHosts,
-			MtlsDetails:           *mtlsDetails,
-			Namespaces:            nsNames,
-			PolicyAllowAny:        policyAllowAny,
-			K8sHTTPRoutes:         istioConfigList.K8sHTTPRoutes,
-			ServiceAccounts:       vInfo.saMap,
-			ServiceEntries:        istioConfigList.ServiceEntries,
-			Services:              services,
-			VirtualServices:       istioConfigList.VirtualServices,
-			WorkloadsPerNamespace: workloadsPerNamespace,
+			AuthorizationPolicies:       rbacDetails.AuthorizationPolicies,
+			Cluster:                     cluster,
+			Conf:                        conf,
+			IdentityDomain:              identityDomain,
+			K8sHTTPRoutes:               istioConfigList.K8sHTTPRoutes,
+			KnownTrustDomains:           vInfo.knownTrustDomains,
+			KubeServiceHosts:            kubeServiceHosts,
+			MtlsDetails:                 *mtlsDetails,
+			Namespaces:                  nsNames,
+			PolicyAllowAny:              policyAllowAny,
+			ServiceAccounts:             vInfo.saMap,
+			ServiceEntries:              istioConfigList.ServiceEntries,
+			Services:                    services,
+			SupportsHTTPRouteTargetRefs: supportsIstio132,
+			VirtualServices:             istioConfigList.VirtualServices,
+			WorkloadsPerNamespace:       workloadsPerNamespace,
 		}
 		objectCheckers = []checkers.ObjectChecker{authPoliciesChecker, newAmbientPolicyChecker(cluster, namespaces, workloadsPerNamespace, rbacDetails.AuthorizationPolicies, istioConfigList, services, identityDomain)}
 		referenceChecker = references.NewAuthorizationPolicyReferences(rbacDetails.AuthorizationPolicies, conf, identityDomain, cluster, rootNamespaces, namespace, nsNames, istioConfigList.ServiceEntries, istioConfigList.VirtualServices, istioConfigList.K8sHTTPRoutes, kubeServiceHosts, workloadsPerNamespace)
@@ -1246,7 +1307,7 @@ func (in *IstioValidationsService) getSingleObjectCheckers(ctx context.Context, 
 		objectCheckers = []checkers.ObjectChecker{wlGroupsChecker}
 		referenceChecker = references.WorkloadGroupReferences{WorkloadGroups: istioConfigList.WorkloadGroups, WorkloadEntries: istioConfigList.WorkloadEntries, WorkloadsPerNamespace: workloadsPerNamespace}
 	case kubernetes.RequestAuthentications:
-		requestAuthnChecker := checkers.RequestAuthenticationChecker{AuthorizationPolicies: rbacDetails.AuthorizationPolicies, Cluster: cluster, RequestAuthentications: istioConfigList.RequestAuthentications, WorkloadsPerNamespace: workloadsPerNamespace}
+		requestAuthnChecker := checkers.RequestAuthenticationChecker{AuthorizationPolicies: rbacDetails.AuthorizationPolicies, Cluster: cluster, RequestAuthentications: istioConfigList.RequestAuthentications, SupportsJwtRulePresence: supportsIstio132, WorkloadsPerNamespace: workloadsPerNamespace}
 		objectCheckers = []checkers.ObjectChecker{requestAuthnChecker, newAmbientPolicyChecker(cluster, namespaces, workloadsPerNamespace, rbacDetails.AuthorizationPolicies, istioConfigList, services, identityDomain)}
 	case kubernetes.EnvoyFilters, kubernetes.TrafficExtensions, kubernetes.K8sTCPRoutes, kubernetes.K8sTLSRoutes, kubernetes.K8sUDPRoutes:
 		// No object checker and no reference checker for these types (the

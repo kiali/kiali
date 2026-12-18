@@ -57,8 +57,9 @@ func (n K8sHTTPRouteReferences) getAuthorizationPolicyReferences(rt *k8s_network
 			if ref == nil {
 				continue
 			}
+			// Istio rejects any explicit targetRef namespace; only unset namespace attaches.
 			if ref.Kind == kubernetes.K8sHTTPRoutes.Kind && ref.Group == kubernetes.K8sHTTPRoutes.Group &&
-				ref.Name == rt.Name && (ref.Namespace == "" || ref.Namespace == rt.Namespace) {
+				ref.Name == rt.Name && ref.Namespace == "" {
 				result = append(result, models.IstioReference{Name: ap.Name, Namespace: ap.Namespace, ObjectGVK: kubernetes.AuthorizationPolicies})
 				break
 			}

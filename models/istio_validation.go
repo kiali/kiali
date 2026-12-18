@@ -224,7 +224,7 @@ var checkDescriptors = map[string]IstioCheck{
 	"authorizationpolicy.targetrefs.mixedkinds": {
 		Code:     "KIA0114",
 		Message:  "HTTPRoute targetRefs cannot be mixed with other target kinds in the same AuthorizationPolicy",
-		Severity: WarningSeverity,
+		Severity: ErrorSeverity,
 	},
 	"destinationrules.multimatch": {
 		Code:     "KIA0201",
