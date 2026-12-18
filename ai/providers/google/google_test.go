@@ -338,26 +338,79 @@ func TestGoogle_GetProviderOptions_UnsupportedConfig(t *testing.T) {
 
 // --- shared test-server helpers ---
 
+func googleTestUsageMetadata() *genai.GenerateContentResponseUsageMetadata {
+	return &genai.GenerateContentResponseUsageMetadata{
+		CandidatesTokenCount: 1,
+		PromptTokenCount:     5,
+		TotalTokenCount:      6,
+	}
+}
+
+func googleMarshalGenerateContentResponse(resp *genai.GenerateContentResponse) string {
+	body, err := json.Marshal(resp)
+	if err != nil {
+		panic(err)
+	}
+	return string(body)
+}
+
+func googleSSEEvent(resp *genai.GenerateContentResponse) string {
+	return "data: " + googleMarshalGenerateContentResponse(resp) + "\n\n"
+}
+
+func googleTextGenerateContentResponse(text, finishReason string) *genai.GenerateContentResponse {
+	return &genai.GenerateContentResponse{
+		Candidates: []*genai.Candidate{{
+			Content: &genai.Content{
+				Role:  genai.RoleModel,
+				Parts: []*genai.Part{{Text: text}},
+			},
+			FinishReason: genai.FinishReason(finishReason),
+			Index:        0,
+		}},
+		UsageMetadata: googleTestUsageMetadata(),
+	}
+}
+
 // googleSSEResponse returns one Gemini SSE event (data: {...}\n\n) containing text.
 func googleSSEResponse(text string) string {
 	return googleSSEResponseWithFinishReason(text, "STOP")
 }
 
 func googleSSEResponseWithFinishReason(text, finishReason string) string {
-	return fmt.Sprintf("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":%q}],\"role\":\"model\"},\"finishReason\":%q,\"index\":0}],\"usageMetadata\":{\"candidatesTokenCount\":1,\"promptTokenCount\":5,\"totalTokenCount\":6}}\n\n", text, finishReason)
+	return googleSSEEvent(googleTextGenerateContentResponse(text, finishReason))
 }
 
 func googleSSEFunctionCallResponse(name string, args map[string]any) string {
-	argsJSON, err := json.Marshal(args)
-	if err != nil {
-		panic(err)
+	return googleSSEFunctionCallResponseWithThoughtSignature(name, args, "")
+}
+
+func googleSSEFunctionCallResponseWithThoughtSignature(name string, args map[string]any, thoughtSignature string) string {
+	part := &genai.Part{
+		FunctionCall: &genai.FunctionCall{
+			Name: name,
+			Args: args,
+		},
 	}
-	return fmt.Sprintf("data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":%q,\"args\":%s}}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"candidatesTokenCount\":1,\"promptTokenCount\":5,\"totalTokenCount\":6}}\n\n", name, string(argsJSON))
+	if thoughtSignature != "" {
+		part.ThoughtSignature = []byte(thoughtSignature)
+	}
+	return googleSSEEvent(&genai.GenerateContentResponse{
+		Candidates: []*genai.Candidate{{
+			Content: &genai.Content{
+				Role:  genai.RoleModel,
+				Parts: []*genai.Part{part},
+			},
+			FinishReason: genai.FinishReasonStop,
+			Index:        0,
+		}},
+		UsageMetadata: googleTestUsageMetadata(),
+	})
 }
 
 // googleJSONResponse returns a non-streaming Gemini API response body.
 func googleJSONResponse(text string) string {
-	return fmt.Sprintf("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":%q}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"candidatesTokenCount\":1,\"promptTokenCount\":5,\"totalTokenCount\":6}}", text)
+	return googleMarshalGenerateContentResponse(googleTextGenerateContentResponse(text, "STOP"))
 }
 
 // newGoogleFakeServer creates a test HTTP server that dispatches on path:
@@ -371,9 +424,24 @@ func newGoogleFakeServer(t *testing.T, sseBody, jsonBody string) *httptest.Serve
 // newGoogleSequenceFakeServer returns different SSE bodies on successive streamGenerateContent calls.
 func newGoogleSequenceFakeServer(t *testing.T, sseBodies []string, jsonBody string) *httptest.Server {
 	t.Helper()
+	server, _ := newGoogleSequenceFakeServerCapturing(t, sseBodies, jsonBody)
+	return server
+}
+
+// newGoogleSequenceFakeServerCapturing is like newGoogleSequenceFakeServer but also
+// returns the decoded JSON bodies of each streamGenerateContent request.
+func newGoogleSequenceFakeServerCapturing(t *testing.T, sseBodies []string, jsonBody string) (*httptest.Server, *[]map[string]any) {
+	t.Helper()
 	streamCall := 0
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	captured := make([]map[string]any, 0, len(sseBodies))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "streamGenerateContent") {
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decoding streamGenerateContent body: %v", err)
+			} else {
+				captured = append(captured, body)
+			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			if streamCall >= len(sseBodies) {
 				t.Errorf("unexpected streamGenerateContent call #%d", streamCall+1)
@@ -387,6 +455,7 @@ func newGoogleSequenceFakeServer(t *testing.T, sseBodies []string, jsonBody stri
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, jsonBody)
 	}))
+	return server, &captured
 }
 
 // newGoogleTestClientForServer creates a genai.Client pointed at serverURL.
@@ -603,6 +672,178 @@ func TestGoogle_SendChat_ToolCallThenMaxTokens_RollsBackConversation(t *testing.
 	require.NotNil(t, stored)
 	require.Len(t, stored.Conversation, 1)
 	assert.Equal(t, "system", stored.Conversation[0].Role)
+}
+
+func TestGoogle_mergeStreamedModelParts_preservesThoughtSignature(t *testing.T) {
+	sig := []byte("opaque-thought-sig")
+	chunks := []*genai.GenerateContentResponse{
+		{
+			Candidates: []*genai.Candidate{{
+				Content: &genai.Content{
+					Role: genai.RoleModel,
+					Parts: []*genai.Part{{
+						FunctionCall: &genai.FunctionCall{
+							Name: "get_mesh_status",
+							ID:   "call_1",
+						},
+					}},
+				},
+				FinishReason: genai.FinishReasonStop,
+			}},
+		},
+		{
+			Candidates: []*genai.Candidate{{
+				Content: &genai.Content{
+					Role: genai.RoleModel,
+					Parts: []*genai.Part{{
+						ThoughtSignature: sig,
+						FunctionCall: &genai.FunctionCall{
+							Name: "get_mesh_status",
+							ID:   "call_1",
+						},
+					}},
+				},
+				FinishReason: genai.FinishReasonStop,
+			}},
+		},
+	}
+
+	merged := googleMergeStreamedModelParts(chunks)
+	require.NotNil(t, merged)
+	require.Len(t, merged.Parts, 1)
+	require.NotNil(t, merged.Parts[0].FunctionCall)
+	assert.Equal(t, "get_mesh_status", merged.Parts[0].FunctionCall.Name)
+	assert.Equal(t, sig, merged.Parts[0].ThoughtSignature)
+}
+
+// TestGoogle_mergeStreamedModelParts_dropsDataLessParts reproduces the 400
+// "required oneof field 'data' must have one initialized field": Gemini can
+// stream parts that carry only a ThoughtSignature (or empty text). They must
+// not be replayed, and the signature must move to the FunctionCall part.
+func TestGoogle_mergeStreamedModelParts_dropsDataLessParts(t *testing.T) {
+	sig := []byte("stray-thought-sig")
+	chunks := []*genai.GenerateContentResponse{
+		{
+			Candidates: []*genai.Candidate{{
+				Content: &genai.Content{
+					Role: genai.RoleModel,
+					Parts: []*genai.Part{
+						{Text: "Let me check."},
+						{ThoughtSignature: sig},
+						{Text: ""},
+						{
+							FunctionCall: &genai.FunctionCall{
+								Name: "get_mesh_status",
+								ID:   "call_1",
+							},
+						},
+					},
+				},
+				FinishReason: genai.FinishReasonStop,
+			}},
+		},
+	}
+
+	merged := googleMergeStreamedModelParts(chunks)
+	require.NotNil(t, merged)
+	require.Len(t, merged.Parts, 2)
+	assert.Equal(t, "Let me check.", merged.Parts[0].Text)
+	require.NotNil(t, merged.Parts[1].FunctionCall)
+	assert.Equal(t, sig, merged.Parts[1].ThoughtSignature)
+	for _, p := range merged.Parts {
+		assert.True(t, googlePartHasData(p), "no data-less parts may be replayed")
+	}
+}
+
+func TestGoogle_mergeStreamedModelParts_emptyTurnReturnsNil(t *testing.T) {
+	chunks := []*genai.GenerateContentResponse{
+		{
+			Candidates: []*genai.Candidate{{
+				Content: &genai.Content{
+					Role:  genai.RoleModel,
+					Parts: []*genai.Part{{Text: ""}, {ThoughtSignature: []byte("sig")}},
+				},
+				FinishReason: genai.FinishReasonStop,
+			}},
+		},
+	}
+	assert.Nil(t, googleMergeStreamedModelParts(chunks))
+	assert.Nil(t, googleModelContentFromText("  "))
+}
+
+// TestGoogle_SendChat_ToolFollowUpSendsOnlyFunctionResponse ensures the turn after a
+// model FunctionCall contains FunctionResponse parts only, while the prior model turn
+// (with FunctionCall + ThoughtSignature) is present in the request history.
+func TestGoogle_SendChat_ToolFollowUpSendsOnlyFunctionResponse(t *testing.T) {
+	require.NoError(t, mcp.LoadTools())
+
+	const thoughtSig = "opaque-thought-sig"
+	server, captured := newGoogleSequenceFakeServerCapturing(t, []string{
+		googleSSEFunctionCallResponseWithThoughtSignature("get_referenced_docs", map[string]any{"keywords": "istio"}, thoughtSig),
+		googleSSEResponse("Docs summarized."),
+	}, "")
+	defer server.Close()
+
+	p := &GoogleAIProvider{
+		client: newGoogleTestClientForServer(t, server.URL),
+		conf:   config.NewConfig(),
+		model:  "gemini-2.5-flash",
+	}
+	store := &googleTestStore{enabled: true}
+	ki := newGoogleTestKialiInterface("session-1")
+
+	var chunks []string
+	p.SendChat(
+		func(chunk string) { chunks = append(chunks, chunk) },
+		ki.Request,
+		types.AIRequest{ConversationID: "conv-fc-order", Query: "show me istio docs"},
+		ki, store,
+	)
+
+	allChunks := strings.Join(chunks, "")
+	assert.NotContains(t, allChunks, `"event":"error"`)
+	assert.Contains(t, allChunks, "Docs summarized.")
+	require.Len(t, *captured, 2, "expected user query turn then function-response turn")
+
+	contents, ok := (*captured)[1]["contents"].([]any)
+	require.True(t, ok, "second request must include contents")
+	require.GreaterOrEqual(t, len(contents), 3, "user query, model functionCall, user functionResponse")
+
+	modelTurn, ok := contents[len(contents)-2].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "model", modelTurn["role"])
+	modelParts, ok := modelTurn["parts"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, modelParts)
+	foundCallWithSig := false
+	for i, raw := range modelParts {
+		part, ok := raw.(map[string]any)
+		require.True(t, ok, "model part %d", i)
+		if _, hasCall := part["functionCall"]; !hasCall {
+			continue
+		}
+		sig, hasSig := part["thoughtSignature"]
+		assert.True(t, hasSig, "model functionCall must replay thoughtSignature")
+		assert.NotEmpty(t, sig)
+		foundCallWithSig = true
+	}
+	assert.True(t, foundCallWithSig, "second request must include prior model functionCall")
+
+	last, ok := contents[len(contents)-1].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "user", last["role"])
+	parts, ok := last["parts"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, parts)
+
+	for i, raw := range parts {
+		part, ok := raw.(map[string]any)
+		require.True(t, ok, "part %d", i)
+		_, hasCall := part["functionCall"]
+		_, hasResp := part["functionResponse"]
+		assert.False(t, hasCall, "part %d must not echo functionCall in the user turn", i)
+		assert.True(t, hasResp, "part %d must be a functionResponse", i)
+	}
 }
 
 // --- ProviderToConversation positive case ---

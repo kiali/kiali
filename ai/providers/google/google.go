@@ -90,20 +90,19 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 		providers.Log(p, providers.LogLevelDebug, "Conversation", " Message =>[%d] [Role %s]  parts=%d", i, c.Role, len(c.Parts))
 	}
 
-	var chat *genai.Chat
-	var err error
-	chat, err = p.client.Chats.Create(ctx, p.model, config, contentsForChat)
-	if err != nil {
-		providers.Log(p, providers.LogLevelError, "Error", "Error creating chat: %v", err)
-		providers.StreamError(onChunk, err.Error())
-		return types.TokenUsage{}
-	}
+	// Explicit turn history for tool calling. genai.Chat streaming drops model
+	// turns that include thought-only parts (validateContent fails), so the next
+	// FunctionResponse request would miss the prior FunctionCall. We also must
+	// replay ThoughtSignature on FunctionCall parts for Gemini 2.5+/3.
+	turnContents := append([]*genai.Content(nil), contentsForChat...)
 
 	// nextParts and lastFunctionCalls are shared between streamTurn and prepareNextTurn
 	// via closure — each iteration updates them for the next.
 	var nextParts []genai.Part
 	nextParts = append(nextParts, genai.Part{Text: req.Query})
-	var lastFunctionCalls []*genai.FunctionCall // raw Gemini calls, needed for FunctionCall echo in prepareNextTurn
+	// Raw Gemini FunctionCalls from the last model turn. Used only to copy the
+	// original call ID into FunctionResponse (UI may use a synthetic ID).
+	var lastFunctionCalls []*genai.FunctionCall
 	responseTruncated := false
 	checkStreamTruncated := func(lastChunk *genai.GenerateContentResponse, streamedText string) {
 		if !googleStreamTruncated(lastChunk) {
@@ -118,14 +117,20 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 	// streamTurn executes one Gemini streaming turn using the current nextParts.
 	// ParseMarkdownResponse is NOT applied — the shared RunChatLoop does it.
 	streamTurn := func(ctx context.Context, onChunk func(string)) (string, []types.StreamToolCallData, error) {
-		var functionCalls []*genai.FunctionCall
+		userContent := &genai.Content{
+			Role:  genai.RoleUser,
+			Parts: googlePartsPtr(nextParts),
+		}
+		requestContents := append(append([]*genai.Content(nil), turnContents...), userContent)
+
+		var streamedChunks []*genai.GenerateContentResponse
 		text := ""
 		tokenID := 0
 		turnUsage := types.TokenUsage{}
 		sawTurnUsage := false
 		var lastChunk *genai.GenerateContentResponse
 
-		for chunk, err := range chat.SendMessageStream(ctx, nextParts...) {
+		for chunk, err := range p.client.Models.GenerateContentStream(ctx, p.model, requestContents, config) {
 			if err != nil {
 				if ctx.Err() == nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 					providers.Log(p, providers.LogLevelDebug, "Content", "Google stream completed with internal SDK context cleanup — not an error")
@@ -137,7 +142,7 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 				return text, nil, err
 			}
 			lastChunk = chunk
-			functionCalls = append(functionCalls, chunk.FunctionCalls()...)
+			streamedChunks = append(streamedChunks, chunk)
 			if chunk.UsageMetadata != nil {
 				turnUsage = usageFromGenerateContentResponse(chunk)
 				sawTurnUsage = turnUsage.HasTokens()
@@ -154,35 +159,37 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 			usage.Add(turnUsage)
 		}
 
+		modelContent := googleMergeStreamedModelParts(streamedChunks)
+		functionCalls := googleDedupeFunctionCalls(googleFunctionCallsFromParts(modelContent))
 		if len(functionCalls) == 0 {
+			turnContents = googleAppendTurn(turnContents, userContent, googleModelContentFromText(text))
 			lastFunctionCalls = nil
 			return text, nil, nil // no tool calls → shared loop applies ParseMarkdownResponse
 		}
+
+		if strings.TrimSpace(text) != "" && !googleModelContentHasText(modelContent) {
+			modelContent.Parts = append([]*genai.Part{{Text: text}}, modelContent.Parts...)
+		}
+
+		lastFunctionCalls = functionCalls
+		turnContents = googleAppendTurn(turnContents, userContent, modelContent)
 
 		toolCalls, _, err := p.TransformToolCallToToolsProcessor(functionCalls)
 		if err != nil {
 			providers.Log(p, providers.LogLevelError, "Error", "Error transforming tool calls: %v", err)
 			return text, nil, err
 		}
-		lastFunctionCalls = functionCalls
 		return text, toolCalls, nil
 	}
 
 	// prepareNextTurn builds function-response parts for the next Gemini turn.
-	// When all tools are excluded helpers, Gemini still needs the function responses
-	// to avoid an "unmatched function call" error — this is handled by sending a
-	// final stream and returning shouldContinue=false.
+	// Only FunctionResponse belongs in the user turn; the prior model turn with
+	// FunctionCall (+ ThoughtSignature) is already in turnContents.
+	// When all tools are excluded helpers, Gemini still needs the function
+	// responses — send a final stream and return shouldContinue=false.
 	prepareNextTurn := func(ctx context.Context, toolCalls []types.StreamToolCallData, toolResults []types.StreamToolResultData, hasNonExcluded bool, onChunk func(string)) (bool, string) {
-		parts := make([]genai.Part, 0, len(toolResults)+len(lastFunctionCalls))
+		parts := make([]genai.Part, 0, len(toolResults))
 
-		// Echo the raw FunctionCall parts from the last model turn so that
-		// Gemini can match responses to calls by position when IDs are empty
-		// (Gemini often returns empty IDs for parallel calls).  Without this
-		// echo the genai.Chat SDK cannot correlate the FunctionResponse parts
-		// and cancels the context before the next request is even sent.
-		for _, fnCall := range lastFunctionCalls {
-			parts = append(parts, genai.Part{FunctionCall: fnCall})
-		}
 		for i, tr := range toolResults {
 			content := tr.Content
 			if strings.TrimSpace(content) == "" {
@@ -191,7 +198,7 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 			parts = append(parts, genai.Part{
 				FunctionResponse: &genai.FunctionResponse{
 					Name:     toolCalls[i].Name,
-					ID:       toolCalls[i].ID,
+					ID:       googleFunctionResponseID(i, lastFunctionCalls),
 					Response: map[string]any{"output": content},
 				},
 			})
@@ -217,12 +224,18 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 			}
 		}
 
+		userContent := &genai.Content{
+			Role:  genai.RoleUser,
+			Parts: googlePartsPtr(parts),
+		}
+		requestContents := append(append([]*genai.Content(nil), turnContents...), userContent)
+
 		extraText := ""
 		tokenID := 0
 		extraUsage := types.TokenUsage{}
 		sawExtraUsage := false
 		var lastChunk *genai.GenerateContentResponse
-		for chunk, err := range chat.SendMessageStream(ctx, parts...) {
+		for chunk, err := range p.client.Models.GenerateContentStream(ctx, p.model, requestContents, config) {
 			if err != nil {
 				providers.Log(p, providers.LogLevelError, "Error", "Error sending final message for excluded tools: %v", err)
 				providers.StreamError(onChunk, err.Error())
@@ -244,6 +257,7 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 		if sawExtraUsage {
 			usage.Add(extraUsage)
 		}
+		turnContents = googleAppendTurn(turnContents, userContent, googleModelContentFromText(extraText))
 		return false, extraText
 	}
 
