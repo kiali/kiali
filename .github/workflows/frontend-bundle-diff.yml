@@ -1,0 +1,54 @@
+name: Rsdoctor Bundle Diff Analysis
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [master, "^v\\d+\\.\\d+$"]
+    paths:
+    - "frontend/package.json"
+    - "frontend/yarn.lock"
+  push:
+    branches: [master, "^v\\d+\\.\\d+$"]
+    paths:
+    - "frontend/package.json"
+    - "frontend/yarn.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle-diff:
+    name: Rsdoctor bundle analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+
+    - name: Enable corepack
+      run: corepack enable
+
+    - name: Setup Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: "24"
+        cache: yarn
+        cache-dependency-path: frontend/yarn.lock
+
+    - name: Build frontend with Rsdoctor (CI JSON)
+      working-directory: frontend
+      run: yarn install --immutable && yarn run build:rsdoctor:ci
+
+    - name: Bundle diff report (PR comment and artifacts)
+      uses: web-infra-dev/rsdoctor-action@d5bda00d0d6e966f75130e0634502ce63dc7b9d8 # v1.2.1
+      with:
+        enable_ai_analysis: false
+        file_path: frontend/build/rsdoctor-data.json
+        target_branch: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.event.repository.default_branch }}
