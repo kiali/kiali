@@ -1,5 +1,5 @@
 import { camelCase } from 'lodash-es';
-import { URLParam, HistoryManager, location, navigateApp } from '../../app/History';
+import { HistoryManager, location, router, URLParam } from '../../app/History';
 import { config } from '../../config';
 import type { ActiveFilter, ActiveFiltersInfo, FilterType, LabelOperation, RunnableFilter } from '../../types/Filters';
 import { DEFAULT_LABEL_OPERATION, ID_LABEL_OPERATION } from '../../types/Filters';
@@ -75,7 +75,7 @@ export const setFiltersToURL = (
   urlParams.append(ID_LABEL_OPERATION, filters.op);
 
   // Resetting pagination when filters change
-  void navigateApp(`${location.getPathname()}?${urlParams.toString()}`, options);
+  void router.navigate(`${location.getPathname()}?${urlParams.toString()}`, options);
   return { filters: cleanFilters, op: filters.op || DEFAULT_LABEL_OPERATION };
 };
 

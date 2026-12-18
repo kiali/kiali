@@ -44,7 +44,8 @@ const location = {
  * rendering when navigate() runs during dropdown/modal unmount; Cypress then
  * sees the URL change while the previous page stays mounted.
  *
- * HistoryManager URL sync uses router.navigate without flushSync (lifecycle callers).
+ * URL sync helpers (HistoryManager, FilterHelper.setFiltersToURL) use router.navigate
+ * without flushSync because they run from lifecycle as well as event handlers.
  */
 export const navigateApp = (to: string, opts?: { replace?: boolean }): Promise<void> => {
   return router.navigate(to, { ...opts, flushSync: true });

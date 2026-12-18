@@ -127,7 +127,7 @@
     "prettier": "prettier --write \"**/*.{ts,tsx,scss,json}\"",
     "start": "npm run start:kiali",
     "start:kiali": "REACT_APP_VERSION=$npm_package_version REACT_APP_NAME=$npm_package_name REACT_APP_GIT_HASH=$(git rev-parse HEAD) rsbuild dev",
-    "msw:init": "[ -f public/mockServiceWorker.js ] || npx msw init public/ --save=false",
+    "msw:init": "node ./scripts/ensure-msw-worker.mjs",
     "start:mock": "npm run generate:chatbot-conversations && npm run msw:init && REACT_APP_MOCK_API=true npm run start:kiali",
     "test": "TZ=UTC tsc -p . && TZ=UTC TEST_RUNNER=1 rstest run",
     "postinstall": "find node_modules/@patternfly -name '*.css' -exec sed -i -e 's/justify-content: start;/justify-content: flex-start;/g' -e 's/align-items: start;/align-items: flex-start;/g' -e 's/justify-content: end;/justify-content: flex-end;/g' -e 's/align-items: end;/align-items: flex-end;/g' {} + && cypress install"
@@ -182,7 +182,7 @@
     "@rsbuild/plugin-svgr": "^2.0.5",
     "@rstest/adapter-rsbuild": "^0.12.1",
     "@rstest/core": "^0.12.1",
-    "@testing-library/dom": "^10.4.1",
+    "@testing-library/dom": "^9.3.4",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^14.3.1",
     "@testing-library/user-event": "^14.6.1",
@@ -215,6 +215,7 @@
     "typescript-eslint": "^8.65.0"
   },
   "resolutions": {
+    "@testing-library/dom": "^9.3.4",
     "@patternfly/react-code-editor": "~6.7.0",
     "@patternfly/react-core": "~6.7.0",
     "@patternfly/react-icons": "~6.7.0",
@@ -230,7 +231,7 @@
     "protobufjs": "^7.6.5"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": "^24.15.0 || >=26.0.0"
   },
   "packageManager": "yarn@4.12.0",
   "browserslist": [
