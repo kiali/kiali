@@ -43,6 +43,9 @@ const location = {
  * Navigate and commit the route update synchronously. React 18 can defer route
  * rendering when navigate() runs during dropdown/modal unmount; Cypress then
  * sees the URL change while the previous page stays mounted.
+ *
+ * URL sync helpers (HistoryManager, FilterHelper.setFiltersToURL) use router.navigate
+ * without flushSync because they run from lifecycle as well as event handlers.
  */
 export const navigateApp = (to: string, opts?: { replace?: boolean }): Promise<void> => {
   return router.navigate(to, { ...opts, flushSync: true });
@@ -139,7 +142,7 @@ export class HistoryManager {
     const urlParams = new URLSearchParams(location.getSearch());
     urlParams.set(name, value);
 
-    router.navigate(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
+    void router.navigate(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
   };
 
   static getParam = (name: URLParam | string, urlParams?: URLSearchParams): string | undefined => {
@@ -165,7 +168,7 @@ export class HistoryManager {
     const urlParams = new URLSearchParams(location.getSearch());
     urlParams.delete(name);
 
-    router.navigate(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
+    void router.navigate(`${location.getPathname()}?${urlParams.toString()}`, { replace: true });
   };
 
   static getClusterName = (urlParams?: URLSearchParams): string | undefined => {

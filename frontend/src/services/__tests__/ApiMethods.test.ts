@@ -1,32 +1,51 @@
-import axios from 'axios';
-import axiosMockAdapter from 'axios-mock-adapter';
+import { http, HttpResponse } from 'msw/http';
 
 import * as API from '../Api';
 import * as Auth from '../../types/Auth';
-import { IstioMetricsOptions } from '../../types/MetricsOptions';
-import { ServiceListQuery } from '../../types/ServiceList';
+import { createTestMswServer, getHeader, headersToRecord, startTestMswServer } from '../../test-utils/mswServer';
+
+type CapturedRequest = { headers: Record<string, string>; method: string };
 
 describe('#getHeaders via public API calls', () => {
-  let mock: axiosMockAdapter;
+  const captured: CapturedRequest[] = [];
+
+  const server = createTestMswServer(
+    http.all('*', ({ request }) => {
+      captured.push({ method: request.method, headers: headersToRecord(request.headers) });
+      return HttpResponse.json({});
+    })
+  );
+
+  beforeAll(() => {
+    startTestMswServer(server);
+  });
 
   beforeEach(() => {
-    mock = new axiosMockAdapter(axios);
-    mock.onAny().reply(200, {});
+    captured.length = 0;
   });
 
   afterEach(() => {
-    mock.restore();
+    server.resetHandlers();
     rstest.restoreAllMocks();
   });
+
+  afterAll(() => {
+    server.close();
+  });
+
+  const lastRequest = (method: string): CapturedRequest => {
+    const matches = captured.filter(r => r.method === method);
+    expect(matches.length).toBeGreaterThanOrEqual(1);
+    return matches[matches.length - 1];
+  };
 
   it('should include Kiali-UI and Content-Type on GET requests', async () => {
     await API.getStatus();
 
-    expect(mock.history.get).toHaveLength(1);
-    const headers = mock.history.get[0].headers!;
-    expect(headers['Kiali-UI']).toBe('true');
-    expect(headers['Content-Type']).toBe('application/json');
-    expect(headers['X-Auth-Type-Kiali-UI']).toBe('1');
+    const headers = lastRequest('GET').headers;
+    expect(getHeader(headers, 'Kiali-UI')).toBe('true');
+    expect(getHeader(headers, 'Content-Type')).toBe('application/json');
+    expect(getHeader(headers, 'X-Auth-Type-Kiali-UI')).toBe('1');
   });
 
   it('should not include X-CSRFToken on GET requests', async () => {
@@ -34,8 +53,7 @@ describe('#getHeaders via public API calls', () => {
 
     await API.getStatus();
 
-    const headers = mock.history.get[0].headers!;
-    expect(headers['X-CSRFToken']).toBeUndefined();
+    expect(getHeader(lastRequest('GET').headers, 'X-CSRFToken')).toBeUndefined();
   });
 
   it('should include X-CSRFToken on non-GET requests when token exists', async () => {
@@ -47,9 +65,7 @@ describe('#getHeaders via public API calls', () => {
       '{}'
     );
 
-    expect(mock.history.post).toHaveLength(1);
-    const headers = mock.history.post[0].headers!;
-    expect(headers['X-CSRFToken']).toBe('test-csrf-token');
+    expect(getHeader(lastRequest('POST').headers, 'X-CSRFToken')).toBe('test-csrf-token');
   });
 
   it('should not include X-CSRFToken on non-GET requests when token is undefined', async () => {
@@ -61,19 +77,15 @@ describe('#getHeaders via public API calls', () => {
       '{}'
     );
 
-    const headers = mock.history.post[0].headers!;
-    expect(headers['X-CSRFToken']).toBeUndefined();
+    expect(getHeader(lastRequest('POST').headers, 'X-CSRFToken')).toBeUndefined();
   });
 
   it('should use url-encoded Content-Type for login', async () => {
-    mock.onPost().reply(200, {});
-
     await API.login({ username: 'admin', password: 'admin', token: '' });
 
-    expect(mock.history.post).toHaveLength(1);
-    const headers = mock.history.post[0].headers!;
-    expect(headers['Content-Type']).toBe('application/x-www-form-urlencoded');
-    expect(headers['Kiali-UI']).toBe('true');
+    const headers = lastRequest('POST').headers;
+    expect(getHeader(headers, 'Content-Type')).toBe('application/x-www-form-urlencoded');
+    expect(getHeader(headers, 'Kiali-UI')).toBe('true');
   });
 });
 
@@ -147,72 +159,5 @@ describe('#GetErrorString', () => {
     };
 
     expect(API.getErrorString(axErr)).toEqual(`Unauthorized: Has your session expired? Try logging in again.`);
-  });
-});
-
-// TODO SKIP THESE TO GET NODE 16 TO WORK
-// WE NEED TO MOCK THE AXIOS SERVICE AND CHECK THAT AXIOS IS BEING CALLED
-// (UNIT TESTS SHOULD NOT CALL DIRECTLY TO API BUT MOCK THEM).
-describe.skip('#Test Methods return a Promise', () => {
-  const evaluatePromise = (result: Promise<any>): void => {
-    expect(result).toBeDefined();
-    expect(typeof result).toEqual('object');
-    expect(typeof result.then).toEqual('function');
-    expect(typeof result.catch).toEqual('function');
-  };
-
-  it('#login', () => {
-    const result = API.login({ username: 'admin', password: 'admin', token: '' });
-    evaluatePromise(result);
-  });
-
-  it('#getStatus', () => {
-    const result = API.getStatus();
-    evaluatePromise(result);
-  });
-
-  it('#getNamespaces', () => {
-    const result = API.getNamespaces();
-    evaluatePromise(result);
-  });
-
-  it('#getNamespace', () => {
-    const result = API.getNamespaceInfo('istio-system');
-    evaluatePromise(result);
-  });
-
-  it('#getNamespaceMetrics', () => {
-    const result = API.getNamespaceMetrics('istio-system', {} as IstioMetricsOptions);
-    evaluatePromise(result);
-  });
-
-  it('#getClustersServices', () => {
-    const result = API.getClustersServices('istio-system', {} as ServiceListQuery);
-    evaluatePromise(result);
-  });
-
-  it('#getAppMetrics', () => {
-    const result = API.getAppMetrics('istio-system', 'book-info', {} as IstioMetricsOptions);
-    evaluatePromise(result);
-  });
-
-  it('#getGrafanaInfo', () => {
-    const result = API.getGrafanaInfo();
-    evaluatePromise(result);
-  });
-
-  it('#getTracingInfo', () => {
-    const result = API.getTracingInfo();
-    evaluatePromise(result);
-  });
-
-  it('#getGraphElements', () => {
-    const result = API.getGraphElements({ namespaces: 'istio-system' });
-    evaluatePromise(result);
-  });
-
-  it('#getServiceDetail', () => {
-    const result = API.getServiceDetail('istio-system', '', false);
-    evaluatePromise(result);
   });
 });

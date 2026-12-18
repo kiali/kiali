@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { getScenarioConfig, getItemHealthStatus, getAllNamespaces } from '../scenarios';
 
 // Map mock health status to backend status string

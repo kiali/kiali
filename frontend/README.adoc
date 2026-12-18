@@ -182,7 +182,7 @@ To add a new mock endpoint:
 
 [source,typescript]
 ----
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 
 export const myHandlers = [
   http.get('*/api/my-endpoint', () => {
@@ -194,11 +194,11 @@ export const myHandlers = [
 3. Export the handlers in `src/mocks/handlers/index.ts`
 
 [NOTE]
-The `mockServiceWorker.js` file is auto-generated and not committed to the repository. It's created automatically when running `yarn start:mock`.
+The `mockServiceWorker.js` file is auto-generated and not committed to the repository. `yarn start:mock` and `yarn msw:init` regenerate it when the installed MSW version changes.
 
 === Internationalization (i18n)
 
-Kiali supports internationalization with the `react-i18next` library. String literals to be translated are added automatically to a locale file (stored in `public/locales/<language>/translation.json`), during the development phase, with `i18n-parser` (executed along with `yarn start` or `yarn build` command). At runtime, the i18n library will use these locale files to perform translation to a specific language.
+Kiali supports internationalization with the `react-i18next` library. String literals wrapped in `t()` are collected into locale files (`public/locales/<language>/translation.json`) by `i18next-parser` when you run `make i18n` from the repository root or `yarn i18n` from `frontend/` (catalogs are not regenerated during `yarn start` or `yarn build`). At runtime, the i18n library loads those locale files to translate the UI.
 
 Users change language from *Preferences* in the user dropdown. Language selection is shown by default. The `ui_defaults.i18n.show_selector` setting is deprecated: setting it to `false` hides the language selector, but the setting will be removed in a future release.
 
