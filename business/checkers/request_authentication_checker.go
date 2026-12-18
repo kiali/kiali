@@ -18,11 +18,7 @@ type RequestAuthenticationChecker struct {
 	AuthorizationPolicies  []*security_v1.AuthorizationPolicy
 	Cluster                string
 	RequestAuthentications []*security_v1.RequestAuthentication
-	// SupportsJwtRulePresence indicates the cluster's Istio understands
-	// jwtRule.presence (Istio 1.32+). KIA1118 is skipped otherwise: suggesting
-	// presence: REQUIRED on an older mesh would produce config istiod rejects.
-	SupportsJwtRulePresence bool
-	WorkloadsPerNamespace   map[string]models.Workloads
+	WorkloadsPerNamespace  map[string]models.Workloads
 }
 
 func (m RequestAuthenticationChecker) Check() models.IstioValidations {
@@ -34,9 +30,7 @@ func (m RequestAuthenticationChecker) Check() models.IstioValidations {
 		validations.MergeValidations(m.runChecks(peerAuthn))
 	}
 
-	if m.SupportsJwtRulePresence {
-		validations.MergeValidations(m.checkJwtRulePresence())
-	}
+	validations.MergeValidations(m.checkJwtRulePresence())
 
 	return validations
 }

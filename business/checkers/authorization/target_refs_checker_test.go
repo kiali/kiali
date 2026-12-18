@@ -43,8 +43,7 @@ func TestTargetRefsCheckerRouteExistsValid(t *testing.T) {
 	checker := TargetRefsChecker{
 		AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", nil,
 			[]*api_v1beta1.PolicyTargetReference{createHTTPRouteTargetRef("my-route", "")}, api_security_v1.AuthorizationPolicy_ALLOW),
-		K8sHTTPRoutes:                []*k8s_networking_v1.HTTPRoute{route},
-		HTTPRouteAttachmentSupported: true,
+		K8sHTTPRoutes: []*k8s_networking_v1.HTTPRoute{route},
 	}
 	checks, valid := checker.Check()
 	assert.True(valid)
@@ -62,9 +61,8 @@ func TestTargetRefsCheckerRouteNotFound(t *testing.T) {
 	assert := assert.New(t)
 
 	checker := TargetRefsChecker{
-		AuthorizationPolicy:          createAuthsPolicyWithSingleRef("ap-1", "bookinfo", "missing-route"),
-		K8sHTTPRoutes:                []*k8s_networking_v1.HTTPRoute{data.CreateEmptyHTTPRoute("my-route", "bookinfo", []string{"example.com"})},
-		HTTPRouteAttachmentSupported: true,
+		AuthorizationPolicy: createAuthsPolicyWithSingleRef("ap-1", "bookinfo", "missing-route"),
+		K8sHTTPRoutes:       []*k8s_networking_v1.HTTPRoute{data.CreateEmptyHTTPRoute("my-route", "bookinfo", []string{"example.com"})},
 	}
 	checks, valid := checker.Check()
 	assert.False(valid)
@@ -83,8 +81,7 @@ func TestTargetRefsCheckerWrongNamespace(t *testing.T) {
 	checker := TargetRefsChecker{
 		AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", nil,
 			[]*api_v1beta1.PolicyTargetReference{createHTTPRouteTargetRef("my-route", "other-ns")}, api_security_v1.AuthorizationPolicy_ALLOW),
-		K8sHTTPRoutes:                []*k8s_networking_v1.HTTPRoute{route},
-		HTTPRouteAttachmentSupported: true,
+		K8sHTTPRoutes: []*k8s_networking_v1.HTTPRoute{route},
 	}
 	checks, valid := checker.Check()
 	assert.False(valid)
@@ -105,8 +102,7 @@ func TestTargetRefsCheckerExplicitSameNamespaceStillWarns(t *testing.T) {
 	checker := TargetRefsChecker{
 		AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", nil,
 			[]*api_v1beta1.PolicyTargetReference{createHTTPRouteTargetRef("my-route", "bookinfo")}, api_security_v1.AuthorizationPolicy_ALLOW),
-		K8sHTTPRoutes:                []*k8s_networking_v1.HTTPRoute{route},
-		HTTPRouteAttachmentSupported: true,
+		K8sHTTPRoutes: []*k8s_networking_v1.HTTPRoute{route},
 	}
 	checks, valid := checker.Check()
 	assert.False(valid)
@@ -125,9 +121,8 @@ func TestTargetRefsCheckerUnsupportedAction(t *testing.T) {
 	for _, action := range []api_security_v1.AuthorizationPolicy_Action{api_security_v1.AuthorizationPolicy_CUSTOM, api_security_v1.AuthorizationPolicy_AUDIT} {
 		route := data.CreateEmptyHTTPRoute("my-route", "bookinfo", []string{"example.com"})
 		checker := TargetRefsChecker{
-			AuthorizationPolicy:          createAuthzWithTargetRefs("ap-1", "bookinfo", createHTTPRouteTargetRef("my-route", ""), nil, action),
-			K8sHTTPRoutes:                []*k8s_networking_v1.HTTPRoute{route},
-			HTTPRouteAttachmentSupported: true,
+			AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", createHTTPRouteTargetRef("my-route", ""), nil, action),
+			K8sHTTPRoutes:       []*k8s_networking_v1.HTTPRoute{route},
 		}
 		checks, valid := checker.Check()
 		assert.False(valid, "expected KIA0113 for action %s", action.String())
@@ -150,8 +145,7 @@ func TestTargetRefsCheckerMixedKinds(t *testing.T) {
 				createHTTPRouteTargetRef("my-route", ""),
 				serviceRef,
 			}, api_security_v1.AuthorizationPolicy_ALLOW),
-		K8sHTTPRoutes:                []*k8s_networking_v1.HTTPRoute{route},
-		HTTPRouteAttachmentSupported: true,
+		K8sHTTPRoutes: []*k8s_networking_v1.HTTPRoute{route},
 	}
 	checks, valid := checker.Check()
 	assert.False(valid)
@@ -168,27 +162,8 @@ func TestTargetRefsCheckerNoHTTPRouteRefsSkipped(t *testing.T) {
 
 	serviceRef := &api_v1beta1.PolicyTargetReference{Group: "", Kind: "Service", Name: "productpage"}
 	checker := TargetRefsChecker{
-		AuthorizationPolicy:          createAuthzWithTargetRefs("ap-1", "bookinfo", serviceRef, nil, api_security_v1.AuthorizationPolicy_CUSTOM),
-		K8sHTTPRoutes:                nil,
-		HTTPRouteAttachmentSupported: true,
-	}
-	checks, valid := checker.Check()
-	assert.True(valid)
-	assert.Empty(checks)
-}
-
-// Pre-1.32 Istio rejects HTTPRoute targetRefs at admission: the checker
-// stays silent so the details view does not flag config the mesh refuses.
-func TestTargetRefsCheckerAttachmentUnsupported_NoChecks(t *testing.T) {
-	conf := config.NewConfig()
-	config.Set(conf)
-	assert := assert.New(t)
-
-	route := data.CreateEmptyHTTPRoute("my-route", "bookinfo", []string{"example.com"})
-	checker := TargetRefsChecker{
-		AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", nil,
-			[]*api_v1beta1.PolicyTargetReference{createHTTPRouteTargetRef("missing-route", "other-ns")}, api_security_v1.AuthorizationPolicy_CUSTOM),
-		K8sHTTPRoutes: []*k8s_networking_v1.HTTPRoute{route},
+		AuthorizationPolicy: createAuthzWithTargetRefs("ap-1", "bookinfo", serviceRef, nil, api_security_v1.AuthorizationPolicy_CUSTOM),
+		K8sHTTPRoutes:       nil,
 	}
 	checks, valid := checker.Check()
 	assert.True(valid)

@@ -21,11 +21,6 @@ import (
 type TargetRefsChecker struct {
 	AuthorizationPolicy *security_v1.AuthorizationPolicy
 	K8sHTTPRoutes       []*k8s_networking_v1.HTTPRoute
-	// HTTPRouteAttachmentSupported indicates the cluster's Istio supports
-	// attaching AuthorizationPolicies to Gateway API HTTPRoutes (Istio 1.32+).
-	// When false the HTTPRoute checks are skipped: the targetRef kind is
-	// rejected by older istiods, so flagging its details would only add noise.
-	HTTPRouteAttachmentSupported bool
 }
 
 type targetRefWithPath struct {
@@ -35,9 +30,6 @@ type targetRefWithPath struct {
 
 func (c TargetRefsChecker) Check() ([]*models.IstioCheck, bool) {
 	checks, valid := make([]*models.IstioCheck, 0), true
-	if !c.HTTPRouteAttachmentSupported || c.AuthorizationPolicy == nil {
-		return checks, valid
-	}
 	spec := &c.AuthorizationPolicy.Spec
 
 	refs := make([]targetRefWithPath, 0, len(spec.TargetRefs)+1)

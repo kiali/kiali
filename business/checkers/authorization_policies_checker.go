@@ -27,11 +27,8 @@ type AuthorizationPolicyChecker struct {
 	ServiceAccounts       map[string][]string
 	ServiceEntries        []*networking_v1.ServiceEntry
 	Services              []core_v1.Service
-	// SupportsHTTPRouteTargetRefs indicates the cluster's Istio supports
-	// attaching AuthorizationPolicies to Gateway API HTTPRoutes (Istio 1.32+).
-	SupportsHTTPRouteTargetRefs bool
-	VirtualServices             []*networking_v1.VirtualService
-	WorkloadsPerNamespace       map[string]models.Workloads
+	VirtualServices       []*networking_v1.VirtualService
+	WorkloadsPerNamespace map[string]models.Workloads
 }
 
 func (a AuthorizationPolicyChecker) Check() models.IstioValidations {
@@ -70,7 +67,7 @@ func (a AuthorizationPolicyChecker) runChecks(authPolicy *security_v1.Authorizat
 		authorization.NoHostChecker{AuthorizationPolicy: authPolicy, IdentityDomain: a.IdentityDomain, KubeServiceHosts: a.KubeServiceHosts,
 			Namespaces: a.Namespaces, PolicyAllowAny: a.PolicyAllowAny, ServiceEntries: serviceHosts, VirtualServices: a.VirtualServices},
 		authorization.PrincipalsChecker{AuthorizationPolicy: authPolicy, Cluster: a.Cluster, KnownTrustDomains: a.KnownTrustDomains, ServiceAccounts: a.ServiceAccounts},
-		authorization.TargetRefsChecker{AuthorizationPolicy: authPolicy, K8sHTTPRoutes: a.K8sHTTPRoutes, HTTPRouteAttachmentSupported: a.SupportsHTTPRouteTargetRefs},
+		authorization.TargetRefsChecker{AuthorizationPolicy: authPolicy, K8sHTTPRoutes: a.K8sHTTPRoutes},
 	}
 
 	for _, checker := range enabledCheckers {
