@@ -47,9 +47,8 @@ func WorkloadStatusHealth(ws *WorkloadStatus) HealthStatus {
 	available := ws.AvailableReplicas
 	synced := ws.SyncedProxies
 
-	// NOT READY: User has scaled down a workload
 	if desired == 0 {
-		return HealthStatusNotReady
+		return HealthStatusHealthy
 	}
 
 	// DEGRADED: Has available pods but less than desired

@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { HealthStatusPopover } from '../HealthStatusPopover';
+import { WorkloadHealth } from 'types/Health';
 
 rstest.mock('utils/I18nUtils', () => ({
-  t: (key: string) => key
+  t: (key: string) => key,
+  useKialiTranslation: () => ({ t: (key: string) => key })
 }));
 
 const mockHealth = (statusName: string, isHealthy: boolean): object => ({
@@ -26,6 +28,27 @@ describe('HealthStatusPopover', () => {
   it('renders status name from healthy health object', (): void => {
     render(<HealthStatusPopover health={mockHealth('Healthy', true) as any} />);
     expect(screen.getByText('Healthy')).toBeInTheDocument();
+  });
+
+  it('renders Scaled to 0 for a healthy workload with zero desired replicas', () => {
+    const health = WorkloadHealth.fromJson(
+      'test',
+      'worker',
+      {
+        status: { status: 'Healthy' },
+        workloadStatus: {
+          name: 'worker',
+          desiredReplicas: 0,
+          availableReplicas: 0,
+          currentReplicas: 0,
+          syncedProxies: -1
+        }
+      },
+      { rateInterval: 60 }
+    );
+
+    render(<HealthStatusPopover health={health} />);
+    expect(screen.getByText('Scaled to 0')).toBeInTheDocument();
   });
 
   it('renders status name from unhealthy health object', (): void => {

@@ -29,6 +29,7 @@ export const enum HealthItemType {
 export interface HealthItem {
   children?: HealthSubItem[];
   durationLabel?: string;
+  scaledToZero?: boolean;
   status: Status;
   text?: string;
   title: string;
@@ -68,6 +69,7 @@ export interface HealthItemConfig {
 }
 
 export interface HealthSubItem {
+  scaledToZero?: boolean;
   status: Status;
   text: string;
   value?: number;
@@ -108,6 +110,10 @@ export const getHealthItemDisplayTitle = (item: HealthItem): string => {
 };
 
 export const formatHealthSubItemText = (sub: HealthSubItem): string => {
+  if (sub.scaledToZero) {
+    return `${sub.text}: ${t('Scaled to 0')}`;
+  }
+
   if (sub.text === 'Inbound' || sub.text === 'Outbound') {
     const direction = t(sub.text);
 
@@ -240,12 +246,8 @@ export const ratioCheck = (
   desiredReplicas: number,
   syncedProxies: number
 ): Status => {
-  /*
-    NOT READY STATE
- */
-  // User has scaled down a workload, then desired replicas will be 0 and it's not an error condition
   if (desiredReplicas === 0) {
-    return NOT_READY;
+    return HEALTHY;
   }
 
   /*
@@ -451,6 +453,9 @@ export abstract class Health {
   }
 }
 
+export const getHealthStatusLabel = (health: Health, status = health.getStatus()): string =>
+  status === HEALTHY && health.getWorkloadStatus()?.scaledToZero ? t('Scaled to 0') : status.name;
+
 interface HealthContext {
   hasAmbient?: boolean;
   hasSidecar?: boolean;
@@ -458,6 +463,18 @@ interface HealthContext {
 }
 
 const emptyRequestHealth = (): RequestHealth => ({ inbound: {}, outbound: {}, healthAnnotations: {} });
+
+const workloadReplicaItem = (workload: WorkloadStatus, status: Status, proxyMessage = ''): HealthSubItem => {
+  const scaledToZero = workload.desiredReplicas === 0;
+
+  return {
+    scaledToZero,
+    status,
+    text: scaledToZero
+      ? workload.name
+      : `${workload.name}: ${workload.availableReplicas} / ${workload.desiredReplicas}${proxyMessage}`
+  };
+};
 
 export class ServiceHealth extends Health {
   constructor(
@@ -551,16 +568,14 @@ export class AppHealth extends Health {
           proxyMessage = proxyStatusMessage(d.syncedProxies, d.desiredReplicas);
         }
 
-        return {
-          text: `${d.name}: ${d.availableReplicas} / ${d.desiredReplicas}${proxyMessage}`,
-          status: status
-        };
+        return workloadReplicaItem(d, status, proxyMessage);
       });
 
       const podsStatus = children.map(i => i.status).reduce((prev, cur) => mergeStatus(prev, cur), NA);
 
       const item: HealthItem = {
         type: HealthItemType.POD_STATUS,
+        scaledToZero: children.length > 0 && children.every(child => child.scaledToZero),
         status: podsStatus,
         title: '',
         children: children
@@ -599,19 +614,11 @@ export class AppHealth extends Health {
   }
 }
 
-const emptyWorkloadStatus = (): WorkloadStatus => ({
-  name: '',
-  desiredReplicas: 0,
-  currentReplicas: 0,
-  availableReplicas: 0,
-  syncedProxies: -1
-});
-
 export class WorkloadHealth extends Health {
   constructor(
     ns: string,
     workload: string,
-    workloadStatus: WorkloadStatus,
+    workloadStatus: WorkloadStatus | undefined,
     public requests: RequestHealth,
     ctx: HealthContext,
     backendStatus?: CalculatedHealthStatus
@@ -623,7 +630,7 @@ export class WorkloadHealth extends Health {
     new WorkloadHealth(
       ns,
       workload,
-      json.workloadStatus ?? emptyWorkloadStatus(),
+      json.workloadStatus ?? undefined,
       json.requests ?? emptyRequestHealth(),
       ctx,
       json.status
@@ -632,7 +639,7 @@ export class WorkloadHealth extends Health {
   private static computeItems(
     ns: string,
     workload: string,
-    workloadStatus: WorkloadStatus,
+    workloadStatus: WorkloadStatus | undefined,
     requests: RequestHealth,
     ctx: HealthContext
   ): HealthConfig {
@@ -650,14 +657,10 @@ export class WorkloadHealth extends Health {
 
       const item: HealthItem = {
         type: HealthItemType.POD_STATUS,
+        scaledToZero: workloadStatus.desiredReplicas === 0,
         status: podsStatus,
         title: '',
-        children: [
-          {
-            text: `${workloadStatus.name}: ${workloadStatus.availableReplicas} / ${workloadStatus.desiredReplicas}`,
-            status: podsStatus
-          }
-        ]
+        children: [workloadReplicaItem(workloadStatus, podsStatus)]
       };
 
       if (podsStatus !== NA && podsStatus !== HEALTHY) {
