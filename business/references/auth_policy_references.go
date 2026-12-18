@@ -114,8 +114,9 @@ func (n AuthorizationPolicyReferences) getHTTPRouteReferences(ap *security_v1.Au
 		if ref == nil || ref.Kind != kubernetes.K8sHTTPRoutes.Kind || ref.Group != kubernetes.K8sHTTPRoutes.Group {
 			continue
 		}
-		// HTTPRoute attachment requires the route to be in the policy namespace.
-		if ref.Namespace != "" && ref.Namespace != ap.Namespace {
+		// Istio rejects any explicit targetRef namespace; only unset namespace
+		// means the route in the policy's namespace.
+		if ref.Namespace != "" {
 			continue
 		}
 		for _, rt := range n.K8sHTTPRoutes {

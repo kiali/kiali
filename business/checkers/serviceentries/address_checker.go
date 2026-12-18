@@ -60,11 +60,13 @@ func (a AddressChecker) checkServiceEntry(se *networking_v1.ServiceEntry, valida
 		Cluster:   a.Cluster,
 	}
 	validation := &models.IstioValidation{
-		Cluster:    a.Cluster,
-		Name:       se.Name,
-		Namespace:  se.Namespace,
-		ObjectGVK:  kubernetes.ServiceEntries,
-		Valid:      false,
+		Cluster:   a.Cluster,
+		Name:      se.Name,
+		Namespace: se.Namespace,
+		ObjectGVK: kubernetes.ServiceEntries,
+		// KIA1213 is warning severity: keep Valid true, matching the sibling
+		// MultiMatchChecker (KIA1211) convention.
+		Valid:      true,
 		Checks:     checks,
 		References: make([]models.IstioValidationKey, 0),
 	}

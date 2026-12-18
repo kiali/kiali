@@ -150,8 +150,9 @@ func TestTargetRefsCheckerMixedKinds(t *testing.T) {
 	checks, valid := checker.Check()
 	assert.False(valid)
 	assert.Len(checks, 1)
-	assert.Equal(models.WarningSeverity, checks[0].Severity)
+	assert.Equal(models.ErrorSeverity, checks[0].Severity)
 	assert.NoError(validations.ConfirmIstioCheckMessage("authorizationpolicy.targetrefs.mixedkinds", checks[0]))
+	assert.Equal("spec/targetRefs[1]", checks[0].Path)
 }
 
 func TestTargetRefsCheckerNoHTTPRouteRefsSkipped(t *testing.T) {

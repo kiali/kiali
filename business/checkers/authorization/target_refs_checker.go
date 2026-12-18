@@ -44,20 +44,20 @@ func (c TargetRefsChecker) Check() ([]*models.IstioCheck, bool) {
 	}
 
 	httpRouteRefs := make([]targetRefWithPath, 0)
-	hasOtherKind := false
+	var otherKindPath string
 	for _, ref := range refs {
 		if isHTTPRouteTargetRef(ref.ref) {
 			httpRouteRefs = append(httpRouteRefs, ref)
-		} else {
-			hasOtherKind = true
+		} else if otherKindPath == "" {
+			otherKindPath = ref.path
 		}
 	}
 	if len(httpRouteRefs) == 0 {
 		return checks, valid
 	}
 
-	if hasOtherKind {
-		checks = append(checks, c.buildCheck("authorizationpolicy.targetrefs.mixedkinds", "spec/targetRefs"))
+	if otherKindPath != "" {
+		checks = append(checks, c.buildCheck("authorizationpolicy.targetrefs.mixedkinds", otherKindPath))
 		valid = false
 	}
 

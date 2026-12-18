@@ -109,14 +109,15 @@ func TestAmbientPolicyChecker_L7WithTargetRefsAndEnrollment_NoWarning(t *testing
 	assert.Empty(t, vals)
 }
 
-func TestAmbientPolicyChecker_L7WithHTTProuteTargetRef_StillWarnsMissingTargetRefs(t *testing.T) {
+func TestAmbientPolicyChecker_L7WithHTTPRouteTargetRefOnly_NoWaypointWarnings(t *testing.T) {
 	conf := config.NewConfig()
 	config.Set(conf)
 	cluster := conf.KubernetesConfig.ClusterName
 	ns := "ambient-ns"
 
-	// HTTPRoute targetRefs are ingress-only (experimental); waypoints ignore them,
-	// so an L7 policy in an Ambient namespace must still get the KIA0110 warning.
+	// HTTPRoute targetRefs are ingress-only attachment (Istio 1.32+): the policy
+	// is enforced at the ingress gateway, never by a waypoint, so an Ambient
+	// namespace must not produce KIA0110/KIA0109 waypoint warnings.
 	ap := data.CreateEmptyAuthorizationPolicy("reviews-l7", ns)
 	ap.Spec.Rules = []*security_v1_api.Rule{
 		{
@@ -144,16 +145,8 @@ func TestAmbientPolicyChecker_L7WithHTTProuteTargetRef_StillWarnsMissingTargetRe
 	}.Check()
 
 	key := models.BuildKey(kubernetes.AuthorizationPolicies, ap.Name, ns, cluster)
-	validation, ok := vals[key]
-	require.True(t, ok)
-	found := false
-	for _, check := range validation.Checks {
-		if check.Code == "KIA0110" {
-			found = true
-			assert.NoError(t, validations.ConfirmIstioCheckMessage("authorizationpolicy.ambient.l7notargetrefs", check))
-		}
-	}
-	assert.True(t, found, "expected KIA0110 for HTTPRoute-only targetRefs")
+	_, ok := vals[key]
+	assert.False(t, ok, "ingress-attached policy must not get waypoint warnings")
 }
 
 func TestAmbientPolicyChecker_L7WithGatewayTargetRef_NoMissingTargetRefsWarning(t *testing.T) {

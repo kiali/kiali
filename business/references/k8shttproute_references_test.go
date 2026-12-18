@@ -97,9 +97,14 @@ func TestK8sHTTPRouteAuthorizationPolicyReferences(t *testing.T) {
 	otherNsAp.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
 		{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "route1"},
 	}
+	// Explicit namespace (even same as the route) is rejected by istiod — do not link.
+	explicitNsAp := data.CreateEmptyAuthorizationPolicy("explicit-ns-authz", "bookinfo")
+	explicitNsAp.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
+		{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "route1", Namespace: "bookinfo"},
+	}
 
 	routeReferences := K8sHTTPRouteReferences{
-		AuthorizationPolicies: []*security_v1.AuthorizationPolicy{ap, otherNsAp},
+		AuthorizationPolicies: []*security_v1.AuthorizationPolicy{ap, otherNsAp, explicitNsAp},
 		IdentityDomain:        config.ResolveIdentityDomain(conf.ExternalServices.Istio.IstioIdentityDomain, ""),
 		K8sHTTPRoutes:         []*k8s_networking_v1.HTTPRoute{route},
 		Namespaces:            []string{"bookinfo", "bookinfo2"},
@@ -107,14 +112,13 @@ func TestK8sHTTPRouteAuthorizationPolicyReferences(t *testing.T) {
 	references := routeReferences.References()[models.IstioReferenceKey{ObjectGVK: kubernetes.K8sHTTPRoutes, Namespace: "bookinfo", Name: "route1"}]
 	assert.NotNil(references)
 
-	var authzRef *models.IstioReference
-	for i, ref := range references.ObjectReferences {
+	authzRefs := make([]models.IstioReference, 0)
+	for _, ref := range references.ObjectReferences {
 		if ref.ObjectGVK == kubernetes.AuthorizationPolicies {
-			authzRef = &references.ObjectReferences[i]
-			break
+			authzRefs = append(authzRefs, ref)
 		}
 	}
-	assert.NotNil(authzRef, "expected an AuthorizationPolicy reference")
-	assert.Equal("route-authz", authzRef.Name)
-	assert.Equal("bookinfo", authzRef.Namespace)
+	assert.Len(authzRefs, 1, "expected only the unset-namespace AuthorizationPolicy reference")
+	assert.Equal("route-authz", authzRefs[0].Name)
+	assert.Equal("bookinfo", authzRefs[0].Namespace)
 }
