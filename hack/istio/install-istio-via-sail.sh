@@ -118,7 +118,8 @@ NETWORK_ID=""
 # Sail operator install source configuration.
 # These can be provided via environment variables (preferred for multicluster scripts)
 # or via command line args (useful for direct/manual usage).
-SAIL_OPERATOR_HELM_REPO="${SAIL_OPERATOR_HELM_REPO:-https://istio-ecosystem.github.io/sail-operator}"
+DEFAULT_SAIL_OPERATOR_HELM_REPO="https://istio-ecosystem.github.io/sail-operator"
+SAIL_OPERATOR_HELM_REPO="${SAIL_OPERATOR_HELM_REPO:-${DEFAULT_SAIL_OPERATOR_HELM_REPO}}"
 SAIL_OPERATOR_CHART_VERSION="${SAIL_OPERATOR_CHART_VERSION:-}"
 SAIL_OPERATOR_GIT_REPO="${SAIL_OPERATOR_GIT_REPO:-https://github.com/istio-ecosystem/sail-operator.git}"
 SAIL_OPERATOR_GIT_REF="${SAIL_OPERATOR_GIT_REF:-}"
@@ -240,6 +241,7 @@ fi
 # Install Sail operator using one of two methods:
 # 1. From a git ref (e.g., main/master branch or RC tag) - useful for testing unreleased versions
 # 2. From a Helm repository (default) - standard installation method
+SAIL_CHART_VERSION=""
 if [ -n "${SAIL_OPERATOR_GIT_REF}" ]; then
   # Method 1: Install from git ref
   echo "Installing Sail operator from git ref: ${SAIL_OPERATOR_GIT_REF} (${SAIL_OPERATOR_GIT_REPO})"
@@ -258,7 +260,6 @@ else
   # Pin Sail operator chart version to match Istio major.minor so we install a compatible
   # operator. Without this, Helm installs the latest chart, which can break CI for older branches.
   ISTIO_MINOR=$(echo "${ISTIO_VERSION:-}" | cut -d. -f1-2)
-  SAIL_CHART_VERSION=""
 
   # If user provided an explicit chart version, use it. Otherwise, auto-detect based on Istio version.
   if [ -n "${SAIL_OPERATOR_CHART_VERSION}" ]; then
@@ -275,13 +276,25 @@ else
     fi
   fi
 
+  # Set the operator defaults for Istio resources created outside this script.
+  SAIL_IMAGE_OVERRIDES=()
+  if [[ "${SAIL_CHART_VERSION}" == "1.30.4" && "${SAIL_OPERATOR_HELM_REPO%/}" == "${DEFAULT_SAIL_OPERATOR_HELM_REPO}" ]]; then
+    SAIL_IMAGE_OVERRIDES=(
+      --set-string 'deployment.annotations.images\.v1_30_4\.istiod=docker.io/istio/pilot:1.30.4'
+      --set-string 'deployment.annotations.images\.v1_30_4\.proxy=docker.io/istio/proxyv2:1.30.4'
+      --set-string 'deployment.annotations.images\.v1_30_4\.cni=docker.io/istio/install-cni:1.30.4'
+      --set-string 'deployment.annotations.images\.v1_30_4\.ztunnel=docker.io/istio/ztunnel:1.30.4'
+    )
+  fi
+
   helm upgrade sail-operator sail-operator \
     --install \
     --create-namespace \
     --namespace sail-operator \
     --wait \
     --repo "${SAIL_OPERATOR_HELM_REPO}" \
-    ${SAIL_CHART_VERSION:+--version "$SAIL_CHART_VERSION"}
+    ${SAIL_CHART_VERSION:+--version "$SAIL_CHART_VERSION"} \
+    "${SAIL_IMAGE_OVERRIDES[@]}"
 fi
 
 # Pin Gateway API version based on Istio version:
@@ -445,6 +458,15 @@ else
   ISTIO_YAML=$(echo "$ISTIO_YAML" | yq eval '
     .spec.values.global.multiCluster.clusterName = "cluster-default"
   ' -)
+fi
+
+# The upstream Sail 1.30.4 chart defaults to the retired Istio image registry.
+if [[ "${SAIL_CHART_VERSION}" == "1.30.4" && "${SAIL_OPERATOR_HELM_REPO%/}" == "${DEFAULT_SAIL_OPERATOR_HELM_REPO}" ]]; then
+  ISTIO_YAML=$(yq '.spec.values.global.hub = "docker.io/istio"' <<< "$ISTIO_YAML")
+  if [ "${CONFIG_PROFILE}" == "ambient" ]; then
+    cniYAML=$(yq '.spec.values.cni.hub = "docker.io/istio"' <<< "$cniYAML")
+    ztunnelYAML=$(yq '.spec.values.ztunnel.hub = "docker.io/istio"' <<< "$ztunnelYAML")
+  fi
 fi
 
 if [ -n "${PATCH_FILE}" ]; then
