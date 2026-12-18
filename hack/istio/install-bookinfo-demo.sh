@@ -294,6 +294,13 @@ fi
 if [ -z "$BOOKINFO_YAML" ]; then
   BOOKINFO_YAML="${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo.yaml"
 fi
+# registry.istio.io no longer allows anonymous pulls; mirror.gcr.io has the same images
+if { [ "${ARCH}" == "amd64" ] || [ "${ARCH}" == "arm64" ]; } && [ "${BOOKINFO_YAML}" == "${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo.yaml" ]; then
+  sed -e 's|registry.istio.io/release/|mirror.gcr.io/istio/|g' \
+      -e 's|docker.io/istio/|mirror.gcr.io/istio/|g' \
+      "${BOOKINFO_YAML}" > "${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo-mirror.yaml"
+  BOOKINFO_YAML="${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo-mirror.yaml"
+fi
 if [ -z "$GATEWAY_YAML" ]; then
   if [ "${AMBIENT_ENABLED}" == "true" ] || [ "${AGENTGATEWAY_INGRESS}" == "true" ]; then
     GATEWAY_YAML="${ISTIO_DIR}/samples/bookinfo/gateway-api/bookinfo-gateway.yaml"

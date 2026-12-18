@@ -27,31 +27,25 @@ infomsg() {
 }
 
 determine_tracing_use_waypoint_name() {
-  # use_waypoint_name is needed for Istio < 1.28 and Istio >= 1.30 (not for 1.28.x / 1.29.x)
+  # See kiali_istio_tracing_use_waypoint_name in hack/istio/version-utils.sh.
+  # use_waypoint_name is needed for Istio < 1.28 and for the #58688 regression
+  # window (1.30.0–1.30.8, 1.31.0–1.31.4, 1.32.0). Fixed again by #62981 in
+  # 1.30.9 / 1.31.5 / 1.32.1 (and later).
   if [ -z "${AMBIENT:-}" ]; then
     echo "false"
     return 0
   fi
 
   local effective_version=""
-  if [ -n "${ISTIO_VERSION:-}" ]; then
-    effective_version="$(kiali_istio_normalize_version "${ISTIO_VERSION}")" || {
-      echo "ERROR: Unable to parse --istio-version value '${ISTIO_VERSION}'." >&2
-      return 1
-    }
-  else
-    effective_version="$(kiali_istio_detect_installed_version_from_istiod "istio-system")" || {
-      echo "ERROR: Unable to detect the installed Istio version from the cluster (istiod image tag) while running ambient tests." >&2
-      echo "ERROR: Please pass --istio-version explicitly or ensure the istiod deployment image has a version tag." >&2
-      return 1
-    }
-  fi
+  effective_version="$(kiali_istio_resolve_version_for_tracing "istio-system")" || {
+    infomsg "ERROR: Unable to resolve Istio version for tracing.use_waypoint_name"
+    return 1
+  }
 
-  if kiali_istio_version_lt "${effective_version}" "1.28.0" || ! kiali_istio_version_lt "${effective_version}" "1.30.0"; then
-    echo "true"
-  else
-    echo "false"
-  fi
+  local result
+  result="$(kiali_istio_tracing_use_waypoint_name "${effective_version}")"
+  infomsg "external_services.tracing.use_waypoint_name=${result} (ambient=${AMBIENT:-false}, istio_effective_version=${effective_version}, istio_version_pin=${ISTIO_VERSION:-none})"
+  echo "${result}"
 }
 
 helpmsg() {
@@ -505,7 +499,6 @@ setup_kind_singlecluster() {
   if [ "${tracing_use_waypoint_name}" == "true" ]; then
     tracing_use_waypoint_args=(--set external_services.tracing.use_waypoint_name="true")
   fi
-  infomsg "external_services.tracing.use_waypoint_name=${tracing_use_waypoint_name} (ambient=${AMBIENT:-false}, istio_version=${ISTIO_VERSION:-auto})"
 
   PERSES_ARGS=()
   if [ "${INSTALL_PERSES}" == "true" ]; then
@@ -672,7 +665,6 @@ setup_kind_tempo() {
   if [ "${tracing_use_waypoint_name}" == "true" ]; then
     tracing_use_waypoint_args=(--set external_services.tracing.use_waypoint_name="true")
   fi
-  infomsg "external_services.tracing.use_waypoint_name=${tracing_use_waypoint_name} (ambient=${AMBIENT:-false}, istio_version=${ISTIO_VERSION:-auto})"
 
   if [ "${DEPLOY_KIALI}" != "true" ]; then
     infomsg "Skipping Kiali deployment as requested"
