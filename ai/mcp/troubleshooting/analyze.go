@@ -1665,7 +1665,25 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 	}
 
 	latencyEnabled := latencyThresholdMs > 0
-	seenEdge := make(map[[6]string]bool)
+	type edgeKey [6]string
+	type findingKey struct {
+		edge edgeKey
+		rule string
+	}
+	trafficIndexes := make(map[findingKey]int)
+	plaintextEdges := make(map[edgeKey]bool)
+	recordTrafficProblem := func(edge edgeKey, problem Problem) {
+		key := findingKey{edge: edge, rule: problem.RuleID}
+		if index, exists := trafficIndexes[key]; exists {
+			// Keep the existing finding ID and report the most severe protocol.
+			if problem.Severity == SeverityCritical && trafficProblems[index].Severity != SeverityCritical {
+				trafficProblems[index] = problem
+			}
+			return
+		}
+		trafficIndexes[key] = len(trafficProblems)
+		trafficProblems = append(trafficProblems, problem)
+	}
 	for _, edge := range edges {
 		if edge.Source == "" || edge.Target == "" {
 			continue
@@ -1677,14 +1695,10 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 		if !graph.IsOK(targetCluster) {
 			targetCluster = ""
 		}
-		edgeKey := [6]string{
+		key := edgeKey{
 			sourceCluster, edge.SourceNamespace, edge.Source,
 			targetCluster, edge.TargetNamespace, edge.Target,
 		}
-		if seenEdge[edgeKey] {
-			continue
-		}
-		seenEdge[edgeKey] = true
 		sourceLabel, targetLabel := edge.Source, edge.Target
 		if edge.SourceNamespace != edge.TargetNamespace && graph.IsOK(edge.SourceNamespace) && graph.IsOK(edge.TargetNamespace) {
 			sourceLabel = edge.SourceNamespace + "/" + sourceLabel
@@ -1730,7 +1744,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 				"Analyze why %q is sending traffic to BlackHoleCluster. Use get_mesh_traffic_graph and get_logs (for %q) to identify the target external hostname and create the required ServiceEntry.",
 				edge.Source, edge.Source,
 			)
-			trafficProblems = append(trafficProblems, p)
+			recordTrafficProblem(key, p)
 			continue
 		}
 		if strings.EqualFold(edge.Target, "PassthroughCluster") {
@@ -1751,7 +1765,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 				"Analyze outbound traffic from %q to PassthroughCluster. Explain how to identify the external host and register a ServiceEntry.",
 				edge.Source,
 			)
-			trafficProblems = append(trafficProblems, p)
+			recordTrafficProblem(key, p)
 			continue
 		}
 
@@ -1782,7 +1796,7 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 				"Analyze why traffic on edge %s (%s) is %s. Use get_mesh_traffic_graph, get_metrics, and list_traces (errorOnly=true) to identify whether the errors are HTTP 5xx, 403 RBAC access denied, or upstream circuit breaker / outlier detection ejections.",
 				edgeTarget, proto, edge.Health,
 			)
-			trafficProblems = append(trafficProblems, p)
+			recordTrafficProblem(key, p)
 		} else if latencyEnabled && edge.ResponseTimeMs >= latencyThresholdMs {
 			// 3. High latency spike on otherwise healthy edge
 			p := newProblemWithSeverity(
@@ -1802,11 +1816,12 @@ func problemsFromTrafficEdges(scopeLabel, cluster string, multiCluster bool, lat
 				"Analyze high latency (%d ms) on traffic edge %s. Use get_metrics and list_traces to find the slowest spans and bottleneck service.",
 				edge.ResponseTimeMs, edgeTarget,
 			)
-			trafficProblems = append(trafficProblems, p)
+			recordTrafficProblem(key, p)
 		}
 
 		// 4. Plaintext traffic between internal mesh nodes (only when mTLS telemetry is present).
-		if edge.MTLS != nil && !*edge.MTLS && !strings.EqualFold(edge.Source, "unknown") && !strings.EqualFold(edge.Target, "unknown") {
+		if !plaintextEdges[key] && edge.MTLS != nil && !*edge.MTLS && !strings.EqualFold(edge.Source, "unknown") && !strings.EqualFold(edge.Target, "unknown") {
+			plaintextEdges[key] = true
 			p := newProblemWithSeverity(
 				securityPlaintextEdgeID(clusterID, edgeScope, edge.Source, edge.Target, targetClusterID, edge.TargetNamespace),
 				CategorySecurity,
