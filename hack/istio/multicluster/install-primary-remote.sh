@@ -70,8 +70,7 @@ else
   install_istio --patch-file "${MC_EAST_YAML}"
 fi
 
-helm install istio-eastwestgateway gateway \
-  --repo https://istio-release.storage.googleapis.com/charts \
+helm install istio-eastwestgateway "${ISTIO_DIR}/manifests/charts/gateway" \
   --wait \
   -n istio-system \
   --kube-context "${CLUSTER1_CONTEXT}" \
@@ -127,8 +126,7 @@ if [ "${MANAGE_KIND}" == "true" ]; then
 fi
 ${ISTIOCTL} create-remote-secret --context=${CLUSTER2_CONTEXT} --name=${CLUSTER2_NAME} ${SERVER_FLAG} | ${CLIENT_EXE} apply -f - --context="${CLUSTER1_CONTEXT}"
 
-helm install istio-eastwestgateway gateway \
-  --repo https://istio-release.storage.googleapis.com/charts \
+helm install istio-eastwestgateway "${ISTIO_DIR}/manifests/charts/gateway" \
   -n istio-system \
   --kube-context "${CLUSTER2_CONTEXT}" \
   --set name=istio-eastwestgateway \

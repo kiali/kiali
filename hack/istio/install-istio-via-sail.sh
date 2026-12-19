@@ -121,13 +121,25 @@ if [ -n "${SAIL_CHART_VERSION}" ]; then
   echo "Pinning Sail operator Helm chart to version ${SAIL_CHART_VERSION} (Istio ${ISTIO_VERSION:-})"
 fi
 
+# Set the operator defaults for Istio resources created outside this script.
+SAIL_IMAGE_OVERRIDES=()
+if [[ "${SAIL_CHART_VERSION}" == "1.27.3" ]]; then
+  SAIL_IMAGE_OVERRIDES=(
+    --set-string 'deployment.annotations.images\.v1_27_3\.istiod=docker.io/istio/pilot:1.27.3'
+    --set-string 'deployment.annotations.images\.v1_27_3\.proxy=docker.io/istio/proxyv2:1.27.3'
+    --set-string 'deployment.annotations.images\.v1_27_3\.cni=docker.io/istio/install-cni:1.27.3'
+    --set-string 'deployment.annotations.images\.v1_27_3\.ztunnel=docker.io/istio/ztunnel:1.27.3'
+  )
+fi
+
 helm upgrade sail-operator sail-operator \
   --install \
   --create-namespace \
   --namespace sail-operator \
   --wait \
   --repo https://istio-ecosystem.github.io/sail-operator \
-  ${SAIL_CHART_VERSION:+--version "$SAIL_CHART_VERSION"}
+  ${SAIL_CHART_VERSION:+--version "$SAIL_CHART_VERSION"} \
+  "${SAIL_IMAGE_OVERRIDES[@]}"
 
 K8S_GATEWAY_API_VERSION=$(curl --head --silent "https://github.com/kubernetes-sigs/gateway-api/releases/latest" | grep "location: " | awk '{print $2}' | sed "s/.*tag\///g" | cat -v | sed "s/\^M//g")
 echo "Verifying that Gateway API is installed; if it is not then Gateway API version ${K8S_GATEWAY_API_VERSION} will be installed now."
@@ -268,6 +280,15 @@ else
   ISTIO_YAML=$(echo "$ISTIO_YAML" | yq eval '
     .spec.values.global.multiCluster.clusterName = "cluster-default"
   ' -)
+fi
+
+# Override the former registry embedded in this Sail chart.
+if [ "${SAIL_CHART_VERSION}" == "1.27.3" ]; then
+  ISTIO_YAML=$(yq '.spec.values.global.hub = "docker.io/istio"' <<< "$ISTIO_YAML")
+  if [ "${CONFIG_PROFILE}" == "ambient" ]; then
+    cniYAML=$(yq '.spec.values.cni.hub = "docker.io/istio"' <<< "$cniYAML")
+    ztunnelYAML=$(yq '.spec.values.ztunnel.hub = "docker.io/istio"' <<< "$ztunnelYAML")
+  fi
 fi
 
 if [ -n "${PATCH_FILE}" ]; then
