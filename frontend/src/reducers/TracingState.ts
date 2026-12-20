@@ -2,6 +2,7 @@ import { updateState } from '../utils/Reducer';
 import type { KialiAppAction } from '../actions/KialiAppAction';
 import { getType } from 'types/typesafeActionsLegacy';
 import { TracingActions } from '../actions/TracingActions';
+import { LoginActions } from '../actions/LoginActions';
 import type { TracingInfo, JaegerTrace, TracingCheck } from 'types/TracingInfo';
 
 export const INITIAL_TRACING_STATE: TracingState = {};
@@ -23,6 +24,9 @@ export const TracingStateReducer = (
       return updateState(state, { info: action.payload ? action.payload : undefined });
     case getType(TracingActions.setTrace):
       return updateState(state, { selectedTrace: action.payload.selectedTrace });
+    case getType(LoginActions.logoutSuccess):
+    case getType(LoginActions.sessionExpired):
+      return updateState(state, { selectedTrace: undefined });
     default:
       return state;
   }

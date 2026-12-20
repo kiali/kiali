@@ -130,6 +130,12 @@ const userSettingsPersitFilter = whitelistInputWithInitialState(
   INITIAL_USER_SETTINGS_STATE
 );
 
+const tracingStatePersistFilter = whitelistInputWithInitialState(
+  'tracingState',
+  ['diagnose', 'info'],
+  INITIAL_TRACING_STATE
+);
+
 const persistConfig = {
   key: persistKey,
   storage: storage,
@@ -139,6 +145,7 @@ const persistConfig = {
     graphPersistFilter,
     globalStateFilter,
     namespacePersistFilter,
+    tracingStatePersistFilter,
     userSettingsPersitFilter
   ]
 };
