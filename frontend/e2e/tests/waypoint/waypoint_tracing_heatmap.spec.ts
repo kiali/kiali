@@ -10,7 +10,7 @@ import {
 } from '../../utils/tracingHelpers';
 
 test.describe('Waypoint tracing tooltip heat map', () => {
-  test.describe.configure({ timeout: 240_000 });
+  test.describe.configure({ timeout: 300_000 });
 
   test('Reviews app scatterplot heat map tooltip', waypointTracingOnly, async ({ appDetailsPage, page, request }) => {
     await ensureDemoApp('bookinfo');

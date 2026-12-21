@@ -5,6 +5,17 @@ import { openDetailsTab } from './detailsPage';
 import { kialiUrl } from './kialiUrl';
 import { waitForLoadingComplete } from './transition';
 
+/** Jaeger/Tempo lookback for trace polls (longer gap between CI setup and specs). */
+export const TRACE_QUERY_LOOKBACK_MICROS = 30 * 60 * 1000 * 1000;
+
+export const traceQueryTimeMicros = (): { endMicros: string; startMicros: string } => {
+  const nowMicros = Date.now() * 1000;
+  return {
+    endMicros: String(nowMicros),
+    startMicros: String(nowMicros - TRACE_QUERY_LOOKBACK_MICROS)
+  };
+};
+
 type TraceListItem = {
   matched?: number;
   spans?: unknown[];
@@ -42,7 +53,7 @@ export const waitForTracesViaApi = async (
   namespace: string,
   name: string,
   minSpans = 0,
-  timeoutMs = 180_000,
+  timeoutMs = 240_000,
   clusterName?: string
 ): Promise<TraceListItem[]> => {
   const path = tracesApiPath(targetType, namespace, name);
@@ -52,14 +63,13 @@ export const waitForTracesViaApi = async (
   let lastError = '';
 
   while (Date.now() < deadline) {
-    // Tempo rejects bare /traces with start=0; query a recent window (last 10 minutes).
-    const nowMicros = Date.now() * 1000;
+    const { endMicros, startMicros } = traceQueryTimeMicros();
     const response = await request.get(kialiUrl(path), {
       params: {
         clusterName: clusterName ?? '',
-        endMicros: String(nowMicros),
+        endMicros,
         limit: '100',
-        startMicros: String(nowMicros - 10 * 60 * 1000 * 1000),
+        startMicros,
         tags: '{}'
       }
     });

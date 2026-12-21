@@ -4,6 +4,7 @@ import { NodeAttr } from './graphSelect';
 import { discoverKialiRuntimeInfo } from './kialiCaching';
 import { kubectlExec } from './kubectl';
 import { kialiUrl } from './kialiUrl';
+import { traceQueryTimeMicros } from './tracingHelpers';
 
 type ProxyStatus = {
   CDS?: string;
@@ -214,19 +215,23 @@ export async function waitForWorkloadTraces(
   request: APIRequestContext,
   namespace: string,
   workload: string,
-  timeoutMs = 180_000
+  timeoutMs = 180_000,
+  clusterName?: string
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastCount = -1;
 
   while (Date.now() < deadline) {
-    const nowMicros = Date.now() * 1000;
+    const { endMicros, startMicros } = traceQueryTimeMicros();
     const qs = new URLSearchParams({
-      startMicros: String(nowMicros - 10 * 60 * 1000 * 1000),
-      endMicros: String(nowMicros),
-      tags: '{}',
-      limit: '100'
+      endMicros,
+      limit: '100',
+      startMicros,
+      tags: '{}'
     });
+    if (clusterName) {
+      qs.set('clusterName', clusterName);
+    }
     let response;
     try {
       response = await request.get(
@@ -362,6 +367,7 @@ export async function prepareBookinfoWaypointsMulticluster(
   await waitForHealthyWaypoint(request, namespace, 'waypoint', 600_000, 'west');
   await waitForBookinfoWaypointGraphTraffic(request, 'waypoint', namespace);
   await waitForWaypointInGraphClusters(request, namespace, ['east', 'west']);
+  await waitForWorkloadTraces(request, namespace, 'reviews-v1', 180_000, 'east');
 }
 
 /** Background readiness used by bookinfo waypoint scenarios. */
@@ -370,6 +376,9 @@ export async function prepareBookinfoWaypoint(request: APIRequestContext): Promi
   await waitForWorkloadTraces(request, 'bookinfo', 'bookinfo-gateway-istio');
   await labelNamespaceWithWaypoint(request, 'bookinfo');
   await waitForBookinfoWaypointGraphTraffic(request, 'ztunnel', 'bookinfo');
+  await waitForBookinfoWaypointGraphTraffic(request, 'waypoint', 'bookinfo');
+  await waitForWorkloadTraces(request, 'bookinfo', 'ratings-v1');
+  await waitForWorkloadTraces(request, 'bookinfo', 'details-v1');
 }
 
 const SIDECAR_AMBIENT_SIDECAR_NS = 'test-sidecar';
@@ -551,12 +560,12 @@ export async function enableUseWaypointNameIfNeeded(request: APIRequestContext, 
     return;
   }
 
-  const nowMicros = Date.now() * 1000;
+  const { endMicros, startMicros } = traceQueryTimeMicros();
   const qs = new URLSearchParams({
-    startMicros: String(nowMicros - 10 * 60 * 1000 * 1000),
-    endMicros: String(nowMicros),
-    tags: '{}',
-    limit: '20'
+    endMicros,
+    limit: '20',
+    startMicros,
+    tags: '{}'
   });
   let response;
   try {

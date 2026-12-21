@@ -1,5 +1,5 @@
 import { test } from '../../fixtures/kialiFixtures';
-import { skipUnlessHealthyIstioComponents } from '../../utils/istioStatus';
+import { skipUnlessHealthyIstioComponents, waitForIstioComponentUnhealthy } from '../../utils/istioStatus';
 import { cluster1Context, EAST, scaleDeploymentOnContext } from '../../utils/multiCluster';
 import { multiClusterMutating, multiClusterOnly } from '../../utils/suite-tags';
 
@@ -47,9 +47,10 @@ test.describe('Overview and masthead multi-cluster', () => {
   test(
     'Clusters card shows unhealthy clusters when istiod scaled down',
     multiClusterMutating,
-    async ({ overviewPage }) => {
+    async ({ overviewPage, request }) => {
       try {
         scaleDeploymentOnContext(cluster1Context(), 'istio-system', 'istiod', 0);
+        await waitForIstioComponentUnhealthy(request, EAST, 'istiod');
         await overviewPage.open();
         await overviewPage.expectUnhealthyClusters();
         await overviewPage.openClustersIssuesPopover();
