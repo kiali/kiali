@@ -610,7 +610,7 @@ export class OverviewPage extends BasePage {
       await waitForLoadingComplete(this.page);
       await expect(this.clustersCard().getByText('Fetching cluster data')).toHaveCount(0);
       await expect(this.getBySel('clusters-issues')).toBeVisible();
-    }).toPass({ intervals: [10_000], timeout: 120_000 });
+    }).toPass({ intervals: [10_000], timeout: 90_000 });
   }
 
   async openClustersIssuesPopover(): Promise<void> {

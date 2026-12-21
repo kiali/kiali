@@ -85,14 +85,14 @@ test.describe('Waypoint multicluster (ambient multi-primary)', () => {
     'Traces for reviews-v1 in east cluster',
     waypointMulticlusterOnly,
     async ({ page, request, workloadDetailsPage }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(240_000);
       const traces = await waitForTracesViaApi(
         request,
         'workload',
         BOOKINFO_WAYPOINTS_NS,
         'reviews-v1',
         0,
-        undefined,
+        180_000,
         EAST
       );
       await workloadDetailsPage.open(BOOKINFO_WAYPOINTS_NS, 'reviews-v1', { clusterName: EAST });

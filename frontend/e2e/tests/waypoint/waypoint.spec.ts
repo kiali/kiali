@@ -52,7 +52,7 @@ test.describe('Waypoint (bookinfo)', () => {
   });
 
   test('Ratings workload is enrolled in waypoint', waypointOnly, async ({ page, request, workloadDetailsPage }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(240_000);
     await workloadDetailsPage.open('bookinfo', 'ratings-v1');
     await workloadDetailsPage.expectAmbientBadge();
     await workloadDetailsPage.expectMissingSidecarBadge(false, 'bookinfo', 'ratings-v1');
