@@ -575,12 +575,13 @@ export class OverviewPage extends BasePage {
   }
 
   async expectClusterLabelWithIcon(clusterName: string, iconType: 'success' | 'warning'): Promise<void> {
+    // Refresh + short DOM check; 10s between attempts so status lag can catch up.
     await expect(async () => {
       await this.getBySel('refresh-button').click();
       await waitForLoadingComplete(this.page);
       const label = this.getBySel(`istio-status-${iconType}`);
-      await expect(label).toBeVisible();
-      await expect(label).toContainText(clusterName);
+      await expect(label).toBeVisible({ timeout: 2_000 });
+      await expect(label).toContainText(clusterName, { timeout: 2_000 });
     }).toPass({ intervals: [10_000], timeout: 120_000 });
   }
 
@@ -605,11 +606,14 @@ export class OverviewPage extends BasePage {
   }
 
   async expectUnhealthyClusters(): Promise<void> {
+    // Wait for the card to finish loading, then a short clusters-issues check.
+    // On miss: 10s interval + refresh (~6 cycles). Keep the visibility timeout
+    // short so a missing element does not burn the default 40s actionTimeout.
     await expect(async () => {
       await this.getBySel('refresh-button').click();
       await waitForLoadingComplete(this.page);
-      await expect(this.clustersCard().getByText('Fetching cluster data')).toHaveCount(0);
-      await expect(this.getBySel('clusters-issues')).toBeVisible();
+      await expect(this.clustersCard().getByText('Fetching cluster data')).toHaveCount(0, { timeout: 20_000 });
+      await expect(this.getBySel('clusters-issues')).toBeVisible({ timeout: 2_000 });
     }).toPass({ intervals: [10_000], timeout: 90_000 });
   }
 
@@ -622,11 +626,13 @@ export class OverviewPage extends BasePage {
   }
 
   async expectAllClustersHealthy(): Promise<void> {
+    // Same refresh/retry cadence as expectUnhealthyClusters after istiod scales back up.
     await expect(async () => {
       await this.getBySel('refresh-button').click();
       await waitForLoadingComplete(this.page);
-      await expect(this.getBySel('clusters-healthy')).toBeVisible();
-      await expect(this.getBySel('clusters-issues')).toHaveCount(0);
+      await expect(this.clustersCard().getByText('Fetching cluster data')).toHaveCount(0, { timeout: 20_000 });
+      await expect(this.getBySel('clusters-healthy')).toBeVisible({ timeout: 2_000 });
+      await expect(this.getBySel('clusters-issues')).toHaveCount(0, { timeout: 2_000 });
     }).toPass({ intervals: [10_000], timeout: 90_000 });
   }
 
