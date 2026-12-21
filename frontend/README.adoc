@@ -194,7 +194,7 @@ export const myHandlers = [
 3. Export the handlers in `src/mocks/handlers/index.ts`
 
 [NOTE]
-The `mockServiceWorker.js` file is auto-generated and not committed to the repository. `yarn start:mock` and `yarn msw:init` regenerate it when the installed MSW version changes.
+The `mockServiceWorker.js` file is auto-generated and not committed to the repository. `yarn start:mock` and `yarn msw:init` regenerate it when it is missing or does not match the worker bundled with the installed MSW package (for example after switching dependency versions or git branches).
 
 === Internationalization (i18n)
 
