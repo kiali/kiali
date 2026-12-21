@@ -297,6 +297,61 @@ func TestGetServiceTracingNameUseWaypointNameConfig(t *testing.T) {
 	}
 }
 
+func TestGetServiceTracingNameWaypointUsesServiceName(t *testing.T) {
+	waypoint := &apps_v1.Deployment{
+		ObjectMeta: meta_v1.ObjectMeta{
+			Name:      "waypoint",
+			Namespace: "bookinfo",
+			Annotations: map[string]string{
+				"gateway.istio.io/managed": "istio.io-mesh-controller",
+			},
+		},
+	}
+	service := func(name string, selector map[string]string) *core_v1.Service {
+		return &core_v1.Service{
+			ObjectMeta: meta_v1.ObjectMeta{
+				Name:      name,
+				Namespace: "bookinfo",
+				Labels: map[string]string{
+					config.WaypointUseLabel: "waypoint",
+				},
+			},
+			Spec: core_v1.ServiceSpec{Selector: selector},
+		}
+	}
+
+	cases := map[string]struct {
+		service *core_v1.Service
+		lookup  string
+	}{
+		"service not named after the app label": {
+			service: service("ratings-stable", map[string]string{"app": "ratings"}),
+			lookup:  "ratings-stable.bookinfo.svc.cluster.local",
+		},
+		"service without an app label": {
+			service: service("ratings-api", map[string]string{"component": "ratings"}),
+			lookup:  "ratings-api.bookinfo.svc.cluster.local",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			conf := config.NewConfig()
+			conf.ExternalServices.Istio.IstioAPIEnabled = false
+			conf.ExternalServices.Tracing.UseWaypointName = false
+			config.Set(conf)
+
+			k8s := kubetest.NewFakeK8sClient(kubetest.FakeNamespaceWithLabels("bookinfo", map[string]string{}), tc.service, waypoint)
+			svc := NewLayerBuilder(t, conf).WithClient(k8s).Build().Svc
+
+			s, err := svc.GetServiceTracingName(context.TODO(), conf.KubernetesConfig.ClusterName, "bookinfo", tc.service.Name)
+			require.NoError(t, err)
+			assert.Equal(t, tc.lookup, s.Lookup)
+			assert.Equal(t, tc.lookup, s.WaypointName)
+		})
+	}
+}
+
 func TestGetServiceRouteURL(t *testing.T) {
 	assert := assert.New(t)
 	require := require.New(t)
