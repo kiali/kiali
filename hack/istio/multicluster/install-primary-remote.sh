@@ -70,8 +70,7 @@ else
   install_istio --patch-file "${MC_EAST_YAML}"
 fi
 
-helm install istio-eastwestgateway gateway \
-  --repo https://istio-release.storage.googleapis.com/charts \
+helm install istio-eastwestgateway "${ISTIO_DIR}/manifests/charts/gateway" \
   --wait \
   -n istio-system \
   --kube-context "${CLUSTER1_CONTEXT}" \
@@ -143,8 +142,7 @@ curl -s "https://raw.githubusercontent.com/istio/istio/refs/heads/release-${addo
   yq "select(.metadata) | .metadata.namespace = \"${ISTIO_NAMESPACE}\"" - | \
   kubectl apply --context="${CLUSTER2_CONTEXT}" -n "${ISTIO_NAMESPACE}" -f -
 
-helm install istio-eastwestgateway gateway \
-  --repo https://istio-release.storage.googleapis.com/charts \
+helm install istio-eastwestgateway "${ISTIO_DIR}/manifests/charts/gateway" \
   -n istio-system \
   --kube-context "${CLUSTER2_CONTEXT}" \
   --set name=istio-eastwestgateway \
