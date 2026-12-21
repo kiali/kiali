@@ -38,7 +38,7 @@ NETWORK=""
 REDUCE_RESOURCES="false"
 REQUIRE_SCC="false"
 REVISION=""
-IMAGE_HUB="gcr.io/istio-release"
+IMAGE_HUB="docker.io/istio"
 IMAGE_TAG="default"
 
 # SPIRE configuration
