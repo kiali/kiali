@@ -886,3 +886,49 @@ func TestTransformWorkloadDetail_ProxyImagePerPod(t *testing.T) {
 	assert.Equal(t, "None", result.Pods[1].IstioProxy)
 	assert.Empty(t, result.Pods[2].ProxyImage)
 }
+
+func TestTransformWorkloadDetail_ProxyVersionRequiresAgreement(t *testing.T) {
+	proxyPod := func(name string, reported *models.ProxyVersionComparison) *models.Pod {
+		return &models.Pod{
+			Name:            name,
+			IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy"}},
+			ProxyVersion:    reported,
+		}
+	}
+	first := proxyPod("first", &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.31.5"})
+	sameVersion := proxyPod("same-version", &models.ProxyVersionComparison{
+		State: models.ProxyVersionUnknown, ProxyVersion: "1.31.5", Reason: models.ProxyVersionReasonControlPlaneVersionMissing,
+	})
+	differentVersion := proxyPod("different-version", &models.ProxyVersionComparison{State: models.ProxyVersionSkew, ProxyVersion: "1.32.1"})
+	missingVersion := proxyPod("missing-version", models.UnknownProxyVersion(models.ProxyVersionReasonProxyVersionMissing))
+	missingComparison := proxyPod("missing-comparison", nil)
+	noProxy := &models.Pod{Name: "no-proxy"}
+
+	cases := map[string]struct {
+		expected string
+		pods     models.Pods
+	}{
+		"reported versions agree":                   {expected: "1.31.5", pods: models.Pods{first, sameVersion, noProxy}},
+		"mixed versions":                            {pods: models.Pods{first, differentVersion}},
+		"mixed versions in reverse order":           {pods: models.Pods{differentVersion, first}},
+		"missing reported version":                  {pods: models.Pods{first, missingVersion}},
+		"missing reported version in reverse order": {pods: models.Pods{missingVersion, first}},
+		"missing comparison":                        {pods: models.Pods{first, missingComparison}},
+		"no proxies":                                {pods: models.Pods{noProxy}},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			result := TransformWorkloadDetail(&models.Workload{Pods: tc.pods}, nil, nil)
+
+			assert.Equal(t, tc.expected, result.Istio.ProxyVersion)
+			require.Len(t, result.Pods, len(tc.pods))
+			for i, pod := range tc.pods {
+				if pod.ProxyVersion != nil {
+					require.NotNil(t, result.Pods[i].ProxyVersionComparison)
+					assert.Equal(t, pod.ProxyVersion.ProxyVersion, result.Pods[i].ProxyVersionComparison.ProxyVersion)
+				}
+			}
+		})
+	}
+}

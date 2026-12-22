@@ -284,6 +284,8 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 	}
 
 	proxyVersion := ""
+	hasUniformProxyVersion := true
+	isWaypoint := wl.IsWaypointWorkload()
 	var syncStatus *SyncStatus
 	var pods []PodInfo
 	for _, pod := range wl.Pods {
@@ -342,6 +344,9 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 			if proxyVersion == "" {
 				proxyVersion = pv.ProxyVersion
 			}
+			hasUniformProxyVersion = hasUniformProxyVersion && pv.ProxyVersion != "" && pv.ProxyVersion == proxyVersion
+		} else if isWaypoint || pod.HasIstioSidecar() {
+			hasUniformProxyVersion = false
 		}
 
 		pods = append(pods, PodInfo{
@@ -357,6 +362,12 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 	}
 	if pods == nil {
 		pods = []PodInfo{}
+	}
+
+	// One pod's version can misrepresent a workload during a rollout. Leave the workload
+	// version empty when reports are mixed or incomplete and use the pod reports for details.
+	if !hasUniformProxyVersion {
+		proxyVersion = ""
 	}
 
 	var valNames []string
