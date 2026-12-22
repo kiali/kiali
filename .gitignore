@@ -94,7 +94,9 @@ ansible
 # See https://help.github.com/ignore-files/ for more about ignoring files.
 
 # dependencies
-frontend/.yarn
+frontend/.yarn/*
+!frontend/.yarn/patches
+!frontend/.yarn/patches//**
 frontend/node_modules
 frontend/package-lock.json
 
