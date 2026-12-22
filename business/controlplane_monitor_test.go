@@ -14,6 +14,7 @@ import (
 	core_v1 "k8s.io/api/core/v1"
 	meta_v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
@@ -229,6 +230,52 @@ func TestPollingPopulatesCache(t *testing.T) {
 	require.NotNil(podProxyStatus)
 }
 
+type istiodPodListCache struct {
+	cache.KialiCache
+	ctrlclient.Reader
+	emptyFirstPodList bool
+	podLists          int
+}
+
+func (c *istiodPodListCache) GetKubeCache(string) (ctrlclient.Reader, error) {
+	return c, nil
+}
+
+func (c *istiodPodListCache) List(ctx context.Context, list ctrlclient.ObjectList, opts ...ctrlclient.ListOption) error {
+	if _, ok := list.(*core_v1.PodList); ok {
+		c.podLists++
+		if c.emptyFirstPodList && c.podLists == 1 {
+			return nil
+		}
+	}
+	return c.Reader.List(ctx, list, opts...)
+}
+
+func TestGetProxyStatusWithRetrySelectsReplicasAgain(t *testing.T) {
+	const cluster = "Kubernetes"
+	istiodPod := istiodReplica("istiod-replacement", "istio/pilot:1.28.0")
+	k8s := kubetest.NewFakeK8sClient(istiodPod)
+	k8s.KubeClusterInfo.Name = cluster
+	scrapeCache := &istiodPodListCache{Reader: k8s, emptyFirstPodList: true}
+	monitor := &controlPlaneMonitor{cache: scrapeCache}
+	client := &fakeForwarder{UserClientInterface: k8s, testURL: istiodTestServer(t).URL}
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	status, err := monitor.getProxyStatusWithRetry(ctx, time.Millisecond, client, models.ControlPlane{
+		Cluster:         &models.KubeCluster{Name: cluster},
+		IstiodNamespace: istiodPod.Namespace,
+		Revision:        "default",
+		Version:         &models.ExternalServiceInfo{Name: "Istio", Version: "1.28.0"},
+	})
+
+	require.NoError(t, err)
+	require.NotEmpty(t, status)
+	assert.Equal(t, 2, scrapeCache.podLists)
+	assert.Equal(t, istiodPod.Name, status[0].Pilot)
+	assert.Equal(t, "1.28.0", status[0].ControlPlane.Version)
+}
+
 // refreshWithIstiods runs one scrape against the given istiod pods of the default revision and
 // returns the cached status of a pod from "../tests/data/registry/registry-syncz.json".
 func refreshWithIstiods(t *testing.T, cpVersion *models.ExternalServiceInfo, istiods ...runtime.Object) *kubernetes.ProxyStatus {
@@ -261,7 +308,12 @@ func refreshWithIstiods(t *testing.T, cpVersion *models.ExternalServiceInfo, ist
 			}},
 		},
 	}
-	require.NoError(t, NewControlPlaneMonitor(cache, cf, conf, discovery).RefreshIstioCache(context.TODO()))
+	reader, err := cache.GetKubeCache(conf.KubernetesConfig.ClusterName)
+	require.NoError(t, err)
+	scrapeCache := &istiodPodListCache{KialiCache: cache, Reader: reader}
+
+	require.NoError(t, NewControlPlaneMonitor(scrapeCache, cf, conf, discovery).RefreshIstioCache(t.Context()))
+	require.Equal(t, 1, scrapeCache.podLists, "the scrape and version check should use a single Istiod pod list")
 
 	ps := cache.GetPodProxyStatus("Kubernetes", "beta", "b-client-8b97458bb-tghx9")
 	require.NotNil(t, ps)

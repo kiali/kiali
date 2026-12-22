@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/kiali/kiali/cache"
@@ -102,16 +103,6 @@ func (p *controlPlaneMonitor) RefreshIstioCache(ctx context.Context) error {
 				log.Warn().Msgf("Unable to get proxy status from istiod. Proxy status may be stale: %s", err)
 				continue
 			}
-			servingCP := kubernetes.ProxyControlPlane{
-				Cluster:  cluster,
-				Revision: controlPlane.Revision,
-				Version:  p.servingControlPlaneVersion(cluster, controlPlane),
-			}
-			for _, ps := range pstatus {
-				if ps != nil {
-					ps.ControlPlane = servingCP
-				}
-			}
 			proxyStatus = append(proxyStatus, pstatus...)
 		}
 	}
@@ -121,28 +112,13 @@ func (p *controlPlaneMonitor) RefreshIstioCache(ctx context.Context) error {
 	return nil
 }
 
-// servingControlPlaneVersion returns the cached version of the control plane revision when it represents
-// every healthy istiod replica of that revision. The cached version is read from a single replica, so while
-// replicas run different images (for example during a rollout) it is not known which version a proxy's
-// istiod has, and an empty string is returned. Only the kube cache is read: no extra calls to istiod.
-func (p *controlPlaneMonitor) servingControlPlaneVersion(cluster string, controlPlane models.ControlPlane) string {
-	// Vendor product versions (e.g. OpenShift Service Mesh) are not Istio versions and cannot be
-	// compared with the Istio version a proxy reports.
-	if controlPlane.Version == nil || !istio.IsUpstreamIstio(controlPlane.Version) {
+// servingControlPlaneVersion reuses the revision's cached version when the Istiod pods
+// selected for this scrape run the same image. Mixed images leave the version unknown.
+func servingControlPlaneVersion(version *models.ExternalServiceInfo, istiods []*corev1.Pod) string {
+	if !istio.IsUpstreamIstio(version) || len(istiods) == 0 || !istio.SameIstiodImage(istiods) {
 		return ""
 	}
-	kubeCache, err := p.cache.GetKubeCache(cluster)
-	if err != nil {
-		return ""
-	}
-	istiods, err := istio.GetHealthyIstiodPods(kubeCache, controlPlane.Revision, controlPlane.IstiodNamespace)
-	if err != nil || len(istiods) == 0 {
-		return ""
-	}
-	if !istio.SameIstiodImage(istiods) {
-		return ""
-	}
-	return controlPlane.Version.Version
+	return version.Version
 }
 
 func (p *controlPlaneMonitor) PollIstiodForProxyStatus(ctx context.Context) {
@@ -203,17 +179,7 @@ func joinURL(base, path string) string {
 	return base + "/" + path
 }
 
-func (p *controlPlaneMonitor) getIstiodDebugStatus(client kubernetes.ClientInterface, controlPlane models.ControlPlane, debugPath string) (map[string][]byte, error) {
-	kubeCache, err := p.cache.GetKubeCache(client.ClusterInfo().Name)
-	if err != nil {
-		return nil, err
-	}
-
-	healthyIstiods, err := istio.GetHealthyIstiodPods(kubeCache, controlPlane.Revision, controlPlane.IstiodNamespace)
-	if err != nil {
-		return nil, err
-	}
-
+func getIstiodDebugStatus(client kubernetes.ClientInterface, healthyIstiods []*corev1.Pod, monitoringPort int, debugPath string) (map[string][]byte, error) {
 	wg := sync.WaitGroup{}
 	wg.Add(len(healthyIstiods))
 	errChan := make(chan error, len(healthyIstiods))
@@ -227,7 +193,7 @@ func (p *controlPlaneMonitor) getIstiodDebugStatus(client kubernetes.ClientInter
 			// The 15014 port on Istiod is open for control plane monitoring.
 			// Here's the Istio doc page about the port usage by istio:
 			// https://istio.io/latest/docs/ops/deployment/requirements/#ports-used-by-istio
-			res, err := client.ForwardGetRequest(namespace, name, controlPlane.MonitoringPort, debugPath)
+			res, err := client.ForwardGetRequest(namespace, name, monitoringPort, debugPath)
 			if err != nil {
 				errChan <- fmt.Errorf("%s: %s", name, err.Error())
 			} else {
@@ -262,7 +228,7 @@ func (p *controlPlaneMonitor) getIstiodDebugStatus(client kubernetes.ClientInter
 	}
 }
 
-func parseProxyStatus(statuses map[string][]byte) ([]*kubernetes.ProxyStatus, error) {
+func parseProxyStatus(statuses map[string][]byte, controlPlane kubernetes.ProxyControlPlane) ([]*kubernetes.ProxyStatus, error) {
 	var fullStatus []*kubernetes.ProxyStatus
 	for pilot, status := range statuses {
 		var ss []*kubernetes.ProxyStatus
@@ -272,6 +238,7 @@ func parseProxyStatus(statuses map[string][]byte) ([]*kubernetes.ProxyStatus, er
 		}
 		for _, s := range ss {
 			s.Pilot = pilot
+			s.ControlPlane = controlPlane
 		}
 		fullStatus = append(fullStatus, ss...)
 	}
@@ -282,12 +249,28 @@ func (p *controlPlaneMonitor) getProxyStatus(ctx context.Context, client kuberne
 	log := zerolog.Ctx(ctx)
 	const synczPath = "/debug/syncz"
 
-	debugStatus, err := p.getIstiodDebugStatus(client, controlPlane, synczPath)
+	kubeCache, err := p.cache.GetKubeCache(client.ClusterInfo().Name)
+	if err != nil {
+		return nil, err
+	}
+
+	istiods, err := istio.GetHealthyIstiodPods(kubeCache, controlPlane.Revision, controlPlane.IstiodNamespace)
+	if err != nil {
+		return nil, err
+	}
+
+	debugStatus, err := getIstiodDebugStatus(client, istiods, controlPlane.MonitoringPort, synczPath)
 	if err != nil {
 		log.Error().Msgf("Failed to call Istiod endpoint %s error: %s", synczPath, err)
 		return nil, err
 	}
-	return parseProxyStatus(debugStatus)
+
+	serving := kubernetes.ProxyControlPlane{
+		Cluster:  controlPlane.Cluster.Name,
+		Revision: controlPlane.Revision,
+		Version:  servingControlPlaneVersion(controlPlane.Version, istiods),
+	}
+	return parseProxyStatus(debugStatus, serving)
 }
 
 // Interface guards
