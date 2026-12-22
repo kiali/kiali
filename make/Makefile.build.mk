@@ -134,7 +134,7 @@ test-integration-controller: .ensure-envtest-bin-dir-exists .ensure-yq-exists
 
 ## lint-install: Installs golangci-lint
 lint-install:
-	${GO} install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+	${GO} install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 ## lint: Runs golangci-lint
 # doc.go is ommited for linting, because it generates lots of warnings.
