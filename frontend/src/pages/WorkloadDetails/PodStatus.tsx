@@ -1,10 +1,7 @@
 import * as React from 'react';
-import type { ObjectCheck} from '../../types/IstioObjects';
+import type { ObjectCheck, ProxyVersionComparison } from '../../types/IstioObjects';
 import { ValidationTypes } from '../../types/IstioObjects';
-import type {
-  ProxyStatus,
-  Status
-} from '../../types/Health';
+import type { ProxyStatus, Status } from '../../types/Health';
 import {
   DEGRADED,
   hasProxyStatusInfoSeverity,
@@ -19,8 +16,9 @@ import { highestSeverity, validationToHealth } from '../../types/ServiceInfo';
 import { ValidationStack } from '../../components/Validations/ValidationStack';
 import { createIcon } from 'config/KialiIcon';
 import { useKialiTranslation } from 'utils/I18nUtils';
-import type { ProxyVersionComparison } from '../../types/IstioObjects';
 import { controlPlaneVersionText, isProxyVersionSkewed } from 'utils/ProxyVersionUtils';
+import { healthIndicatorStyle } from 'styles/HealthStyle';
+import { PFSpacer } from 'styles/PfSpacer';
 import { kialiStyle } from 'styles/StyleUtils';
 
 type PodStatusProps = {
@@ -29,10 +27,9 @@ type PodStatusProps = {
   proxyVersion?: ProxyVersionComparison;
 };
 
-// Matches the title of the Istio Proxy Status section in the same tooltip
-const versionSkewTitleStyle = kialiStyle({
-  fontSize: '1.1rem',
-  fontWeight: 'bold'
+const tooltipSectionsStyle = kialiStyle({
+  display: 'grid',
+  gap: PFSpacer.sm
 });
 
 export const PodStatus: React.FC<PodStatusProps> = (props: PodStatusProps) => {
@@ -61,25 +58,27 @@ export const PodStatus: React.FC<PodStatusProps> = (props: PodStatusProps) => {
     };
 
     const tooltipContent: React.ReactNode = (
-      <>
+      <div className={tooltipSectionsStyle}>
         <ProxyStatusList status={props.proxyStatus} />
         {versionSkewed && props.proxyVersion && (
           <div data-test="proxy-version-skew">
-            <div className={versionSkewTitleStyle}>{t('Istio Proxy Version')}</div>
-            <div>
-              {t('Version skew: proxy {{proxyVersion}}, control plane {{controlPlaneVersion}}', {
-                proxyVersion: props.proxyVersion.proxyVersion,
-                controlPlaneVersion: controlPlaneVersionText(props.proxyVersion)
-              })}
-            </div>
+            <strong>{t('Proxy version skew')}</strong>
+            <div>{t('Proxy {{version}}', { version: props.proxyVersion.proxyVersion })}</div>
+            <div>{t('Control plane {{version}}', { version: controlPlaneVersionText(props.proxyVersion) })}</div>
           </div>
         )}
         <ValidationStack checks={props.checks} />
-      </>
+      </div>
     );
 
     return (
-      <Tooltip aria-label={t('Pod Status')} position={TooltipPosition.auto} enableFlip={true} content={tooltipContent}>
+      <Tooltip
+        aria-label={t('Pod Status')}
+        className={healthIndicatorStyle}
+        position={TooltipPosition.auto}
+        enableFlip={true}
+        content={tooltipContent}
+      >
         <span data-test="proxy-status">{createIcon(severityIcon())}</span>
       </Tooltip>
     );

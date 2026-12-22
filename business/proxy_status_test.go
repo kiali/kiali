@@ -47,7 +47,7 @@ func TestProxyVersionComparison(t *testing.T) {
 	}
 	cases := map[string]struct {
 		ps       *kubernetes.ProxyStatus
-		state    string
+		state    models.ProxyVersionComparisonState
 		reason   string
 		revision string
 	}{

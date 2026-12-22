@@ -1,4 +1,4 @@
-import { controlPlaneVersionText, isProxyVersionSkewed, proxyVersionComparisonText } from '../ProxyVersionUtils';
+import { controlPlaneVersionText, isProxyVersionSkewed, proxyVersionReasonText } from '../ProxyVersionUtils';
 
 rstest.mock('utils/I18nUtils', () => {
   const interpolate = (key: string, options?: Record<string, string>): string =>
@@ -15,13 +15,10 @@ describe('ProxyVersionUtils', () => {
     expect(isProxyVersionSkewed(undefined)).toBe(false);
   });
 
-  it('describes each comparison state', () => {
-    expect(proxyVersionComparisonText({ state: 'match' })).toBe('Match');
-    expect(proxyVersionComparisonText({ state: 'skew' })).toBe('Version skew');
-    expect(proxyVersionComparisonText({ state: 'unknown', reason: 'istio_api_disabled' })).toBe(
-      'Unknown (Istio API is disabled)'
-    );
-    expect(proxyVersionComparisonText({ state: 'unknown' })).toBe('Unknown');
+  it('describes why the comparison is unavailable', () => {
+    expect(proxyVersionReasonText('istio_api_disabled')).toBe('Istio API is disabled');
+    expect(proxyVersionReasonText('control_plane_version_unavailable')).toBe('Control plane version is not known');
+    expect(proxyVersionReasonText(undefined)).toBe('');
   });
 
   it('shows the control plane version with its revision, or Unknown', () => {

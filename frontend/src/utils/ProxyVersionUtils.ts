@@ -23,19 +23,6 @@ export const proxyVersionReasonText = (reason?: string): string => {
   }
 };
 
-export const proxyVersionComparisonText = (comparison: ProxyVersionComparison): string => {
-  switch (comparison.state) {
-    case 'match':
-      return t('Match');
-    case 'skew':
-      return t('Version skew');
-    default: {
-      const reason = proxyVersionReasonText(comparison.reason);
-      return reason ? t('Unknown ({{reason}})', { reason: reason }) : t('Unknown');
-    }
-  }
-};
-
 export const controlPlaneVersionText = (comparison: ProxyVersionComparison): string => {
   if (!comparison.controlPlaneVersion) {
     return t('Unknown');

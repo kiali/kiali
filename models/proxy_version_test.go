@@ -9,7 +9,8 @@ import (
 func TestCompareProxyVersions(t *testing.T) {
 	cases := map[string]struct {
 		proxy, controlPlane string
-		state, reason       string
+		reason              string
+		state               ProxyVersionComparisonState
 	}{
 		"same release":                    {proxy: "1.28.0", controlPlane: "1.28.0", state: ProxyVersionMatch},
 		"leading v is ignored":            {proxy: "v1.28.0", controlPlane: "1.28.0", state: ProxyVersionMatch},

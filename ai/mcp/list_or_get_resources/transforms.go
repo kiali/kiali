@@ -283,9 +283,6 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 		istioMode = "Ambient"
 	}
 
-	// The proxy version is the Istio version the proxy reports to istiod. The image reference is
-	// kept only as context: a tag or digest does not reliably identify the proxy's version.
-	proxyImage := ""
 	proxyVersion := ""
 	var syncStatus *SyncStatus
 	var pods []PodInfo
@@ -299,16 +296,17 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 
 		initStatus := "None"
 		proxyStatus := "None"
+		proxyImage := ""
 		for _, c := range pod.IstioInitContainers {
-			if c.IsReady {
-				if c.Name == "istio-init" {
+			switch c.Name {
+			case "istio-init":
+				if c.IsReady {
 					initStatus = "Ready"
 				}
-				if c.Name == "istio-proxy" {
+			case "istio-proxy":
+				proxyImage = c.Image
+				if c.IsReady {
 					proxyStatus = "Ready"
-					if proxyImage == "" {
-						proxyImage = c.Image
-					}
 				}
 			}
 		}
@@ -332,9 +330,9 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 			}
 		}
 
-		var podProxyVersion *PodProxyVersion
+		var podProxyVersionComparison *ProxyVersionComparison
 		if pv := pod.ProxyVersion; pv != nil {
-			podProxyVersion = &PodProxyVersion{
+			podProxyVersionComparison = &ProxyVersionComparison{
 				ControlPlaneRevision: pv.ControlPlaneRevision,
 				ControlPlaneVersion:  pv.ControlPlaneVersion,
 				ProxyVersion:         pv.ProxyVersion,
@@ -347,13 +345,14 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 		}
 
 		pods = append(pods, PodInfo{
-			ContainerFailures: pod.ContainerFailures,
-			Containers:        containerNames,
-			IstioInit:         initStatus,
-			IstioProxy:        proxyStatus,
-			Name:              pod.Name,
-			ProxyVersion:      podProxyVersion,
-			Status:            pod.Status,
+			ContainerFailures:      pod.ContainerFailures,
+			Containers:             containerNames,
+			IstioInit:              initStatus,
+			IstioProxy:             proxyStatus,
+			Name:                   pod.Name,
+			ProxyImage:             proxyImage,
+			ProxyVersionComparison: podProxyVersionComparison,
+			Status:                 pod.Status,
 		})
 	}
 	if pods == nil {
@@ -408,7 +407,6 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 			IsWaypoint:               wl.IsWaypoint,
 			IsZtunnel:                wl.IsZtunnel,
 			Mode:                     istioMode,
-			ProxyImage:               proxyImage,
 			ProxyVersion:             proxyVersion,
 			SyncStatus:               syncStatus,
 			Validations:              valNames,

@@ -5,16 +5,18 @@ import (
 	"strings"
 )
 
-// Proxy version skew states.
+// ProxyVersionComparisonState describes how the reported proxy version compares to its serving control plane.
+type ProxyVersionComparisonState string
+
 const (
 	// ProxyVersionMatch means the proxy and the control plane serving it report the same Istio version.
-	ProxyVersionMatch = "match"
+	ProxyVersionMatch ProxyVersionComparisonState = "match"
 	// ProxyVersionSkew means the proxy and the control plane serving it report different Istio versions.
 	// Skew can be supported (for example after an in-place control plane upgrade) and does not by itself
 	// mean the proxy is out of sync.
-	ProxyVersionSkew = "skew"
+	ProxyVersionSkew ProxyVersionComparisonState = "skew"
 	// ProxyVersionUnknown means the versions cannot be compared. Reason says why.
-	ProxyVersionUnknown = "unknown"
+	ProxyVersionUnknown ProxyVersionComparisonState = "unknown"
 )
 
 // Reasons why a proxy version comparison is unknown.
@@ -30,7 +32,7 @@ const (
 // control plane that serves it. It is computed once per pod in the backend so that every view agrees.
 type ProxyVersionComparison struct {
 	// State is one of ProxyVersionMatch, ProxyVersionSkew or ProxyVersionUnknown.
-	State string `json:"state"`
+	State ProxyVersionComparisonState `json:"state"`
 	// Reason explains an unknown state.
 	Reason string `json:"reason,omitempty"`
 	// ProxyVersion is the Istio version reported by the proxy (the pilot-agent build), not the image tag.
@@ -62,7 +64,7 @@ func releaseVersion(v string) string {
 
 // CompareProxyVersions returns the comparison state and, when unknown, the reason.
 // Only plain release versions are compared, so a mismatch is reported only for comparable versions.
-func CompareProxyVersions(proxyVersion, controlPlaneVersion string) (state, reason string) {
+func CompareProxyVersions(proxyVersion, controlPlaneVersion string) (state ProxyVersionComparisonState, reason string) {
 	if strings.TrimSpace(proxyVersion) == "" {
 		return ProxyVersionUnknown, ProxyVersionReasonProxyVersionMissing
 	}

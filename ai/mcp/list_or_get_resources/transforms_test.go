@@ -320,10 +320,10 @@ func TestTransformWorkloadDetail(t *testing.T) {
 	assert.Equal(t, "100%", result.Status.TrafficSuccessRate.Inbound)
 	assert.Equal(t, "Sidecar", result.Istio.Mode)
 	assert.Equal(t, "1.28.0", result.Istio.ProxyVersion)
-	assert.Equal(t, "istio/proxyv2:1.28.0", result.Istio.ProxyImage)
 	require.Len(t, result.Pods, 1)
-	require.NotNil(t, result.Pods[0].ProxyVersion)
-	assert.Equal(t, models.ProxyVersionMatch, result.Pods[0].ProxyVersion.State)
+	assert.Equal(t, "istio/proxyv2:1.28.0", result.Pods[0].ProxyImage)
+	require.NotNil(t, result.Pods[0].ProxyVersionComparison)
+	assert.Equal(t, models.ProxyVersionMatch, result.Pods[0].ProxyVersionComparison.State)
 	assert.NotNil(t, result.Istio.SyncStatus)
 	assert.Equal(t, "Synced", result.Istio.SyncStatus.CDS)
 	assert.Contains(t, result.Istio.Validations, "bookinfo-gw")
@@ -846,11 +846,43 @@ func TestTransformWorkloadDetail_ProxyVersionIsReportedNotImageTag(t *testing.T)
 			result := TransformWorkloadDetail(wl, nil, nil)
 
 			assert.Equal(t, tc.expected, result.Istio.ProxyVersion)
-			// The configured image stays visible as context.
-			assert.Equal(t, tc.image, result.Istio.ProxyImage)
 			require.Len(t, result.Pods, 1)
-			require.NotNil(t, result.Pods[0].ProxyVersion)
-			assert.Equal(t, tc.reported.State, result.Pods[0].ProxyVersion.State)
+			assert.Equal(t, tc.image, result.Pods[0].ProxyImage)
+			require.NotNil(t, result.Pods[0].ProxyVersionComparison)
+			assert.Equal(t, tc.reported.State, result.Pods[0].ProxyVersionComparison.State)
 		})
 	}
+}
+
+func TestTransformWorkloadDetail_ProxyImagePerPod(t *testing.T) {
+	wl := &models.Workload{
+		Pods: models.Pods{
+			{
+				Name: "regular-sidecar",
+				IstioContainers: []*models.ContainerInfo{
+					{Name: "istio-proxy", Image: "istio/proxyv2:1.31.5", IsProxy: true, IsReady: true},
+				},
+			},
+			{
+				Name: "unready-native-sidecar",
+				IstioInitContainers: []*models.ContainerInfo{
+					{Name: "istio-proxy", Image: "istio/proxyv2:1.32.1", IsProxy: true},
+				},
+			},
+			{
+				Name: "no-proxy",
+				IstioInitContainers: []*models.ContainerInfo{
+					{Name: "istio-init", Image: "istio/proxyv2:1.32.1", IsReady: true},
+				},
+			},
+		},
+	}
+
+	result := TransformWorkloadDetail(wl, nil, nil)
+
+	require.Len(t, result.Pods, 3)
+	assert.Equal(t, "istio/proxyv2:1.31.5", result.Pods[0].ProxyImage)
+	assert.Equal(t, "istio/proxyv2:1.32.1", result.Pods[1].ProxyImage)
+	assert.Equal(t, "None", result.Pods[1].IstioProxy)
+	assert.Empty(t, result.Pods[2].ProxyImage)
 }

@@ -29,9 +29,10 @@ import { PFBadge, PFBadges } from '../../components/Pf/PfBadges';
 import type { SortableTh } from 'components/Table/SimpleTable';
 import { SimpleTable } from 'components/Table/SimpleTable';
 import { infoStyle } from 'styles/IconStyle';
+import { PFSpacer } from 'styles/PfSpacer';
 import { INJECTION_LABEL_REV } from 'config/ServerConfig';
 import { useKialiTranslation } from 'utils/I18nUtils';
-import { controlPlaneVersionText, proxyVersionComparisonText } from 'utils/ProxyVersionUtils';
+import { controlPlaneVersionText, isProxyVersionSkewed, proxyVersionReasonText } from 'utils/ProxyVersionUtils';
 
 type WorkloadPodsProps = {
   namespace: string;
@@ -55,6 +56,19 @@ const podPopoverStyle = kialiStyle({
       rowGap: '0.25rem'
     }
   }
+});
+
+const istioProxyName = 'istio-proxy';
+
+const proxyImageStyle = kialiStyle({
+  overflowWrap: 'anywhere'
+});
+
+const proxyVersionWarningStyle = kialiStyle({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: PFSpacer.xs,
+  marginInlineStart: PFSpacer.sm
 });
 
 const fixedTableStyle = kialiStyle({
@@ -112,11 +126,28 @@ export const WorkloadPods: React.FC<WorkloadPodsProps> = (props: WorkloadPodsPro
   });
 
   const rows: IRow[] = sortedPods.map((pod, _podIdx) => {
+    const { proxyVersion } = pod;
     let validation: ObjectValidation = {} as ObjectValidation;
 
     if (props.validations[pod.name]) {
       validation = props.validations[pod.name];
     }
+
+    const proxyImage =
+      pod.istioContainers?.find(container => container.name === istioProxyName)?.image ||
+      pod.istioInitContainers?.find(container => container.name === istioProxyName)?.image ||
+      pod.containers?.find(container => container.name === istioProxyName)?.image;
+    const istioInitImages = pod.istioInitContainers
+      ?.filter(container => container.name !== istioProxyName)
+      .map(container => container.image)
+      .join(', ');
+    const istioImages = pod.istioContainers
+      ?.filter(container => container.name !== istioProxyName)
+      .map(container => container.image)
+      .join(', ');
+
+    const comparisonUnavailableReason =
+      proxyVersion?.state === 'unknown' ? proxyVersionReasonText(proxyVersion.reason) : '';
 
     const podProperties = (
       <DescriptionList isCompact>
@@ -141,51 +172,62 @@ export const WorkloadPods: React.FC<WorkloadPodsProps> = (props: WorkloadPodsPro
           <DescriptionListDescription>{pod.serviceAccountName ?? 'Not found'}</DescriptionListDescription>
         </DescriptionListGroup>
 
-        <DescriptionListGroup>
-          <DescriptionListTerm>Istio Init Container</DescriptionListTerm>
-          <DescriptionListDescription>
-            {pod.istioInitContainers ? pod.istioInitContainers.map(c => `${c.image}`).join(', ') : 'Not found'}
-          </DescriptionListDescription>
-        </DescriptionListGroup>
+        {istioInitImages && (
+          <DescriptionListGroup>
+            <DescriptionListTerm>{t('Istio Init Container')}</DescriptionListTerm>
+            <DescriptionListDescription>{istioInitImages}</DescriptionListDescription>
+          </DescriptionListGroup>
+        )}
 
-        <DescriptionListGroup>
-          <DescriptionListTerm>Istio Container</DescriptionListTerm>
-          <DescriptionListDescription>
-            {pod.istioContainers ? pod.istioContainers.map(c => `${c.image}`).join(', ') : 'Not found'}
-          </DescriptionListDescription>
-        </DescriptionListGroup>
+        {istioImages && (
+          <DescriptionListGroup>
+            <DescriptionListTerm>{t('Istio Container')}</DescriptionListTerm>
+            <DescriptionListDescription>{istioImages}</DescriptionListDescription>
+          </DescriptionListGroup>
+        )}
 
-        {pod.proxyVersion && (
+        {proxyVersion && (
           <>
+            <DescriptionListGroup>
+              <DescriptionListTerm>{t('Istio Control Plane Version')}</DescriptionListTerm>
+              <DescriptionListDescription data-test="control-plane-version">
+                {controlPlaneVersionText(proxyVersion)}
+              </DescriptionListDescription>
+            </DescriptionListGroup>
+
             <DescriptionListGroup>
               <DescriptionListTerm>{t('Istio Proxy Version')}</DescriptionListTerm>
               <DescriptionListDescription data-test="proxy-version">
-                {pod.proxyVersion.proxyVersion || t('Unknown')}
-              </DescriptionListDescription>
-            </DescriptionListGroup>
-
-            <DescriptionListGroup>
-              <DescriptionListTerm>{t('Control Plane Version')}</DescriptionListTerm>
-              <DescriptionListDescription data-test="control-plane-version">
-                {controlPlaneVersionText(pod.proxyVersion)}
-              </DescriptionListDescription>
-            </DescriptionListGroup>
-
-            <DescriptionListGroup>
-              <DescriptionListTerm>{t('Version Comparison')}</DescriptionListTerm>
-              <DescriptionListDescription data-test="proxy-version-comparison">
-                {proxyVersionComparisonText(pod.proxyVersion)}
+                {proxyVersion.proxyVersion || t('Unknown')}
+                {isProxyVersionSkewed(proxyVersion) && (
+                  <span className={proxyVersionWarningStyle} data-test="proxy-version-skew-warning">
+                    <span aria-hidden="true">
+                      <KialiIcon.Warning />
+                    </span>
+                    {t('Version skew')}
+                  </span>
+                )}
+                {comparisonUnavailableReason && <div>{comparisonUnavailableReason}</div>}
               </DescriptionListDescription>
             </DescriptionListGroup>
           </>
         )}
 
-        <DescriptionListGroup>
-          <DescriptionListTerm data-test="protocol">Protocol</DescriptionListTerm>
-          <DescriptionListDescription data-test="protocol-value">
-            {pod.protocol ? pod.protocol : ''}
-          </DescriptionListDescription>
-        </DescriptionListGroup>
+        {proxyImage && (
+          <DescriptionListGroup>
+            <DescriptionListTerm>{t('Istio Proxy Image')}</DescriptionListTerm>
+            <DescriptionListDescription className={proxyImageStyle} data-test="proxy-image">
+              {proxyImage}
+            </DescriptionListDescription>
+          </DescriptionListGroup>
+        )}
+
+        {pod.protocol && (
+          <DescriptionListGroup>
+            <DescriptionListTerm data-test="protocol">{t('Protocol')}</DescriptionListTerm>
+            <DescriptionListDescription data-test="protocol-value">{pod.protocol}</DescriptionListDescription>
+          </DescriptionListGroup>
+        )}
 
         <DescriptionListGroup>
           <DescriptionListTerm>Labels</DescriptionListTerm>
@@ -228,7 +270,7 @@ export const WorkloadPods: React.FC<WorkloadPodsProps> = (props: WorkloadPodsPro
           <span className={podNameStyle}>{pod.annotations?.[INJECTION_LABEL_REV] ?? 'N/A'}</span>
         </Tooltip>,
 
-        <PodStatus proxyStatus={pod.proxyStatus} proxyVersion={pod.proxyVersion} checks={validation.checks} />
+        <PodStatus proxyStatus={pod.proxyStatus} proxyVersion={proxyVersion} checks={validation.checks} />
       ]
     };
   });

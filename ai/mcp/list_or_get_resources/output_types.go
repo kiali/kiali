@@ -138,42 +138,37 @@ type SyncStatus struct {
 }
 
 type WorkloadIstioInfo struct {
-	IstioInjectionAnnotation *bool  `json:"istio_injection_annotation,omitempty"`
-	IstioSidecar             bool   `json:"istio_sidecar"`
-	IsAmbient                bool   `json:"is_ambient"`
-	IsGateway                bool   `json:"is_gateway"`
-	IsWaypoint               bool   `json:"is_waypoint"`
-	IsZtunnel                bool   `json:"is_ztunnel"`
-	Mode                     string `json:"mode"`
-	// ProxyImage is the configured istio-proxy image reference, shown as context only.
-	ProxyImage string `json:"proxy_image,omitempty"`
-	// ProxyVersion is the Istio version reported by a proxy of the workload (not the image tag).
-	ProxyVersion string      `json:"proxy_version"`
-	SyncStatus   *SyncStatus `json:"sync_status,omitempty"`
-	Validations  []string    `json:"validations"`
+	IstioInjectionAnnotation *bool       `json:"istio_injection_annotation,omitempty"`
+	IstioSidecar             bool        `json:"istio_sidecar"`
+	IsAmbient                bool        `json:"is_ambient"`
+	IsGateway                bool        `json:"is_gateway"`
+	IsWaypoint               bool        `json:"is_waypoint"`
+	IsZtunnel                bool        `json:"is_ztunnel"`
+	Mode                     string      `json:"mode"`
+	ProxyVersion             string      `json:"proxy_version"`
+	SyncStatus               *SyncStatus `json:"sync_status,omitempty"`
+	Validations              []string    `json:"validations"`
 }
 
 type PodInfo struct {
-	Containers []string `json:"containers"`
-	IstioInit  string   `json:"istio_init"`
-	IstioProxy string   `json:"istio_proxy"`
-	Name       string   `json:"name"`
-	Status     string   `json:"status"`
-	// ProxyVersion compares the Istio version the pod's proxy reports with its serving control plane.
-	ProxyVersion *PodProxyVersion `json:"proxy_version,omitempty"`
+	Containers             []string                `json:"containers"`
+	IstioInit              string                  `json:"istio_init"`
+	IstioProxy             string                  `json:"istio_proxy"`
+	Name                   string                  `json:"name"`
+	ProxyImage             string                  `json:"proxy_image,omitempty"`
+	ProxyVersionComparison *ProxyVersionComparison `json:"proxy_version_comparison,omitempty"`
+	Status                 string                  `json:"status"`
 
 	// Troubleshooting inspects the workload detail before it is serialized for MCP.
 	ContainerFailures []models.ContainerFailure `json:"-"`
 }
 
-// PodProxyVersion is the per-pod Istio proxy version comparison shared with Workload Details.
-type PodProxyVersion struct {
-	ControlPlaneRevision string `json:"control_plane_revision,omitempty"`
-	ControlPlaneVersion  string `json:"control_plane_version,omitempty"`
-	ProxyVersion         string `json:"proxy_version,omitempty"`
-	Reason               string `json:"reason,omitempty"`
-	// State is match, skew or unknown.
-	State string `json:"state"`
+type ProxyVersionComparison struct {
+	ControlPlaneRevision string                             `json:"control_plane_revision,omitempty"`
+	ControlPlaneVersion  string                             `json:"control_plane_version,omitempty"`
+	ProxyVersion         string                             `json:"proxy_version,omitempty"`
+	Reason               string                             `json:"reason,omitempty"`
+	State                models.ProxyVersionComparisonState `json:"state"`
 }
 
 type WorkloadDetailResponse struct {

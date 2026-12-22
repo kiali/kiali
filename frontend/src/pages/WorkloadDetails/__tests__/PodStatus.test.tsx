@@ -58,7 +58,8 @@ describe('PodStatus', () => {
     fireEvent.mouseEnter(trigger!);
 
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toHaveTextContent('Istio Proxy Version');
-    expect(tooltip).toHaveTextContent('Version skew: proxy 1.27.3, control plane 1.28.0 (revision default)');
+    expect(tooltip).toHaveTextContent('Proxy version skew');
+    expect(screen.getByText('Proxy 1.27.3')).toBeInTheDocument();
+    expect(screen.getByText('Control plane 1.28.0 (revision default)')).toBeInTheDocument();
   });
 });
