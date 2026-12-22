@@ -215,7 +215,6 @@
     "typescript-eslint": "^8.65.0"
   },
   "resolutions": {
-    "@testing-library/dom": "^10.4.1",
     "@patternfly/react-code-editor": "~6.7.0",
     "@patternfly/react-core": "~6.7.0",
     "@patternfly/react-icons": "~6.7.0",
