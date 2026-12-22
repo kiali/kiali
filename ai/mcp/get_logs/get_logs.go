@@ -32,8 +32,8 @@ const (
 )
 
 type podLogJSON struct {
+	BytesTruncated bool          `json:"bytesTruncated,omitempty"`
 	Entries        []podLogEntry `json:"entries,omitempty"`
-	LinesTruncated bool          `json:"linesTruncated,omitempty"`
 }
 
 type podLogEntry struct {
@@ -139,6 +139,7 @@ func Execute(
 	}
 
 	var fetched []podLogEntry
+	truncatedByBytes := false
 	// Try containers in order until we get at least one log entry (or run out of candidates).
 	for i, c := range containerCandidates {
 		parsed.Container = c
@@ -183,6 +184,7 @@ func Execute(
 		}
 
 		fetched = pl.Entries
+		truncatedByBytes = pl.BytesTruncated
 		if len(fetched) > 0 || i == len(containerCandidates)-1 {
 			if i > 0 {
 				warnings = append(warnings, "No logs returned for the first selected container; tried another non-proxy container: "+c)
@@ -200,18 +202,32 @@ func Execute(
 		filtered = filtered[len(filtered)-parsed.TailLines:]
 	}
 
+	// The cap cuts off the newest lines, so the result does not reach the end of what was asked for.
+	truncationNote := ""
+	if truncatedByBytes {
+		truncationNote = fmt.Sprintf("Only the first %d KiB of logs were read", defaultMaxFetchByte/1024)
+		if len(unfiltered) > 0 && unfiltered[len(unfiltered)-1].Timestamp != "" {
+			truncationNote += ", up to " + unfiltered[len(unfiltered)-1].Timestamp
+		}
+		truncationNote += ". Later lines are missing. Use a later since or a shorter range to see them."
+	}
+
 	// Match kubernetes-mcp-server `pods_log` output shape: plain text logs.
 	// (ToolCallResult content is a single text blob.)
 	if len(filtered) == 0 {
+		// An empty result from a capped read says nothing about the lines that were not read.
+		if truncatedByBytes {
+			return LogsResult{LineCount: 0, Logs: "No matching log lines in the part of the log that was read.", RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
+		}
 		// If there were logs but they didn't match the severity filter, return a truthful message.
 		if len(parsed.Severities) > 0 && len(unfiltered) > 0 {
-			return LogsResult{LineCount: 0, Logs: "No log lines matched the requested severities within the fetched tail window.", RequestedLines: parsed.TailLines}, http.StatusOK
+			return LogsResult{LineCount: 0, Logs: "No log lines matched the requested severities within the fetched tail window.", RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
 		}
 		if parsed.Since != nil {
-			return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has no log lines in the requested time range", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines}, http.StatusOK
+			return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has no log lines in the requested time range", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
 		}
 		// Keep message aligned with kubernetes-mcp-server core/pods.go behavior.
-		return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has not logged any message yet", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines}, http.StatusOK
+		return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has not logged any message yet", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
 	}
 
 	lines := entriesToLines(filtered)
@@ -229,7 +245,7 @@ func Execute(
 	}
 
 	lineCount := len(lines)
-	result := LogsResult{LineCount: lineCount, RequestedLines: parsed.TailLines}
+	result := LogsResult{LineCount: lineCount, RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}
 
 	if parsed.Format == "plain" {
 		result.Logs = out

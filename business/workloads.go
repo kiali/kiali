@@ -98,6 +98,8 @@ type WorkloadCriteria struct {
 
 // PodLog reports log entries
 type PodLog struct {
+	// BytesTruncated is set when reading stopped at PodLogOptions.LimitBytes, so later lines are missing.
+	BytesTruncated bool       `json:"bytesTruncated,omitempty"`
 	Entries        []LogEntry `json:"entries,omitempty"`
 	LinesTruncated bool       `json:"linesTruncated,omitempty"`
 }
@@ -3104,6 +3106,7 @@ func (in *WorkloadService) streamParsedLogs(ctx context.Context, cluster, namesp
 
 	firstEntry := true
 	firstWritter := true
+	bytesTruncated := false
 	for i, name := range names {
 		logsReader, err := userClient.StreamPodLogs(ctx, namespace, name, &k8sOpts)
 		if err != nil {
@@ -3117,7 +3120,8 @@ func (in *WorkloadService) streamParsedLogs(ctx context.Context, cluster, namesp
 			}
 		}()
 
-		bufferedReader := bufio.NewReader(logsReader)
+		counter := &countingReader{reader: logsReader}
+		bufferedReader := bufio.NewReader(counter)
 
 		var startTime *time.Time
 		var endTime *time.Time
@@ -3235,9 +3239,18 @@ func (in *WorkloadService) streamParsedLogs(ctx context.Context, cluster, namesp
 			}
 			break
 		} else {
+			// Reaching EOF with the byte cap used up means the cap cut the log short. A loop
+			// that stopped earlier, at the end of a time range, has everything it asked for.
+			if readErr == io.EOF && k8sOpts.LimitBytes != nil && counter.count >= *k8sOpts.LimitBytes {
+				bytesTruncated = true
+			}
 			if i == len(names)-1 {
 				// End the JSON document
-				_, writeErr = w.Write([]byte("]}"))
+				outro := "]}"
+				if bytesTruncated {
+					outro = "], \"bytesTruncated\": true}"
+				}
+				_, writeErr = w.Write([]byte(outro))
 				if writeErr != nil {
 					log.Errorf("Error when writing the outro of the JSON document while streaming pod logs: %s", writeErr.Error())
 				}
@@ -3246,6 +3259,18 @@ func (in *WorkloadService) streamParsedLogs(ctx context.Context, cluster, namesp
 	}
 
 	return nil
+}
+
+// countingReader counts the bytes read through it.
+type countingReader struct {
+	count  int64
+	reader io.Reader
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	r.count += int64(n)
+	return n, err
 }
 
 // StreamPodLogs streams pod logs to an HTTP Response given the provided options

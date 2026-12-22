@@ -27,10 +27,11 @@ import (
 var logsStart = time.Date(2026, time.March, 9, 8, 0, 0, 0, time.UTC)
 
 // fakeK8sWithTimedLogs serves one line per minute for two hours from logsStart, applying
-// SinceTime and TailLines the way the Kubernetes API does, and records the options it got.
+// SinceTime, TailLines and LimitBytes the way the Kubernetes API does, and records the options it got.
 type fakeK8sWithTimedLogs struct {
 	*kubetest.FakeK8sClient
-	opts *core_v1.PodLogOptions
+	opts    *core_v1.PodLogOptions
+	padding string
 }
 
 func (c *fakeK8sWithTimedLogs) StreamPodLogs(_ context.Context, namespace, name string, opts *core_v1.PodLogOptions) (io.ReadCloser, error) {
@@ -43,21 +44,31 @@ func (c *fakeK8sWithTimedLogs) StreamPodLogs(_ context.Context, namespace, name 
 		if opts.SinceTime != nil && at.Before(opts.SinceTime.Time) {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s INFO line at %s\n", at.Format(time.RFC3339Nano), at.Format("15:04")))
+		lines = append(lines, fmt.Sprintf("%s INFO line at %s%s\n", at.Format(time.RFC3339Nano), at.Format("15:04"), c.padding))
 	}
 	if opts.TailLines != nil && int(*opts.TailLines) < len(lines) {
 		lines = lines[len(lines)-int(*opts.TailLines):]
 	}
-	return io.NopCloser(strings.NewReader(strings.Join(lines, ""))), nil
+	out := strings.Join(lines, "")
+	if opts.LimitBytes != nil && int64(len(out)) > *opts.LimitBytes {
+		out = out[:*opts.LimitBytes]
+	}
+	return io.NopCloser(strings.NewReader(out)), nil
 }
 
 func executeWithTimedLogs(t *testing.T, args map[string]any) (*fakeK8sWithTimedLogs, any, int) {
+	t.Helper()
+	return executeWithPaddedLogs(t, "", args)
+}
+
+// executeWithPaddedLogs appends padding to every line, to make the log exceed the byte cap.
+func executeWithPaddedLogs(t *testing.T, padding string, args map[string]any) (*fakeK8sWithTimedLogs, any, int) {
 	t.Helper()
 	conf := config.NewConfig()
 	conf.KubernetesConfig.ClusterName = "Kubernetes"
 	config.Set(conf)
 
-	k8s := &fakeK8sWithTimedLogs{FakeK8sClient: kubetest.NewFakeK8sClient(
+	k8s := &fakeK8sWithTimedLogs{padding: padding, FakeK8sClient: kubetest.NewFakeK8sClient(
 		kubetest.FakeNamespace("bookinfo"),
 		fakePod("bookinfo", "my-pod", "reviews"),
 	)}
@@ -157,6 +168,39 @@ func TestExecute_InvalidRangeReturnsBadRequest(t *testing.T) {
 			assert.Contains(t, res, "bad request")
 		})
 	}
+}
+
+func TestExecute_ByteCapIsReported(t *testing.T) {
+	// About 10 KiB a line, so the cap is reached after some 25 of the 61 lines in range.
+	padding := " " + strings.Repeat("x", 10*1024)
+	args := map[string]any{"since": "2026-03-09T08:00:00Z", "to": "2026-03-09T09:00:00Z", "tail": 1}
+
+	_, res, code := executeWithPaddedLogs(t, padding, args)
+	require.Equal(t, http.StatusOK, code, res)
+	lr := res.(LogsResult)
+	assert.True(t, lr.TruncatedByBytes)
+	assert.Contains(t, lr.TruncationNote, "Only the first 256 KiB")
+	assert.NotContains(t, lr.Logs, "line at 09:00")
+
+	args["severity"] = "ERROR"
+	_, res, code = executeWithPaddedLogs(t, padding, args)
+	require.Equal(t, http.StatusOK, code, res)
+	lr = res.(LogsResult)
+	assert.True(t, lr.TruncatedByBytes)
+	assert.Contains(t, lr.Logs, "in the part of the log that was read")
+}
+
+func TestExecute_RangeEndingBeforeTheByteCapIsNotTruncated(t *testing.T) {
+	// The whole log exceeds the cap, but the range ends well before it.
+	_, res, code := executeWithPaddedLogs(t, " "+strings.Repeat("x", 10*1024), map[string]any{
+		"since": "2026-03-09T08:00:00Z",
+		"to":    "2026-03-09T08:05:00Z",
+	})
+	require.Equal(t, http.StatusOK, code, res)
+	lr := res.(LogsResult)
+	assert.Equal(t, 6, lr.LineCount)
+	assert.False(t, lr.TruncatedByBytes)
+	assert.Empty(t, lr.TruncationNote)
 }
 
 func TestParseSinceToDuration(t *testing.T) {

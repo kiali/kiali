@@ -10,6 +10,9 @@ type LogsResult struct {
 	LineCount      int    `json:"line_count"`
 	Logs           string `json:"logs"`
 	RequestedLines int    `json:"requested_lines"`
+	// TruncatedByBytes and TruncationNote tell the model that newer lines were not read.
+	TruncatedByBytes bool   `json:"truncated_by_bytes,omitempty"`
+	TruncationNote   string `json:"truncation_note,omitempty"`
 }
 
 // GetLogsArgs are the supported input parameters. This is echoed back in the response for transparency.
