@@ -2,9 +2,10 @@ import * as React from 'react';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { addDanger } from 'utils/AlertUtils';
 import * as API from 'services/Api';
-import { ApiError } from 'types/Api';
-import { Namespace } from 'types/Namespace';
-import { DEGRADED, FAILURE, HEALTHY, HealthStatusId, NA, NOT_READY, statusFromString } from 'types/Health';
+import type { ApiError } from 'types/Api';
+import type { Namespace } from 'types/Namespace';
+import type { HealthStatusId } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY, NA, statusFromString } from 'types/Health';
 import { fetchClusterNamespacesHealth } from 'services/NamespaceHealth';
 import { isDataPlaneNamespace } from 'utils/NamespaceUtils';
 
@@ -22,7 +23,6 @@ export type DataPlanesResult = {
   namespacesDegraded: NamespaceWithHealthStatus[];
   namespacesFailure: NamespaceWithHealthStatus[];
   namespacesNA: NamespaceWithHealthStatus[];
-  namespacesNotReady: NamespaceWithHealthStatus[];
   refresh: () => void;
   sidecar: number;
   total: number;
@@ -34,7 +34,6 @@ const emptyResult: Omit<DataPlanesResult, 'isError' | 'isLoading' | 'refresh'> =
   namespacesDegraded: [],
   namespacesFailure: [],
   namespacesNA: [],
-  namespacesNotReady: [],
   sidecar: 0,
   total: 0
 };
@@ -109,7 +108,6 @@ export const useDataPlanes = (namespaces: Namespace[]): DataPlanesResult => {
       let healthy = 0;
       const namespacesFailure: NamespaceWithHealthStatus[] = [];
       const namespacesDegraded: NamespaceWithHealthStatus[] = [];
-      const namespacesNotReady: NamespaceWithHealthStatus[] = [];
       const namespacesNA: NamespaceWithHealthStatus[] = [];
 
       dataPlaneNamespaces.forEach(ns => {
@@ -118,8 +116,6 @@ export const useDataPlanes = (namespaces: Namespace[]): DataPlanesResult => {
           namespacesFailure.push({ ...ns, healthStatus });
         } else if (healthStatus === DEGRADED.id) {
           namespacesDegraded.push({ ...ns, healthStatus });
-        } else if (healthStatus === NOT_READY.id) {
-          namespacesNotReady.push({ ...ns, healthStatus });
         } else if (healthStatus === HEALTHY.id) {
           healthy++;
         } else {
@@ -134,7 +130,6 @@ export const useDataPlanes = (namespaces: Namespace[]): DataPlanesResult => {
           namespacesDegraded,
           namespacesFailure,
           namespacesNA,
-          namespacesNotReady,
           sidecar,
           total: ambient + sidecar
         });

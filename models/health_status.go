@@ -7,6 +7,8 @@ const (
 	HealthStatusHealthy  HealthStatus = "Healthy"
 	HealthStatusDegraded HealthStatus = "Degraded"
 	HealthStatusFailure  HealthStatus = "Failure"
+
+	// HealthStatusNotReady is retained for historical health samples and older health responses.
 	HealthStatusNotReady HealthStatus = "Not Ready"
 	HealthStatusNA       HealthStatus = "NA"
 )

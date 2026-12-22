@@ -19,7 +19,7 @@ import { useNamespaces } from 'hooks/namespaces';
 import { PFBadge, PFBadges } from 'components/Pf/PfBadges';
 import { getNamespaceDetailUrl } from 'utils/NamespaceUtils';
 import type { HealthStatusId } from 'types/Health';
-import { DEGRADED, FAILURE, HEALTHY, NA, NOT_READY, statusFromString } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY, NA, statusFromString } from 'types/Health';
 import type { NamespaceWithHealthStatus } from 'hooks/dataPlanes';
 import { useDataPlanes } from 'hooks/dataPlanes';
 import {
@@ -83,8 +83,6 @@ const getHealthStatusLabel = (status?: HealthStatusId): string => {
       return t(DEGRADED.name);
     case FAILURE.id:
       return t(FAILURE.name);
-    case NOT_READY.id:
-      return t(NOT_READY.name);
     case HEALTHY.id:
       return t(HEALTHY.name);
     case NA.id:
@@ -109,7 +107,6 @@ export const DataPlaneStats: React.FC = () => {
     namespacesDegraded,
     namespacesFailure,
     namespacesNA,
-    namespacesNotReady,
     refresh,
     sidecar,
     total
@@ -156,38 +153,18 @@ export const DataPlaneStats: React.FC = () => {
 
   const failureCount = namespacesFailure.length;
   const degradedCount = namespacesDegraded.length;
-  const notReadyCount = namespacesNotReady.length;
   const naCount = namespacesNA.length;
-  const unhealthyCount = failureCount + degradedCount + notReadyCount;
+  const unhealthyCount = failureCount + degradedCount;
   const isCardLoading = isNamespacesLoading || isHealthLoading;
   const isCardError = isNamespacesError || isError;
   // Keep the footer during health-only refreshes so the link is not detached mid-click.
   // Hide only while namespaces are still loading or the card is in error.
   const showFooter = !isCardError && !isNamespacesLoading && (total > 0 || !isHealthLoading);
 
-  const unhealthyNamespaces: NamespaceWithHealthStatus[] = React.useMemo(() => {
-    const severity = (s: HealthStatusId): number => {
-      switch (s) {
-        case FAILURE.id:
-          return 0;
-        case DEGRADED.id:
-          return 1;
-        case NOT_READY.id:
-          return 2;
-        default:
-          return 3;
-      }
-    };
-
-    // Show the "worst" namespaces first: Failure > Degraded > Not Ready, then alphabetical.
-    return [...namespacesFailure, ...namespacesDegraded, ...namespacesNotReady].sort((a, b) => {
-      const sev = severity(a.healthStatus) - severity(b.healthStatus);
-      if (sev !== 0) {
-        return sev;
-      }
-      return a.name.localeCompare(b.name);
-    });
-  }, [namespacesDegraded, namespacesFailure, namespacesNotReady]);
+  const unhealthyNamespaces = React.useMemo(() => {
+    const byName = (a: NamespaceWithHealthStatus, b: NamespaceWithHealthStatus): number => a.name.localeCompare(b.name);
+    return [...[...namespacesFailure].sort(byName), ...[...namespacesDegraded].sort(byName)];
+  }, [namespacesDegraded, namespacesFailure]);
 
   const handleTryAgain = (): void => {
     refreshNamespaces();

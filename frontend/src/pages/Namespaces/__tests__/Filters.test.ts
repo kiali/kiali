@@ -1,5 +1,5 @@
 import { categoryFilter, healthFilter } from '../Filters';
-import { DEGRADED, FAILURE, HEALTHY, NA, NOT_READY } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY, NA } from 'types/Health';
 
 describe('Namespaces Filters', () => {
   describe('categoryFilter', () => {
@@ -48,10 +48,8 @@ describe('Namespaces Filters', () => {
       expect(healthFilter.run(ns, filters)).toBe(true);
     });
 
-    it('matches Not Ready when worstStatus is Not Ready', () => {
-      const ns: any = { name: 'ns1', worstStatus: 'Not Ready' };
-      const filters: any = { filters: [{ value: NOT_READY.name }] };
-      expect(healthFilter.run(ns, filters)).toBe(true);
+    it('offers only the current namespace health statuses', () => {
+      expect(healthFilter.filterValues?.map(value => value.id)).toEqual([FAILURE.id, DEGRADED.id, HEALTHY.id, NA.id]);
     });
 
     it('does not match NA when worstStatus is Failure', () => {

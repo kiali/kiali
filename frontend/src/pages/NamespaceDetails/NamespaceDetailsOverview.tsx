@@ -21,7 +21,7 @@ import { MiniGraphCard } from 'pages/Graph/MiniGraphCard';
 import type { DurationInSeconds } from 'types/Common';
 import type { NamespaceInfo, NamespaceStatus } from 'types/NamespaceInfo';
 import type { Status } from 'types/Health';
-import { DEGRADED, FAILURE, HEALTHY, NA, NOT_READY } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY, NA } from 'types/Health';
 import { ControlPlaneBadge } from 'components/Badge/ControlPlaneBadge';
 import { DataPlaneBadge } from 'components/Badge/DataPlaneBadge';
 import { NotPartOfMeshBadge } from 'components/Badge/NotPartOfMeshBadge';
@@ -118,7 +118,6 @@ const renderHealthBreakdown = (
   const items: { count: number; status: Status }[] = [
     { count: status.inError.length, status: FAILURE },
     { count: status.inWarning.length, status: DEGRADED },
-    { count: status.inNotReady.length, status: NOT_READY },
     { count: status.inSuccess.length, status: HEALTHY },
     { count: status.notAvailable.length, status: NA }
   ].filter(item => item.count > 0);

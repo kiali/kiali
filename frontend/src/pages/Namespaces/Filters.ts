@@ -1,7 +1,7 @@
 import { t } from 'utils/I18nUtils';
 import type { ActiveFiltersInfo, RunnableFilter, FilterValue } from '../../types/Filters';
 import { FILTER_ACTION_APPEND, AllFilterTypes, filterText } from '../../types/Filters';
-import { DEGRADED, FAILURE, HEALTHY, NA, NOT_READY, statusFromString } from '../../types/Health';
+import { DEGRADED, FAILURE, HEALTHY, NA, statusFromString } from '../../types/Health';
 import type { NamespaceInfo } from '../../types/NamespaceInfo';
 import { MTLSStatuses } from '../../types/TLSStatus';
 import { TextInputTypes } from '@patternfly/react-core';
@@ -84,17 +84,7 @@ export const labelFilter: RunnableFilter<NamespaceInfo> = {
   }
 };
 
-interface HealthFilters {
-  noFilter: boolean;
-  showInError: boolean;
-  showInNA: boolean;
-  showInNotReady: boolean;
-  showInSuccess: boolean;
-  showInWarning: boolean;
-}
-
 const healthValues: FilterValue[] = [
-  { id: NOT_READY.id, title: NOT_READY.name },
   { id: FAILURE.id, title: FAILURE.name },
   { id: DEGRADED.id, title: DEGRADED.name },
   { id: HEALTHY.id, title: HEALTHY.name },
@@ -127,50 +117,6 @@ export const getCategoryValue = (isControlPlane?: boolean, isDataPlane?: boolean
   return undefined;
 };
 
-const summarizeHealthFilters = (healthFilters: ActiveFiltersInfo): HealthFilters => {
-  if (healthFilters.filters.length === 0) {
-    return {
-      noFilter: true,
-      showInNotReady: true,
-      showInError: true,
-      showInWarning: true,
-      showInSuccess: true,
-      showInNA: true
-    };
-  }
-
-  let showInNotReady = false,
-    showInError = false,
-    showInWarning = false,
-    showInSuccess = false,
-    showInNA = false;
-
-  healthFilters.filters.forEach(f => {
-    // StatefulFilters stores FilterValue.title (not id) in URL/active filters.
-    // Use both title and id to be robust across locales and older URLs.
-    if (f.value === NOT_READY.name || f.value === NOT_READY.id) {
-      showInNotReady = true;
-    } else if (f.value === FAILURE.name || f.value === FAILURE.id) {
-      showInError = true;
-    } else if (f.value === DEGRADED.name || f.value === DEGRADED.id) {
-      showInWarning = true;
-    } else if (f.value === HEALTHY.name || f.value === HEALTHY.id) {
-      showInSuccess = true;
-    } else if (f.value === NA.name || f.value === NA.id) {
-      showInNA = true;
-    }
-  });
-
-  return {
-    noFilter: false,
-    showInNotReady: showInNotReady,
-    showInError: showInError,
-    showInWarning: showInWarning,
-    showInSuccess: showInSuccess,
-    showInNA: showInNA
-  };
-};
-
 export const healthFilter: RunnableFilter<NamespaceInfo> = {
   category: t('Health'),
   placeholder: t('Filter by Health'),
@@ -178,21 +124,15 @@ export const healthFilter: RunnableFilter<NamespaceInfo> = {
   action: FILTER_ACTION_APPEND,
   filterValues: healthValues,
   run: (ns: NamespaceInfo, filters: ActiveFiltersInfo) => {
-    const { noFilter, showInNotReady, showInError, showInWarning, showInSuccess, showInNA } =
-      summarizeHealthFilters(filters);
-
-    if (noFilter) {
+    if (filters.filters.length === 0) {
       return true;
     }
 
-    const worst = statusFromString(ns.worstStatus ?? 'NA');
-
+    const status = statusFromString(ns.worstStatus ?? 'NA');
+    const option = healthValues.find(value => value.id === status.id);
     return (
-      (showInError && worst === FAILURE) ||
-      (showInWarning && worst === DEGRADED) ||
-      (showInNotReady && worst === NOT_READY) ||
-      (showInSuccess && worst === HEALTHY) ||
-      (showInNA && worst === NA)
+      option !== undefined &&
+      filters.filters.some(filter => filter.value === option.id || filter.value === option.title)
     );
   }
 };

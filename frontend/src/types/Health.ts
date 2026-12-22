@@ -193,6 +193,7 @@ export const INFO: Status = {
   status: 'info'
 };
 
+// Keep this status for historical health samples and older health responses.
 export const NOT_READY: Status = {
   className: 'icon-idle',
   color: PFColors.Custom,

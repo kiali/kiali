@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import type { Mock } from '@rstest/core';
 
 import { DataPlaneStats } from '../DataPlaneStats';
-import { DEGRADED, FAILURE, HEALTHY, NOT_READY } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY } from 'types/Health';
 import { Paths } from 'config';
 import * as NamespaceHealthService from 'services/NamespaceHealth';
 
@@ -120,7 +120,7 @@ describe('Overview DataPlaneStats', () => {
         { name: 'f1', labels: { 'istio-injection': 'enabled' } },
         { name: 'f2', labels: { 'istio-injection': 'enabled' } },
         { name: 'd1', isAmbient: true },
-        { name: 'nr1', labels: { 'istio.io/rev': 'rev1' } },
+        { name: 'scaled-to-zero', labels: { 'istio.io/rev': 'rev1' } },
         { name: 'na1', isAmbient: true }
       ]
     });
@@ -130,13 +130,14 @@ describe('Overview DataPlaneStats', () => {
         ['f1', makeNamespaceHealth(FAILURE)],
         ['f2', makeNamespaceHealth(FAILURE)],
         ['d1', makeNamespaceHealth(DEGRADED)],
-        ['nr1', makeNamespaceHealth(NOT_READY)]
+        ['scaled-to-zero', makeNamespaceHealth(HEALTHY)]
       ])
     );
 
     await renderAndFlush();
 
-    expect(screen.getByTestId('data-planes-unhealthy').textContent).toContain('4');
+    expect(screen.getByTestId('data-planes-unhealthy')).toHaveTextContent('3');
+    expect(screen.getByTestId('data-planes-healthy')).toHaveTextContent('1');
     expect(screen.getByTestId('data-planes-na').textContent).toContain('1');
 
     const viewLink = screen.getByTestId('data-planes-view');
@@ -145,7 +146,7 @@ describe('Overview DataPlaneStats', () => {
     expect(url).toMatch(/[?&]type=Data(\+|%20)plane/);
   });
 
-  it('shows unhealthy popover footer link when unhealthy > 3 and navigates with 3 health filters', async () => {
+  it('shows unhealthy popover footer link when unhealthy > 3 and links to Failure and Degraded', async () => {
     const user = userEvent.setup();
     useNamespacesMock.mockReturnValue({
       isLoading: false,
@@ -153,7 +154,8 @@ describe('Overview DataPlaneStats', () => {
         { name: 'f1', labels: { 'istio-injection': 'enabled' } },
         { name: 'f2', labels: { 'istio-injection': 'enabled' } },
         { name: 'd1', isAmbient: true },
-        { name: 'nr1', labels: { 'istio.io/rev': 'rev1' } }
+        { name: 'd2', isAmbient: true },
+        { name: 'scaled-to-zero', labels: { 'istio.io/rev': 'rev1' } }
       ]
     });
 
@@ -162,7 +164,8 @@ describe('Overview DataPlaneStats', () => {
         ['f1', makeNamespaceHealth(FAILURE)],
         ['f2', makeNamespaceHealth(FAILURE)],
         ['d1', makeNamespaceHealth(DEGRADED)],
-        ['nr1', makeNamespaceHealth(NOT_READY)]
+        ['d2', makeNamespaceHealth(DEGRADED)],
+        ['scaled-to-zero', makeNamespaceHealth(HEALTHY)]
       ])
     );
 
@@ -174,8 +177,6 @@ describe('Overview DataPlaneStats', () => {
     const url = linkBtn.getAttribute('href') ?? '';
     expect(url.startsWith(`/${Paths.NAMESPACES}?`)).toBeTruthy();
     expect(url).toMatch(/[?&]type=Data(\+|%20)plane/);
-    expect(url).toMatch(/[?&]health=Failure/);
-    expect(url).toMatch(/[?&]health=Degraded/);
-    expect(url).toMatch(/[?&]health=Not(\+|%20)Ready/);
+    expect(new URLSearchParams(url.split('?')[1]).getAll('health')).toEqual([FAILURE.id, DEGRADED.id]);
   });
 });

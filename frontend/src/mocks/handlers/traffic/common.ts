@@ -1,90 +1,17 @@
 // Shared helper functions for traffic graph mock data
 import { getScenarioConfig, getItemHealthStatus } from '../../scenarios';
+import type { MockAppHealth, MockRequestHealth } from '../utils';
+import { createMockAppHealth, createMockRequestHealth, toBackendStatus } from '../utils';
 
-interface AppHealthData {
-  requests: {
-    healthAnnotations: Record<string, unknown>;
-    inbound: { http: Record<string, number> };
-    outbound: { http: Record<string, number> };
-  };
-  workloadStatuses: Array<{
-    availableReplicas: number;
-    currentReplicas: number;
-    desiredReplicas: number;
-    name: string;
-    syncedProxies: number;
-  }>;
-}
+export const createAppHealthData = (workloadName: string, namespace?: string, cluster?: string): MockAppHealth =>
+  createMockAppHealth(workloadName, getItemHealthStatus(workloadName, namespace, cluster));
 
-interface ServiceHealthData {
-  requests: {
-    healthAnnotations: Record<string, unknown>;
-    inbound: { http: Record<string, number> };
-    outbound: { http: Record<string, number> };
-  };
-}
-
-// Helper to get HTTP response distribution based on item health
-const getHttpResponses = (itemName?: string, namespace?: string, cluster?: string): Record<string, number> => {
-  const healthStatus = itemName ? getItemHealthStatus(itemName, namespace, cluster) : 'healthy';
-  const errorRate = getScenarioConfig().errorRate;
-
-  if (healthStatus === 'unhealthy') {
-    return {
-      '200': 100 - errorRate - 10,
-      '500': errorRate,
-      '503': 10
-    };
-  } else if (healthStatus === 'degraded') {
-    return {
-      '200': 100 - Math.floor(errorRate / 2) - 5,
-      '500': Math.floor(errorRate / 2),
-      '503': 5
-    };
-  }
-
-  return { '200': 100 };
-};
-
-// Helper to create app health data
-export const createAppHealthData = (workloadName: string, namespace?: string, cluster?: string): AppHealthData => {
-  const healthStatus = getItemHealthStatus(workloadName, namespace, cluster);
-  const httpResponses = getHttpResponses(workloadName, namespace, cluster);
-
-  return {
-    requests: {
-      healthAnnotations: {},
-      inbound: { http: httpResponses },
-      outbound: { http: httpResponses }
-    },
-    workloadStatuses: [
-      {
-        availableReplicas: healthStatus === 'unhealthy' ? 0 : 1,
-        currentReplicas: 1,
-        desiredReplicas: 1,
-        name: workloadName,
-        syncedProxies: healthStatus === 'unhealthy' ? 0 : 1
-      }
-    ]
-  };
-};
-
-// Helper to create service health data
 export const createServiceHealthData = (
   serviceName?: string,
   namespace?: string,
   cluster?: string
-): ServiceHealthData => {
-  const httpResponses = getHttpResponses(serviceName, namespace, cluster);
-
-  return {
-    requests: {
-      healthAnnotations: {},
-      inbound: { http: httpResponses },
-      outbound: { http: httpResponses }
-    }
-  };
-};
+): MockRequestHealth =>
+  createMockRequestHealth(serviceName ? getItemHealthStatus(serviceName, namespace, cluster) : 'healthy');
 
 // Interface for node traffic
 interface NodeTraffic {
@@ -135,21 +62,6 @@ interface EdgeTraffic {
   rates: Record<string, string>;
   responses: Record<string, { flags: Record<string, string>; hosts: Record<string, string> }>;
 }
-
-// Map health status to graph health status ID
-// Must match FAILURE.id, DEGRADED.id, NOT_READY.id from types/Health.ts (capitalized)
-const healthStatusToId = (status: 'healthy' | 'degraded' | 'unhealthy' | 'notready'): string | undefined => {
-  switch (status) {
-    case 'unhealthy':
-      return 'Failure'; // FAILURE.id from types/Health
-    case 'degraded':
-      return 'Degraded'; // DEGRADED.id from types/Health
-    case 'notready':
-      return 'Not Ready'; // NOT_READY.id from types/Health
-    default:
-      return undefined; // Healthy edges don't need healthStatus set
-  }
-};
 
 // Helper to create edge traffic data based on target's health
 // targetName: the app/service/workload name of the edge target
@@ -218,10 +130,11 @@ export const createEdgeTraffic = (
     };
   }
 
+  const backendStatus = toBackendStatus(healthStatus);
   return {
     protocol: 'http',
     rates,
     responses,
-    healthStatus: healthStatusToId(healthStatus)
+    healthStatus: backendStatus === 'Healthy' ? undefined : backendStatus
   };
 };
