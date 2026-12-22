@@ -64,7 +64,7 @@ type K8SClientInterface interface {
 	GetSelfSubjectAccessReview(ctx context.Context, namespace, api, resourceType string, verbs []string) ([]*auth_v1.SelfSubjectAccessReview, error)
 	GetTokenSubject(authInfo *api.AuthInfo) (string, error)
 	ForwardGetRequest(namespace, podName string, destinationPort int, path string) ([]byte, error)
-	WithPodPortForward(namespace, podName string, destinationPort int, run func(ForwardedGet) error) error
+	WithPodPortForward(namespace, podName string, destinationPort int, run func(*core_v1.Pod, ForwardedGet) error) error
 	StreamPodLogs(ctx context.Context, namespace, name string, opts *core_v1.PodLogOptions) (io.ReadCloser, error)
 }
 
@@ -93,7 +93,7 @@ type ForwardedGet func(ctx context.Context, path string) ([]byte, error)
 
 func (in *K8SClient) ForwardGetRequest(namespace, podName string, destinationPort int, path string) ([]byte, error) {
 	var response []byte
-	err := in.WithPodPortForward(namespace, podName, destinationPort, func(get ForwardedGet) error {
+	err := in.WithPodPortForward(namespace, podName, destinationPort, func(_ *core_v1.Pod, get ForwardedGet) error {
 		var err error
 		response, err = get(context.Background(), path)
 		return err
@@ -101,13 +101,13 @@ func (in *K8SClient) ForwardGetRequest(namespace, podName string, destinationPor
 	return response, err
 }
 
-// WithPodPortForward opens a single port-forward for the requests made by run.
-// The forwarded get is valid only until run returns.
-func (in *K8SClient) WithPodPortForward(namespace, podName string, destinationPort int, run func(ForwardedGet) error) error {
+// WithPodPortForward passes the pod read during setup and an HTTP getter to run.
+// The getter shares one port-forward and is valid only until run returns.
+func (in *K8SClient) WithPodPortForward(namespace, podName string, destinationPort int, run func(*core_v1.Pod, ForwardedGet) error) error {
 	localPort := httputil.Pool.GetFreePort()
 	defer httputil.Pool.FreePort(localPort)
 
-	f, err := in.getPodPortForwarder(namespace, podName, fmt.Sprintf("%d:%d", localPort, destinationPort))
+	f, pod, err := in.getPodPortForwarder(namespace, podName, fmt.Sprintf("%d:%d", localPort, destinationPort))
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (in *K8SClient) WithPodPortForward(namespace, podName string, destinationPo
 	}
 	defer f.Stop()
 
-	return run(func(ctx context.Context, path string) ([]byte, error) {
+	return run(pod, func(ctx context.Context, path string) ([]byte, error) {
 		resp, code, _, err := httputil.HttpGetContext(ctx, fmt.Sprintf("http://localhost:%d%s", localPort, path), nil, 10*time.Second, nil, nil, in.conf)
 		if code >= 400 {
 			return resp, fmt.Errorf("error fetching %s from %s/%s. Response code: %d", path, namespace, podName, code)
@@ -507,32 +507,34 @@ func (in *K8SClient) GetReplicationControllers(namespace string) ([]core_v1.Repl
 // namespace: name of the namespace where the pod lives in.
 // name: name of the pod living in the namespace
 // portMap: ports open by the forwarder. Local port and destination port. Format: "80:8080" (local:destination)
-// It returns both a portforwarder and an error (if present)
-func (in *K8SClient) getPodPortForwarder(namespace, name, portMap string) (httputil.PortForwarder, error) {
+// It also returns the pod read when preparing the port-forward.
+func (in *K8SClient) getPodPortForwarder(namespace, name, portMap string) (httputil.PortForwarder, *core_v1.Pod, error) {
 	// This branch is just used for testing.
 	if in.getPodPortForwarderFunc != nil {
-		return in.getPodPortForwarderFunc(namespace, name, portMap)
+		f, err := in.getPodPortForwarderFunc(namespace, name, portMap)
+		return f, nil, err
 	}
 
 	// First try whether the pod exist or not
 	pod, err := in.GetPod(namespace, name)
 	if err != nil {
 		log.Errorf("Couldn't fetch the Pod: %v", err)
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Prevent the forward if the pod is not running
 	if pod.Status.Phase != core_v1.PodRunning {
-		return nil, fmt.Errorf("error creating a pod forwarder for a non-running pod: %s/%s", namespace, name)
+		return nil, nil, fmt.Errorf("error creating a pod forwarder for a non-running pod: %s/%s", namespace, name)
 	}
 
 	// Create a Port Forwarder
 	restInterface := in.k8s.CoreV1().RESTClient()
 	// io.Discard avoids a data race: client-go's portforward library writes to the
 	// output writer from multiple goroutines without synchronization.
-	return httputil.NewPortForwarder(restInterface, in.restConfig,
+	f, err := httputil.NewPortForwarder(restInterface, in.restConfig,
 		namespace, name, "localhost", portMap, io.Discard,
 		in.conf.KialiInternal.KubernetesClient.PortForwardEstablishTimeout)
+	return f, pod, err
 }
 
 // GetPod returns the pod definitions for a given pod name.

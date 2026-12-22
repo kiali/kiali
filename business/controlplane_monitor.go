@@ -181,8 +181,8 @@ func readIstiodReleaseVersion(ctx context.Context, client kubernetes.ClientInter
 		return "", err
 	}
 
-	// Confirm the source against the live pod before caching the response. The
-	// informer snapshot can predate a replacement or an image change.
+	// Confirm the source again before caching the response. The pod may have
+	// been replaced or restarted since the port-forward was set up.
 	current, err := client.Kube().CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
 	if err != nil {
 		return "", err
@@ -249,7 +249,7 @@ func (p *controlPlaneMonitor) getProxyStatusWithRetry(ctx context.Context, inter
 	return proxyStatus, nil
 }
 
-func getIstiodDebugStatus(client kubernetes.ClientInterface, healthyIstiods []*corev1.Pod, monitoringPort int, debugPath string, sampleVersion func(*corev1.Pod, kubernetes.ForwardedGet)) (map[string][]byte, error) {
+func getIstiodDebugStatus(client kubernetes.ClientInterface, healthyIstiods []*corev1.Pod, monitoringPort int, debugPath string, onReport func(snapshot, live *corev1.Pod, get kubernetes.ForwardedGet)) (map[string][]byte, error) {
 	wg := sync.WaitGroup{}
 	wg.Add(len(healthyIstiods))
 	errChan := make(chan error, len(healthyIstiods))
@@ -263,14 +263,14 @@ func getIstiodDebugStatus(client kubernetes.ClientInterface, healthyIstiods []*c
 			// The 15014 port on Istiod is open for control plane monitoring.
 			// Here's the Istio doc page about the port usage by istio:
 			// https://istio.io/latest/docs/ops/deployment/requirements/#ports-used-by-istio
-			err := client.WithPodPortForward(istiod.Namespace, istiod.Name, monitoringPort, func(get kubernetes.ForwardedGet) error {
+			err := client.WithPodPortForward(istiod.Namespace, istiod.Name, monitoringPort, func(live *corev1.Pod, get kubernetes.ForwardedGet) error {
 				res, err := get(context.Background(), debugPath)
 				if err != nil {
 					return err
 				}
 				syncChan <- map[string][]byte{istiod.Name: res}
-				if sampleVersion != nil {
-					sampleVersion(istiod, get)
+				if onReport != nil {
+					onReport(istiod, live, get)
 				}
 				return nil
 			})
@@ -338,26 +338,32 @@ func (p *controlPlaneMonitor) getProxyStatus(ctx context.Context, client kuberne
 	}
 
 	var version string
-	var sampleVersion func(*corev1.Pod, kubernetes.ForwardedGet)
+	var identityChanged atomic.Bool
+	var onReport func(snapshot, live *corev1.Pod, get kubernetes.ForwardedGet)
 	if key := servingIstiodVersionKey(controlPlane, istiods); key.imageID != "" {
 		var cached bool
 		version, cached = p.cachedIstiodVersion(key)
-		if !cached {
-			var sampling atomic.Bool
-			// Only the first successful scrape needs to sample the shared image.
-			// It can do so while its port-forward is still open.
-			sampleVersion = func(pod *corev1.Pod, get kubernetes.ForwardedGet) {
-				if ctx.Err() == nil && sampling.CompareAndSwap(false, true) {
-					version = p.sampleIstiodVersion(ctx, client, key, pod, get)
-				}
+		var sampling atomic.Bool
+		onReport = func(snapshot, live *corev1.Pod, get kubernetes.ForwardedGet) {
+			// The pod read during forwarding setup can be newer than the informer.
+			if live == nil || live.UID != snapshot.UID || istio.IstiodImageID(live) != key.imageID {
+				identityChanged.Store(true)
+				return
+			}
+			// Sample once, through a successful scrape's still-open forward.
+			if !cached && ctx.Err() == nil && sampling.CompareAndSwap(false, true) {
+				version = p.sampleIstiodVersion(ctx, client, key, live, get)
 			}
 		}
 	}
 
-	debugStatus, err := getIstiodDebugStatus(client, istiods, controlPlane.MonitoringPort, synczPath, sampleVersion)
+	debugStatus, err := getIstiodDebugStatus(client, istiods, controlPlane.MonitoringPort, synczPath, onReport)
 	if err != nil {
 		log.Error().Msgf("Failed to call Istiod endpoint %s error: %s", synczPath, err)
 		return nil, err
+	}
+	if identityChanged.Load() {
+		version = ""
 	}
 
 	serving := kubernetes.ProxyControlPlane{
