@@ -2,18 +2,19 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { Mock } from '@rstest/core';
 import { Provider } from 'react-redux';
-import { Link, MemoryRouter, RouterProvider } from 'react-router';
+import { Link, MemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { createStore, type Store } from 'redux';
 
 import type { KialiAppAction } from 'actions/KialiAppAction';
-import { router, setRouter, URLParam } from 'app/History';
+import { navigateApp, router, setRouter, URLParam } from 'app/History';
 import { FilterSelected } from 'components/Filters/StatefulFilters';
 import { Paths } from 'config/Paths';
 import { serverConfig, setServerConfig } from 'config/ServerConfig';
 import { triggerRefresh } from 'hooks/refresh';
 import { i18n } from 'i18n';
 import { AiTroubleshootingStateReducer, INITIAL_TROUBLESHOOTING_STATE } from 'reducers/ChatAIState';
-import { INITIAL_TROUBLESHOOTING_LIST_STATE, TroubleshootingListStateReducer } from 'reducers/TroubleshootingListState';
+import { TroubleshootingListStateReducer } from 'reducers/TroubleshootingListState';
 import * as API from 'services/Api';
 import type { TroubleshootingAIState, TroubleshootingListState } from 'store/Store';
 import type { TroubleshootingHideRules, TroubleshootingProblem } from 'types/Chatbot';
@@ -110,7 +111,7 @@ const testState = (hideRules: TroubleshootingHideRules = emptyTroubleshootingHid
       { cluster: 'west', name: 'istio-system' }
     ]
   },
-  troubleshootingList: INITIAL_TROUBLESHOOTING_LIST_STATE,
+  troubleshootingList: { columnOrder: [], hiddenColumnIds: [] },
   userSettings: { duration: 600, refreshInterval: 0 }
 });
 
@@ -127,6 +128,8 @@ const renderListPage = (
   hideRules: TroubleshootingHideRules = emptyTroubleshootingHideRules(),
   initialEntry = '/troubleshooting'
 ): ReturnType<typeof render> & { store: Store<TestState, KialiAppAction> } => {
+  setRouter([{ path: '*', element: <></> }], '/');
+  void navigateApp(initialEntry, { replace: true });
   const store = createStore(testReducer, testState(hideRules));
   return {
     store,
@@ -145,10 +148,12 @@ describe('TroubleshootingListPage', () => {
     rstest.clearAllMocks();
     sessionStorage.clear();
     FilterSelected.resetFilters(Paths.TROUBLESHOOTING);
+    setRouter([{ path: '/', element: <></> }], '/');
   });
 
   afterEach(() => {
     setServerConfig(originalServerConfig);
+    setRouter([{ path: '/', element: <></> }], '/');
   });
 
   it('loads flat problems and fetches again when refresh is triggered', async () => {
@@ -542,7 +547,7 @@ describe('TroubleshootingListPage', () => {
         false
       );
     } finally {
-      setRouter([{ element: <></> }]);
+      setRouter([{ path: '/', element: <></> }], '/');
     }
   });
 

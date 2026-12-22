@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { generateMockDashboard, generateMockMetrics } from './utils';
 
 const envoyMockClusters = (namespace: string): Record<string, unknown>[] => [

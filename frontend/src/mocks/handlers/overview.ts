@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { getAllNamespaces, getItemHealthStatus } from '../scenarios';
 
 const toBackendHealthStatus = (healthStatus: 'healthy' | 'degraded' | 'unhealthy' | 'notready'): string => {

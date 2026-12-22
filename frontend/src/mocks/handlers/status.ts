@@ -1,5 +1,6 @@
-import { http, HttpResponse } from 'msw';
-import { StatusState, StatusKey } from '../../types/StatusState';
+import { http, HttpResponse } from 'msw/http';
+import type { StatusState } from '../../types/StatusState';
+import { StatusKey } from '../../types/StatusState';
 
 const mockStatus: StatusState = {
   status: {

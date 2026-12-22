@@ -137,4 +137,5 @@ frontend/playwright/
 frontend/public/locales/en
 
 # Mock Service Worker (generated for development only)
+frontend/.msw-worker-version
 frontend/public/mockServiceWorker.js

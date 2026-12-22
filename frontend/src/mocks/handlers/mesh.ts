@@ -1,5 +1,5 @@
 // Mesh graph generation
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { getScenarioConfig, getItemHealthStatus, isMultiCluster } from '../scenarios';
 import { Status } from '../../types/IstioStatus';
 

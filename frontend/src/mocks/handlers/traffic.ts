@@ -1,5 +1,5 @@
 // Traffic graph handlers
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw/http';
 import { getScenarioConfig, isMultiCluster, getHomeCluster } from '../scenarios';
 import { generateSingleClusterTrafficGraph } from './traffic/traffic-singlecluster';
 import { generateMultiClusterTrafficGraph } from './traffic/traffic-multicluster';
@@ -17,22 +17,11 @@ interface TrafficGraphData {
 const generateTrafficGraphData = (): TrafficGraphData => {
   const homeCluster = getHomeCluster();
 
-  let nodes: any[] = [];
-  let edges: any[] = [];
-
-  if (isMultiCluster()) {
-    const result = generateMultiClusterTrafficGraph();
-    nodes = result.nodes;
-    edges = result.edges;
-  } else if (getScenarioConfig().ambientEnabled) {
-    const result = generateAmbientTrafficGraph(homeCluster.name);
-    nodes = result.nodes;
-    edges = result.edges;
-  } else {
-    const result = generateSingleClusterTrafficGraph(homeCluster.name);
-    nodes = result.nodes;
-    edges = result.edges;
-  }
+  const { edges, nodes } = isMultiCluster()
+    ? generateMultiClusterTrafficGraph()
+    : getScenarioConfig().ambientEnabled
+      ? generateAmbientTrafficGraph(homeCluster.name)
+      : generateSingleClusterTrafficGraph(homeCluster.name);
 
   return {
     timestamp: Math.floor(Date.now() / 1000),
