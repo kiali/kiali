@@ -1109,12 +1109,14 @@ func (in *SvcService) GetServiceTracingName(ctx context.Context, cluster, namesp
 			return tracingName, nil
 		}
 
+		// Waypoint spans carry the hostname of the Service that received the request,
+		// which is not always named after the app label.
 		identityDomain := in.ResolveIdentityDomain(ctx, cluster)
 		lookupName := ""
 		if in.conf.ExternalServices.Tracing.NamespaceSelector {
-			lookupName = fmt.Sprintf("%s.%s.%s", app, namespace, identityDomain)
+			lookupName = fmt.Sprintf("%s.%s.%s", svc.Name, namespace, identityDomain)
 		} else {
-			lookupName = fmt.Sprintf("%s.%s", app, identityDomain)
+			lookupName = fmt.Sprintf("%s.%s", svc.Name, identityDomain)
 		}
 		tracingName.Lookup = lookupName
 		tracingName.WaypointName = lookupName
