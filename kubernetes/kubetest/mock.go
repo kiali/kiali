@@ -348,6 +348,12 @@ func (o *K8SClientMock) ForwardGetRequest(namespace, podName string, destination
 	return args.Get(0).([]byte), args.Error(1)
 }
 
+func (o *K8SClientMock) WithPodPortForward(namespace, podName string, destinationPort int, run func(kubernetes.ForwardedGet) error) error {
+	return run(func(_ context.Context, path string) ([]byte, error) {
+		return o.ForwardGetRequest(namespace, podName, destinationPort, path)
+	})
+}
+
 func (o *K8SClientMock) MockService(namespace, name string) {
 	s := FakeService(namespace, name)
 	o.On("GetService", namespace, name).Return(&s, nil)

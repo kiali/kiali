@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -72,7 +72,10 @@ type istiodVersionSample struct {
 	version    string
 }
 
-const istiodVersionRetryDelay = time.Minute
+const (
+	istiodVersionRetryDelay    = time.Minute
+	istiodVersionSampleTimeout = 3 * time.Second
+)
 
 // RefreshIstioCache will scrape the debug endpoint(s) of istiod a single time
 // and update the kialiCache with proxy status from /debug/syncz.
@@ -128,51 +131,52 @@ func (p *controlPlaneMonitor) RefreshIstioCache(ctx context.Context) error {
 	return nil
 }
 
-// servingControlPlaneVersion only reuses a version sampled from the running image
-// shared by the selected replicas. A mesh version can outlive the Istiod that reported it.
-func (p *controlPlaneMonitor) servingControlPlaneVersion(ctx context.Context, client kubernetes.ClientInterface, controlPlane models.ControlPlane, istiods []*corev1.Pod, debugStatus map[string][]byte) string {
+// servingIstiodVersionKey requires a known running image shared by all selected replicas.
+// A mesh version can outlive the Istiod that reported it.
+func servingIstiodVersionKey(controlPlane models.ControlPlane, istiods []*corev1.Pod) istiodVersionKey {
 	if len(istiods) == 0 {
-		return ""
+		return istiodVersionKey{}
 	}
 	imageID := istio.IstiodImageID(istiods[0])
 	if imageID == "" {
-		return ""
+		return istiodVersionKey{}
 	}
 	for _, pod := range istiods[1:] {
 		if istio.IstiodImageID(pod) != imageID {
-			return ""
+			return istiodVersionKey{}
 		}
 	}
+	return istiodVersionKey{cluster: controlPlane.Cluster.Name, imageID: imageID, namespace: controlPlane.IstiodNamespace}
+}
 
-	key := istiodVersionKey{cluster: controlPlane.Cluster.Name, imageID: imageID, namespace: controlPlane.IstiodNamespace}
+func (p *controlPlaneMonitor) cachedIstiodVersion(key istiodVersionKey) (string, bool) {
 	if cached, ok := p.istiodVersions.Get(key); ok {
 		sample := cached.(istiodVersionSample)
 		if sample.retryAfter.IsZero() || time.Now().Before(sample.retryAfter) {
-			return sample.version
+			return sample.version, true
 		}
 	}
-	if ctx.Err() != nil {
-		return ""
-	}
-
-	for _, pod := range istiods {
-		if _, ok := debugStatus[pod.Name]; !ok {
-			continue
-		}
-		version, err := readIstiodReleaseVersion(ctx, client, pod, controlPlane.MonitoringPort)
-		sample := istiodVersionSample{version: version}
-		if err != nil {
-			zerolog.Ctx(ctx).Debug().Err(err).Str("pod", pod.Name).Msg("Unable to verify Istiod version")
-			sample.retryAfter = time.Now().Add(istiodVersionRetryDelay)
-		}
-		p.istiodVersions.Add(key, sample)
-		return version
-	}
-	return ""
+	return "", false
 }
 
-func readIstiodReleaseVersion(ctx context.Context, client kubernetes.ClientInterface, pod *corev1.Pod, monitoringPort int) (string, error) {
-	version, err := istio.GetIstiodVersion(client, pod, monitoringPort)
+func (p *controlPlaneMonitor) sampleIstiodVersion(ctx context.Context, client kubernetes.ClientInterface, key istiodVersionKey, pod *corev1.Pod, get kubernetes.ForwardedGet) string {
+	// The optional lookup and its verification share a short budget so they do
+	// not hold up already collected proxy status for the full HTTP timeout.
+	ctx, cancel := context.WithTimeout(ctx, istiodVersionSampleTimeout)
+	defer cancel()
+
+	version, err := readIstiodReleaseVersion(ctx, client, pod, get)
+	sample := istiodVersionSample{version: version}
+	if err != nil {
+		zerolog.Ctx(ctx).Debug().Err(err).Str("pod", pod.Name).Msg("Unable to verify Istiod version")
+		sample.retryAfter = time.Now().Add(istiodVersionRetryDelay)
+	}
+	p.istiodVersions.Add(key, sample)
+	return version
+}
+
+func readIstiodReleaseVersion(ctx context.Context, client kubernetes.ClientInterface, pod *corev1.Pod, get kubernetes.ForwardedGet) (string, error) {
+	rawVersion, err := get(ctx, "/version")
 	if err != nil {
 		return "", err
 	}
@@ -186,6 +190,7 @@ func readIstiodReleaseVersion(ctx context.Context, client kubernetes.ClientInter
 	if current.UID != pod.UID || istio.IstiodImageID(current) != istio.IstiodImageID(pod) {
 		return "", errors.New("Istiod pod or image changed during version lookup")
 	}
+	version := istio.ParseIstiodVersion(string(rawVersion))
 	if !istio.IsUpstreamIstio(version) {
 		return "", nil
 	}
@@ -244,13 +249,7 @@ func (p *controlPlaneMonitor) getProxyStatusWithRetry(ctx context.Context, inter
 	return proxyStatus, nil
 }
 
-func joinURL(base, path string) string {
-	base = strings.TrimSuffix(base, "/")
-	path = strings.TrimPrefix(path, "/")
-	return base + "/" + path
-}
-
-func getIstiodDebugStatus(client kubernetes.ClientInterface, healthyIstiods []*corev1.Pod, monitoringPort int, debugPath string) (map[string][]byte, error) {
+func getIstiodDebugStatus(client kubernetes.ClientInterface, healthyIstiods []*corev1.Pod, monitoringPort int, debugPath string, sampleVersion func(*corev1.Pod, kubernetes.ForwardedGet)) (map[string][]byte, error) {
 	wg := sync.WaitGroup{}
 	wg.Add(len(healthyIstiods))
 	errChan := make(chan error, len(healthyIstiods))
@@ -258,19 +257,27 @@ func getIstiodDebugStatus(client kubernetes.ClientInterface, healthyIstiods []*c
 
 	result := map[string][]byte{}
 	for _, istiod := range healthyIstiods {
-		go func(name, namespace string) {
+		go func() {
 			defer wg.Done()
 
 			// The 15014 port on Istiod is open for control plane monitoring.
 			// Here's the Istio doc page about the port usage by istio:
 			// https://istio.io/latest/docs/ops/deployment/requirements/#ports-used-by-istio
-			res, err := client.ForwardGetRequest(namespace, name, monitoringPort, debugPath)
+			err := client.WithPodPortForward(istiod.Namespace, istiod.Name, monitoringPort, func(get kubernetes.ForwardedGet) error {
+				res, err := get(context.Background(), debugPath)
+				if err != nil {
+					return err
+				}
+				syncChan <- map[string][]byte{istiod.Name: res}
+				if sampleVersion != nil {
+					sampleVersion(istiod, get)
+				}
+				return nil
+			})
 			if err != nil {
-				errChan <- fmt.Errorf("%s: %s", name, err.Error())
-			} else {
-				syncChan <- map[string][]byte{name: res}
+				errChan <- fmt.Errorf("%s: %s", istiod.Name, err.Error())
 			}
-		}(istiod.Name, istiod.Namespace)
+		}()
 	}
 
 	wg.Wait()
@@ -330,7 +337,24 @@ func (p *controlPlaneMonitor) getProxyStatus(ctx context.Context, client kuberne
 		return nil, err
 	}
 
-	debugStatus, err := getIstiodDebugStatus(client, istiods, controlPlane.MonitoringPort, synczPath)
+	var version string
+	var sampleVersion func(*corev1.Pod, kubernetes.ForwardedGet)
+	if key := servingIstiodVersionKey(controlPlane, istiods); key.imageID != "" {
+		var cached bool
+		version, cached = p.cachedIstiodVersion(key)
+		if !cached {
+			var sampling atomic.Bool
+			// Only the first successful scrape needs to sample the shared image.
+			// It can do so while its port-forward is still open.
+			sampleVersion = func(pod *corev1.Pod, get kubernetes.ForwardedGet) {
+				if ctx.Err() == nil && sampling.CompareAndSwap(false, true) {
+					version = p.sampleIstiodVersion(ctx, client, key, pod, get)
+				}
+			}
+		}
+	}
+
+	debugStatus, err := getIstiodDebugStatus(client, istiods, controlPlane.MonitoringPort, synczPath, sampleVersion)
 	if err != nil {
 		log.Error().Msgf("Failed to call Istiod endpoint %s error: %s", synczPath, err)
 		return nil, err
@@ -339,7 +363,7 @@ func (p *controlPlaneMonitor) getProxyStatus(ctx context.Context, client kuberne
 	serving := kubernetes.ProxyControlPlane{
 		Cluster:  controlPlane.Cluster.Name,
 		Revision: controlPlane.Revision,
-		Version:  p.servingControlPlaneVersion(ctx, client, controlPlane, istiods, debugStatus),
+		Version:  version,
 	}
 	return parseProxyStatus(debugStatus, serving)
 }

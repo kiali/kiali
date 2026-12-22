@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	meta_v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kiali/kiali/cache"
@@ -33,19 +35,26 @@ type fakeForwarder struct {
 	testURL string
 }
 
-func (f *fakeForwarder) ForwardGetRequest(namespace, podName string, destinationPort int, path string) ([]byte, error) {
-	resp, err := http.Get(joinURL(f.testURL, path))
+func (f *fakeForwarder) ForwardGetRequest(_, _ string, _ int, path string) ([]byte, error) {
+	return f.get(context.Background(), path)
+}
+
+func (f *fakeForwarder) WithPodPortForward(_, _ string, _ int, run func(kubernetes.ForwardedGet) error) error {
+	return run(f.get)
+}
+
+func (f *fakeForwarder) get(ctx context.Context, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.testURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	return body, nil
+	return io.ReadAll(resp.Body)
 }
 
 func istiodTestServer(t *testing.T) *httptest.Server {
@@ -279,9 +288,9 @@ func TestGetProxyStatusWithRetrySelectsReplicasAgain(t *testing.T) {
 	assert.Equal(t, "1.28.0", status[0].ControlPlane.Version)
 }
 
-// refreshWithIstiods runs one scrape against the given istiod pods of the default revision and
-// returns the cached status of a pod from "../tests/data/registry/registry-syncz.json".
-func refreshWithIstiods(t *testing.T, reportedVersion string, istiods ...runtime.Object) *kubernetes.ProxyStatus {
+// refreshWithIstiods runs one scrape and returns a proxy status from the syncz fixture
+// along with the number of version requests.
+func refreshWithIstiods(t *testing.T, reportedVersion string, istiods ...runtime.Object) (*kubernetes.ProxyStatus, int) {
 	t.Helper()
 	conf := config.NewConfig()
 	conf.KubernetesConfig.ClusterName = "Kubernetes"
@@ -293,13 +302,12 @@ func refreshWithIstiods(t *testing.T, reportedVersion string, istiods ...runtime
 	k8s := kubetest.NewFakeK8sClient(objects...)
 	k8s.KubeClusterInfo.Name = conf.KubernetesConfig.ClusterName
 
-	k8sclients := map[string]kubernetes.UserClientInterface{
-		conf.KubernetesConfig.ClusterName: &versionedIstiodForwarder{
-			UserClientInterface: k8s,
-			syncz:               kubernetes.ReadFile(t, "../tests/data/registry/registry-syncz.json"),
-			version:             reportedVersion,
-		},
+	client := &versionedIstiodForwarder{
+		UserClientInterface: k8s,
+		syncz:               kubernetes.ReadFile(t, "../tests/data/registry/registry-syncz.json"),
+		version:             reportedVersion,
 	}
+	k8sclients := map[string]kubernetes.UserClientInterface{conf.KubernetesConfig.ClusterName: client}
 	cf := kubetest.NewFakeClientFactory(conf, k8sclients)
 	cache := cache.NewTestingCacheWithFactory(t, cf, *conf)
 	discovery := &istiotest.FakeDiscovery{
@@ -322,7 +330,7 @@ func refreshWithIstiods(t *testing.T, reportedVersion string, istiods ...runtime
 
 	ps := cache.GetPodProxyStatus("Kubernetes", "beta", "b-client-8b97458bb-tghx9")
 	require.NotNil(t, ps)
-	return ps
+	return ps, len(client.versionRequests)
 }
 
 func istiodReplica(name, imageID string) *core_v1.Pod {
@@ -340,51 +348,67 @@ func istiodReplica(name, imageID string) *core_v1.Pod {
 
 type versionedIstiodForwarder struct {
 	kubernetes.UserClientInterface
+	mu              sync.Mutex
+	portForwards    int
 	syncz           []byte
+	unreachablePod  string
 	version         string
 	versionRequests []string
 }
 
-func (f *versionedIstiodForwarder) ForwardGetRequest(_, podName string, _ int, path string) ([]byte, error) {
-	switch path {
-	case "/debug/syncz":
-		return f.syncz, nil
-	case "/version":
-		f.versionRequests = append(f.versionRequests, podName)
-		if f.version == "" {
-			return nil, fmt.Errorf("Istiod /version is unavailable")
+func (f *versionedIstiodForwarder) WithPodPortForward(_, podName string, _ int, run func(kubernetes.ForwardedGet) error) error {
+	f.mu.Lock()
+	f.portForwards++
+	f.mu.Unlock()
+	return run(func(_ context.Context, path string) ([]byte, error) {
+		switch path {
+		case "/debug/syncz":
+			if podName == f.unreachablePod {
+				return nil, fmt.Errorf("Istiod /debug/syncz is unavailable")
+			}
+			return f.syncz, nil
+		case "/version":
+			f.mu.Lock()
+			f.versionRequests = append(f.versionRequests, podName)
+			f.mu.Unlock()
+			if f.version == "" {
+				return nil, fmt.Errorf("Istiod /version is unavailable")
+			}
+			return []byte(f.version), nil
+		default:
+			return nil, fmt.Errorf("unexpected Istiod request %q", path)
 		}
-		return []byte(f.version), nil
-	default:
-		return nil, fmt.Errorf("unexpected Istiod request %q", path)
-	}
+	})
 }
 
 func TestRefreshIstioCacheRecordsServingControlPlane(t *testing.T) {
-	ps := refreshWithIstiods(t, "1.28.0",
+	ps, versionRequests := refreshWithIstiods(t, "1.28.0",
 		istiodReplica("istiod-a", "sha256:1-28-0"),
 		istiodReplica("istiod-b", "sha256:1-28-0"),
 	)
 
 	assert.Equal(t, kubernetes.ProxyControlPlane{Cluster: "Kubernetes", Revision: "default", Version: "1.28.0"}, ps.ControlPlane)
+	assert.Equal(t, 1, versionRequests, "the shared image needs only one sample")
 }
 
 func TestRefreshIstioCacheMixedIstiodImagesLeaveVersionUnknown(t *testing.T) {
-	ps := refreshWithIstiods(t, "1.28.0",
+	ps, versionRequests := refreshWithIstiods(t, "1.28.0",
 		istiodReplica("istiod-a", "sha256:1-27-3"),
 		istiodReplica("istiod-b", "sha256:1-28-0"),
 	)
 
 	assert.Equal(t, "default", ps.ControlPlane.Revision)
 	assert.Empty(t, ps.ControlPlane.Version)
+	assert.Zero(t, versionRequests)
 }
 
 func TestRefreshIstioCacheVendorVersionIsNotCompared(t *testing.T) {
-	ps := refreshWithIstiods(t, "OSSM_3.0.1-291c5419cf19d2b015e7e5dee970c458fb8f1982-Clean",
+	ps, versionRequests := refreshWithIstiods(t, "OSSM_3.0.1-291c5419cf19d2b015e7e5dee970c458fb8f1982-Clean",
 		istiodReplica("istiod-a", "sha256:vendor"),
 	)
 
 	assert.Empty(t, ps.ControlPlane.Version)
+	assert.Equal(t, 1, versionRequests)
 }
 
 func TestProxyVersionComparisonAfterIstiodReplacement(t *testing.T) {
@@ -399,7 +423,7 @@ func TestProxyVersionComparisonAfterIstiodReplacement(t *testing.T) {
 		Version:         &models.ExternalServiceInfo{Name: "Istio", Version: "1.31.5"},
 	}
 
-	scrape := func(t *testing.T, proxyVersion, istiodVersion string, pods ...runtime.Object) (*models.ProxyVersionComparison, []string) {
+	scrape := func(t *testing.T, proxyVersion, istiodVersion string, wantPodReads int, pods ...runtime.Object) (*models.ProxyVersionComparison, []string) {
 		t.Helper()
 		k8s := kubetest.NewFakeK8sClient(pods...)
 		k8s.KubeClusterInfo.Name = cluster
@@ -407,40 +431,48 @@ func TestProxyVersionComparisonAfterIstiodReplacement(t *testing.T) {
 		client := &versionedIstiodForwarder{
 			UserClientInterface: k8s,
 			syncz:               fmt.Appendf(nil, `[{"proxy":"test.default","istio_version":%q}]`, proxyVersion),
+			unreachablePod:      "istiod-unreachable",
 			version:             istiodVersion,
 		}
 		statuses, err := monitor.getProxyStatus(t.Context(), client, controlPlane)
 		require.NoError(t, err)
 		require.NotEmpty(t, statuses)
+		assert.Equal(t, len(pods), client.portForwards, "one port-forward per Istiod scrape")
+		actions := k8s.Kube().(*kubefake.Clientset).Actions()
+		assert.Len(t, actions, wantPodReads, "only the live verification requires a separate Kubernetes read")
+		for _, action := range actions {
+			assert.True(t, action.Matches("get", "pods"))
+		}
 		return proxyVersionComparison(statuses[0]), client.versionRequests
 	}
 
 	old := istiodReplica("istiod-old", "sha256:old")
-	comparison, requests := scrape(t, "1.31.5", "1.31.5", old)
+	comparison, requests := scrape(t, "1.31.5", "1.31.5", 1, old)
 	require.Equal(t, models.ProxyVersionMatch, comparison.State)
 	require.Equal(t, []string{old.Name}, requests)
 
 	replacement := istiodReplica("istiod-new", "sha256:new")
-	comparison, requests = scrape(t, "1.32.1", "1.32.1", replacement)
+	unreachable := istiodReplica("istiod-unreachable", "sha256:new")
+	comparison, requests = scrape(t, "1.32.1", "1.32.1", 1, unreachable, replacement)
 	assert.Equal(t, models.ProxyVersionMatch, comparison.State)
 	assert.Equal(t, "1.32.1", comparison.ControlPlaneVersion)
 	assert.Equal(t, []string{replacement.Name}, requests)
 
 	// A proxy that still reports the old version should show real skew, without another request.
 	sameImage := istiodReplica("istiod-same-image", "sha256:new")
-	comparison, requests = scrape(t, "1.31.5", "", sameImage)
+	comparison, requests = scrape(t, "1.31.5", "", 0, sameImage)
 	assert.Equal(t, models.ProxyVersionSkew, comparison.State)
 	assert.Empty(t, requests)
 
 	following := istiodReplica("istiod-following", "sha256:following")
-	comparison, requests = scrape(t, "1.32.2", "", following)
+	comparison, requests = scrape(t, "1.32.2", "", 0, following)
 	assert.Equal(t, models.ProxyVersionUnknown, comparison.State)
 	assert.Equal(t, models.ProxyVersionReasonControlPlaneVersionMissing, comparison.Reason)
 	assert.Equal(t, "1.32.2", comparison.ProxyVersion)
 	assert.Equal(t, []string{following.Name}, requests)
 
 	// Syncz still works while the unsuccessful version lookup is backed off.
-	comparison, requests = scrape(t, "1.32.2", "", following)
+	comparison, requests = scrape(t, "1.32.2", "", 0, following)
 	assert.Equal(t, models.ProxyVersionUnknown, comparison.State)
 	assert.Empty(t, requests)
 }
@@ -448,12 +480,13 @@ func TestProxyVersionComparisonAfterIstiodReplacement(t *testing.T) {
 func TestReadIstiodReleaseVersionRejectsChangedImage(t *testing.T) {
 	snapshot := istiodReplica("istiod-restarted", "sha256:old")
 	live := istiodReplica(snapshot.Name, "sha256:new")
-	client := &versionedIstiodForwarder{
-		UserClientInterface: kubetest.NewFakeK8sClient(live),
-		version:             "1.32.1",
+	client := kubetest.NewFakeK8sClient(live)
+	get := func(ctx context.Context, path string) ([]byte, error) {
+		require.Equal(t, "/version", path)
+		return []byte("1.32.1"), nil
 	}
 
-	version, err := readIstiodReleaseVersion(t.Context(), client, snapshot, 15014)
+	version, err := readIstiodReleaseVersion(t.Context(), client, snapshot, get)
 	require.ErrorContains(t, err, "changed during version lookup")
 	assert.Empty(t, version)
 }

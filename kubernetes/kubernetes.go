@@ -64,6 +64,7 @@ type K8SClientInterface interface {
 	GetSelfSubjectAccessReview(ctx context.Context, namespace, api, resourceType string, verbs []string) ([]*auth_v1.SelfSubjectAccessReview, error)
 	GetTokenSubject(authInfo *api.AuthInfo) (string, error)
 	ForwardGetRequest(namespace, podName string, destinationPort int, path string) ([]byte, error)
+	WithPodPortForward(namespace, podName string, destinationPort int, run func(ForwardedGet) error) error
 	StreamPodLogs(ctx context.Context, namespace, name string, opts *core_v1.PodLogOptions) (io.ReadCloser, error)
 }
 
@@ -87,30 +88,42 @@ type OSUserClientInterface interface {
 	OSClientInterface
 }
 
+// ForwardedGet makes an HTTP GET through an open pod port-forward.
+type ForwardedGet func(ctx context.Context, path string) ([]byte, error)
+
 func (in *K8SClient) ForwardGetRequest(namespace, podName string, destinationPort int, path string) ([]byte, error) {
+	var response []byte
+	err := in.WithPodPortForward(namespace, podName, destinationPort, func(get ForwardedGet) error {
+		var err error
+		response, err = get(context.Background(), path)
+		return err
+	})
+	return response, err
+}
+
+// WithPodPortForward opens a single port-forward for the requests made by run.
+// The forwarded get is valid only until run returns.
+func (in *K8SClient) WithPodPortForward(namespace, podName string, destinationPort int, run func(ForwardedGet) error) error {
 	localPort := httputil.Pool.GetFreePort()
 	defer httputil.Pool.FreePort(localPort)
 
 	f, err := in.getPodPortForwarder(namespace, podName, fmt.Sprintf("%d:%d", localPort, destinationPort))
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	// Start the forwarding
 	if err := f.Start(); err != nil {
-		return nil, err
+		return err
 	}
-
-	// Defering the finish of the port-forwarding
 	defer f.Stop()
 
-	// Ready to create a request
-	resp, code, _, err := httputil.HttpGet(fmt.Sprintf("http://localhost:%d%s", localPort, path), nil, 10*time.Second, nil, nil, in.conf)
-	if code >= 400 {
-		return resp, fmt.Errorf("error fetching %s from %s/%s. Response code: %d", path, namespace, podName, code)
-	}
-
-	return resp, err
+	return run(func(ctx context.Context, path string) ([]byte, error) {
+		resp, code, _, err := httputil.HttpGetContext(ctx, fmt.Sprintf("http://localhost:%d%s", localPort, path), nil, 10*time.Second, nil, nil, in.conf)
+		if code >= 400 {
+			return resp, fmt.Errorf("error fetching %s from %s/%s. Response code: %d", path, namespace, podName, code)
+		}
+		return resp, err
+	})
 }
 
 func (in *K8SClient) Kube() kubernetes.Interface {

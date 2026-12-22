@@ -50,7 +50,8 @@ func IsUpstreamIstio(info *models.ExternalServiceInfo) bool {
 	return info != nil && info.Name == istioProductNameUpstream
 }
 
-func parseRawIstioVersion(rawVersion string) *models.ExternalServiceInfo {
+// ParseIstiodVersion identifies the product and version reported by Istiod's /version endpoint.
+func ParseIstiodVersion(rawVersion string) *models.ExternalServiceInfo {
 	product := models.ExternalServiceInfo{Name: "Unknown", Version: "Unknown"}
 
 	// First see if it is upstream Istio (either a release or snapshot).
@@ -223,7 +224,7 @@ func GetVersion(ctx context.Context, conf *config.Config, client kubernetes.Clie
 		}
 
 		rawVersion := string(body)
-		return parseRawIstioVersion(rawVersion), nil
+		return ParseIstiodVersion(rawVersion), nil
 	}
 
 	istiods, err := GetHealthyIstiodPods(kubeCache, controlPlane.Revision, controlPlane.IstiodNamespace)
@@ -242,15 +243,10 @@ func GetVersion(ctx context.Context, conf *config.Config, client kubernetes.Clie
 	})
 	istiod := GetLatestPod(istiods)
 
-	return GetIstiodVersion(client, istiod, controlPlane.MonitoringPort)
-}
-
-// GetIstiodVersion reads the version reported by a specific Istiod pod.
-func GetIstiodVersion(client kubernetes.ClientInterface, istiod *corev1.Pod, monitoringPort int) (*models.ExternalServiceInfo, error) {
-	resp, err := client.ForwardGetRequest(istiod.Namespace, istiod.Name, monitoringPort, "/version")
+	resp, err := client.ForwardGetRequest(istiod.Namespace, istiod.Name, controlPlane.MonitoringPort, "/version")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get mesh version: %s", err)
 	}
 
-	return parseRawIstioVersion(string(resp)), nil
+	return ParseIstiodVersion(string(resp)), nil
 }
