@@ -1284,18 +1284,26 @@ func unsyncedXDS(syncStatus *models.ProxyStatus) []string {
 
 // proxyVersionSkewProblem reports pods of a workload whose proxy reports a different Istio version than
 // the control plane serving it. It uses the per-pod comparison computed by the business layer, which is the
-// same result shown in Workload Details. Pods whose comparison is unknown are not reported.
+// same result shown in Workload Details. The denominator counts completed version comparisons.
 func proxyVersionSkewProblem(cluster, namespace, wlName, label, target string, wlRes *ResourceRef, pods models.Pods) (Problem, bool) {
+	comparedPods := 0
 	var skewed []string
 	for _, pod := range pods {
-		if pod.ProxyVersion == nil || pod.ProxyVersion.State != models.ProxyVersionSkew {
+		comparison := pod.ProxyVersion
+		if comparison == nil {
 			continue
 		}
-		cp := pod.ProxyVersion.ControlPlaneVersion
-		if rev := pod.ProxyVersion.ControlPlaneRevision; rev != "" {
-			cp = fmt.Sprintf("%s (revision %s)", cp, rev)
+		switch comparison.State {
+		case models.ProxyVersionMatch:
+			comparedPods++
+		case models.ProxyVersionSkew:
+			comparedPods++
+			cp := comparison.ControlPlaneVersion
+			if rev := comparison.ControlPlaneRevision; rev != "" {
+				cp = fmt.Sprintf("%s (revision %s)", cp, rev)
+			}
+			skewed = append(skewed, fmt.Sprintf("%s: proxy %s, control plane %s", pod.Name, comparison.ProxyVersion, cp))
 		}
-		skewed = append(skewed, fmt.Sprintf("%s: proxy %s, control plane %s", pod.Name, pod.ProxyVersion.ProxyVersion, cp))
 	}
 	if len(skewed) == 0 {
 		return Problem{}, false
@@ -1309,7 +1317,7 @@ func proxyVersionSkewProblem(cluster, namespace, wlName, label, target string, w
 		RuleMeshProxyVersion,
 		"Istio proxy version skew",
 		target,
-		fmt.Sprintf("%d of %d pods report an Istio proxy version different from their control plane: %s", len(skewed), len(pods), summary),
+		fmt.Sprintf("%d of %d pods with comparable versions report an Istio proxy version different from their control plane: %s", len(skewed), comparedPods, summary),
 		fmt.Sprintf("%s %q in namespace %q has Istio version skew between its proxies and the control plane serving them. "+
 			"Skew within Istio's supported range is expected after an in-place control plane upgrade and does not mean the proxies are out of sync.", label, wlName, namespace),
 		SeverityWarning,

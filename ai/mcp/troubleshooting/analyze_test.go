@@ -493,8 +493,7 @@ func TestInspectNamespaceWorkloads_XDSSyncProxyVersionAndPodLifecycle(t *testing
 	assert.Equal(t, RuleMeshProxyVersion, problems[2].RuleID)
 	assert.Equal(t, SeverityWarning, problems[2].Severity)
 	assert.Equal(t, "Istio proxy version skew", problems[2].Title)
-	// Only the pod with a comparable skew is named; the unknown comparison is not reported.
-	assert.Contains(t, problems[2].Problem, "1 of 2 pods")
+	assert.Contains(t, problems[2].Problem, "1 of 1 pods with comparable versions")
 	assert.Contains(t, problems[2].Problem, "reviews-v1-6f8b9c-crash: proxy 1.28.0, control plane 1.30.5 (revision default)")
 	assert.NotContains(t, problems[2].Problem, "reviews-v1-6f8b9c-unready")
 	assert.NotContains(t, problems[2].Impact, "Restart")
@@ -1259,6 +1258,18 @@ func TestInspectNamespaceWorkloads_ProxyVersionSkewPerPod(t *testing.T) {
 		assert.Contains(t, problems[0].Problem, "reviews-v1-a: proxy 1.27.3")
 		assert.Contains(t, problems[0].Problem, "reviews-v1-c: proxy 1.26.5")
 		assert.NotContains(t, problems[0].Problem, "reviews-v1-b")
+	})
+
+	t.Run("denominator counts only pods with comparable versions", func(t *testing.T) {
+		pods := models.Pods{
+			pod("reviews-v1-skewed", &models.ProxyVersionComparison{State: models.ProxyVersionSkew, ProxyVersion: "1.27.3", ControlPlaneVersion: "1.28.0"}),
+			pod("reviews-v1-unknown", models.UnknownProxyVersion(models.ProxyVersionReasonControlPlaneVersionMissing)),
+			{Name: "reviews-v1-without-proxy", Status: "Running"},
+		}
+		problem, ok := proxyVersionSkewProblem("east", "bookinfo", "reviews-v1", "Deployment", "Deployment: bookinfo/reviews-v1", nil, pods)
+		require.True(t, ok)
+		assert.Contains(t, problem.Problem, "1 of 1 pods with comparable versions")
+		assert.Contains(t, problem.Problem, "reviews-v1-skewed: proxy 1.27.3")
 	})
 
 	t.Run("pods matching their own canary revision are not reported", func(t *testing.T) {
