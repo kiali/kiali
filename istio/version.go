@@ -242,7 +242,12 @@ func GetVersion(ctx context.Context, conf *config.Config, client kubernetes.Clie
 	})
 	istiod := GetLatestPod(istiods)
 
-	resp, err := client.ForwardGetRequest(istiod.Namespace, istiod.Name, controlPlane.MonitoringPort, "/version")
+	return GetIstiodVersion(client, istiod, controlPlane.MonitoringPort)
+}
+
+// GetIstiodVersion reads the version reported by a specific Istiod pod.
+func GetIstiodVersion(client kubernetes.ClientInterface, istiod *corev1.Pod, monitoringPort int) (*models.ExternalServiceInfo, error) {
+	resp, err := client.ForwardGetRequest(istiod.Namespace, istiod.Name, monitoringPort, "/version")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get mesh version: %s", err)
 	}

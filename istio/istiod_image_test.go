@@ -7,43 +7,25 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-func istiodPod(image, imageID string) *corev1.Pod {
-	return &corev1.Pod{
+func TestIstiodImageID(t *testing.T) {
+	pod := &corev1.Pod{
 		Spec: corev1.PodSpec{
-			Containers: []corev1.Container{{Name: istiodContainerName, Image: image}},
+			Containers: []corev1.Container{{Name: istiodContainerName, Image: "istio/pilot:stable"}},
 		},
 		Status: corev1.PodStatus{
-			ContainerStatuses: []corev1.ContainerStatus{{Name: istiodContainerName, ImageID: imageID}},
+			ContainerStatuses: []corev1.ContainerStatus{
+				{Name: "sidecar", ImageID: "sha256:sidecar", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+				{Name: istiodContainerName, ImageID: "sha256:old"},
+			},
 		},
 	}
-}
+	assert.Empty(t, IstiodImageID(pod))
 
-func TestSameIstiodImage(t *testing.T) {
-	cases := map[string]struct {
-		pods     []*corev1.Pod
-		expected bool
-	}{
-		"single replica": {
-			pods:     []*corev1.Pod{istiodPod("istio/pilot:1.28.0", "sha256:aaa")},
-			expected: true,
-		},
-		"replicas on the same image": {
-			pods:     []*corev1.Pod{istiodPod("istio/pilot:1.28.0", "sha256:aaa"), istiodPod("istio/pilot:1.28.0", "sha256:aaa")},
-			expected: true,
-		},
-		"rollout with different images": {
-			pods:     []*corev1.Pod{istiodPod("istio/pilot:1.27.3", "sha256:bbb"), istiodPod("istio/pilot:1.28.0", "sha256:aaa")},
-			expected: false,
-		},
-		"same tag re-pushed with different content": {
-			pods:     []*corev1.Pod{istiodPod("istio/pilot:1.28.0", "sha256:aaa"), istiodPod("istio/pilot:1.28.0", "sha256:ccc")},
-			expected: false,
-		},
-	}
+	discovery := &pod.Status.ContainerStatuses[1]
+	discovery.State.Running = &corev1.ContainerStateRunning{}
+	discovery.ImageID = ""
+	assert.Empty(t, IstiodImageID(pod))
 
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, SameIstiodImage(tc.pods))
-		})
-	}
+	discovery.ImageID = "sha256:current"
+	assert.Equal(t, "sha256:current", IstiodImageID(pod))
 }

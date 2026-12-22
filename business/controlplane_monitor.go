@@ -11,7 +11,9 @@ import (
 
 	"github.com/rs/zerolog"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/utils/lru"
 
 	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
@@ -36,27 +38,41 @@ func NewControlPlaneMonitor(cache cache.KialiCache, clientFactory kubernetes.Cli
 		clientFactory:   clientFactory,
 		conf:            conf,
 		discovery:       discovery,
+		istiodVersions:  lru.New(128),
 		logger:          log.Logger().With().Str("component", "controlplane-monitor").Logger(),
 		pollingInterval: time.Duration(conf.ExternalServices.Istio.IstiodPollingIntervalSeconds) * time.Second,
 	}
 }
 
-// controlPlaneMonitor will periodically scrape the debug endpoint(s) of istiod.
-// It scrapes a single pod from each controlplane. The list of controlplanes
-// comes from the kialiCache. It will update the kialiCache with the info
-// that it scrapes.
+// controlPlaneMonitor periodically scrapes the running Istiod replicas for
+// the discovered control planes and publishes their proxy status to the cache.
 type controlPlaneMonitor struct {
 	// Where we store the proxy status.
 	cache cache.KialiCache
 	// Used for getting the Kiali Service Account clients for all clusters.
 	// Since these can change when clusters are added/removed we want to get
 	// these directly from the client factory rather than passing in a static list.
-	clientFactory   kubernetes.ClientFactory
-	conf            *config.Config
+	clientFactory kubernetes.ClientFactory
+	conf          *config.Config
+	discovery     istio.MeshDiscovery
+	// Versions belong to running images. Bound the cache because rollouts introduce new image IDs.
+	istiodVersions  *lru.Cache
 	logger          zerolog.Logger
-	discovery       istio.MeshDiscovery
 	pollingInterval time.Duration
 }
+
+type istiodVersionKey struct {
+	cluster   string
+	imageID   string
+	namespace string
+}
+
+type istiodVersionSample struct {
+	retryAfter time.Time
+	version    string
+}
+
+const istiodVersionRetryDelay = time.Minute
 
 // RefreshIstioCache will scrape the debug endpoint(s) of istiod a single time
 // and update the kialiCache with proxy status from /debug/syncz.
@@ -112,13 +128,68 @@ func (p *controlPlaneMonitor) RefreshIstioCache(ctx context.Context) error {
 	return nil
 }
 
-// servingControlPlaneVersion reuses the revision's cached version when the Istiod pods
-// selected for this scrape run the same image. Mixed images leave the version unknown.
-func servingControlPlaneVersion(version *models.ExternalServiceInfo, istiods []*corev1.Pod) string {
-	if !istio.IsUpstreamIstio(version) || len(istiods) == 0 || !istio.SameIstiodImage(istiods) {
+// servingControlPlaneVersion only reuses a version sampled from the running image
+// shared by the selected replicas. A mesh version can outlive the Istiod that reported it.
+func (p *controlPlaneMonitor) servingControlPlaneVersion(ctx context.Context, client kubernetes.ClientInterface, controlPlane models.ControlPlane, istiods []*corev1.Pod, debugStatus map[string][]byte) string {
+	if len(istiods) == 0 {
 		return ""
 	}
-	return version.Version
+	imageID := istio.IstiodImageID(istiods[0])
+	if imageID == "" {
+		return ""
+	}
+	for _, pod := range istiods[1:] {
+		if istio.IstiodImageID(pod) != imageID {
+			return ""
+		}
+	}
+
+	key := istiodVersionKey{cluster: controlPlane.Cluster.Name, imageID: imageID, namespace: controlPlane.IstiodNamespace}
+	if cached, ok := p.istiodVersions.Get(key); ok {
+		sample := cached.(istiodVersionSample)
+		if sample.retryAfter.IsZero() || time.Now().Before(sample.retryAfter) {
+			return sample.version
+		}
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
+
+	for _, pod := range istiods {
+		if _, ok := debugStatus[pod.Name]; !ok {
+			continue
+		}
+		version, err := readIstiodReleaseVersion(ctx, client, pod, controlPlane.MonitoringPort)
+		sample := istiodVersionSample{version: version}
+		if err != nil {
+			zerolog.Ctx(ctx).Debug().Err(err).Str("pod", pod.Name).Msg("Unable to verify Istiod version")
+			sample.retryAfter = time.Now().Add(istiodVersionRetryDelay)
+		}
+		p.istiodVersions.Add(key, sample)
+		return version
+	}
+	return ""
+}
+
+func readIstiodReleaseVersion(ctx context.Context, client kubernetes.ClientInterface, pod *corev1.Pod, monitoringPort int) (string, error) {
+	version, err := istio.GetIstiodVersion(client, pod, monitoringPort)
+	if err != nil {
+		return "", err
+	}
+
+	// Confirm the source against the live pod before caching the response. The
+	// informer snapshot can predate a replacement or an image change.
+	current, err := client.Kube().CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		return "", err
+	}
+	if current.UID != pod.UID || istio.IstiodImageID(current) != istio.IstiodImageID(pod) {
+		return "", errors.New("Istiod pod or image changed during version lookup")
+	}
+	if !istio.IsUpstreamIstio(version) {
+		return "", nil
+	}
+	return version.Version, nil
 }
 
 func (p *controlPlaneMonitor) PollIstiodForProxyStatus(ctx context.Context) {
@@ -268,7 +339,7 @@ func (p *controlPlaneMonitor) getProxyStatus(ctx context.Context, client kuberne
 	serving := kubernetes.ProxyControlPlane{
 		Cluster:  controlPlane.Cluster.Name,
 		Revision: controlPlane.Revision,
-		Version:  servingControlPlaneVersion(controlPlane.Version, istiods),
+		Version:  p.servingControlPlaneVersion(ctx, client, controlPlane, istiods, debugStatus),
 	}
 	return parseProxyStatus(debugStatus, serving)
 }

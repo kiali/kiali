@@ -43,38 +43,15 @@ func GetHealthyIstiodPods(kubeCache ctrlclient.Reader, revision string, namespac
 // istiodContainerName is the name of the istiod container in the istiod pod.
 const istiodContainerName = "discovery"
 
-// SameIstiodImage reports whether all the given istiod pods run the same istiod image.
-// The resolved image ID is compared when the kubelet reports one, so a tag that was
-// re-pushed with different content is not treated as the same image.
-func SameIstiodImage(istiods []*corev1.Pod) bool {
-	first := ""
-	for i, pod := range istiods {
-		current := istiodImage(pod)
-		if i == 0 {
-			first = current
-			continue
-		}
-		if current != first {
-			return false
-		}
-	}
-	return true
-}
-
-func istiodImage(pod *corev1.Pod) string {
-	image := ""
-	for _, c := range pod.Spec.Containers {
-		if c.Name == istiodContainerName {
-			image = c.Image
-			break
-		}
-	}
+// IstiodImageID identifies the running discovery container's image. A configured
+// image tag can be reused for a different binary, so it cannot identify a version sample.
+func IstiodImageID(pod *corev1.Pod) string {
 	for _, cs := range pod.Status.ContainerStatuses {
-		if cs.Name == istiodContainerName && cs.ImageID != "" {
-			return image + "@" + cs.ImageID
+		if cs.Name == istiodContainerName && cs.State.Running != nil {
+			return cs.ImageID
 		}
 	}
-	return image
+	return ""
 }
 
 func GetHealthyIstiodRevisions(kubeCache ctrlclient.Reader, namespace string) ([]string, error) {
