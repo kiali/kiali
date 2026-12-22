@@ -386,6 +386,12 @@ For component conventions, styling rules, and coding patterns, see the link:http
 
 === Testing
 To run the tests, use the standard command `yarn test`.
+
+Unit tests mock `services/Api` with `rstest.mock` / `rstest.spyOn` (preferred for components, thunks, and data sources). Use MSW via `src/test-utils/mswServer.ts` only when assertions must observe real axios request headers or wiring (`createTestMswServer`, `startTestMswServer`, `stopTestMswServer`). Legacy Jest manual mocks under `services/__mocks__` are removed; `MounterMocker` lives in `src/test-utils/MounterMocker.tsx`.
+
+URL updates from class constructors or `componentDidUpdate` must not use `navigateApp` (`flushSync`); `HistoryManager.setParam`/`deleteParam` and `FilterHelper.setFiltersToURL` call `router.navigate` without `flushSync`. Use `navigateApp` for user-driven navigation (links, menus) where Cypress and e2e need a synchronous route commit.
+
++
 Since some tests use link:https://rstest.rs/guide/basic/snapshot[snapshots], use the `-u` flag to update them:
 [source,shell]
 ----

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import * as API from '../../../services/Api';
@@ -40,13 +40,14 @@ describe('WorkloadPodLogsComponent', () => {
     rstest.restoreAllMocks();
   });
 
-  it('renders', () => {
+  it('renders', async () => {
     const { container } = render(
       <Provider store={store}>
         <WorkloadPodLogsComponent {...defaultProps()} />
       </Provider>
     );
     expect(container).toBeTruthy();
+    await waitFor(() => expect(API.getPodLogs).toHaveBeenCalled());
   });
 
   it('renders a kebab toggle dropdown', () => {
