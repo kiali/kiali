@@ -63,7 +63,8 @@ func releaseVersion(v string) string {
 }
 
 // CompareProxyVersions returns the comparison state and, when unknown, the reason.
-// Only plain release versions are compared, so a mismatch is reported only for comparable versions.
+// It compares all three components of plain Istio release versions. A patch difference counts as
+// skew, even when Istio supports that skew during an upgrade.
 func CompareProxyVersions(proxyVersion, controlPlaneVersion string) (state ProxyVersionComparisonState, reason string) {
 	if strings.TrimSpace(proxyVersion) == "" {
 		return ProxyVersionUnknown, ProxyVersionReasonProxyVersionMissing
