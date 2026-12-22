@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/kiali/kiali/cache"
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/kubernetes"
 	"github.com/kiali/kiali/models"
@@ -101,13 +103,86 @@ func TestProxyVersionComparisonWithConflictingIstiodReports(t *testing.T) {
 	assert.Empty(t, result.ControlPlaneVersion)
 }
 
-func TestGetPodProxyVersionIstioAPIDisabled(t *testing.T) {
+type recordingProxyStatusCache struct {
+	cache.KialiCache
+	lookups [][3]string
+	status  *kubernetes.ProxyStatus
+}
+
+func (c *recordingProxyStatusCache) GetPodProxyStatus(cluster, namespace, pod string) *kubernetes.ProxyStatus {
+	c.lookups = append(c.lookups, [3]string{cluster, namespace, pod})
+	return c.status
+}
+
+func TestPopulatePodProxyStatusUsesOneLookup(t *testing.T) {
+	cases := map[string]struct {
+		isWaypoint bool
+		rdsStatus  string
+	}{
+		"sidecar":  {rdsStatus: "NOT_SENT"},
+		"waypoint": {isWaypoint: true, rdsStatus: "IGNORED"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			conf := config.NewConfig()
+			conf.ExternalServices.Istio.IstioAPIEnabled = true
+			proxyCache := &recordingProxyStatusCache{
+				status: &kubernetes.ProxyStatus{
+					SyncStatus: kubernetes.SyncStatus{
+						IstioVersion: "1.31.5",
+						ClusterSent:  "sent",
+						ClusterAcked: "previous",
+					},
+					ControlPlane: kubernetes.ProxyControlPlane{Version: "1.32.1"},
+				},
+			}
+			svc := ProxyStatusService{conf: conf, kialiCache: proxyCache}
+			pod := &models.Pod{Name: "reviews-v1-abc"}
+			if !tc.isWaypoint {
+				pod.IstioContainers = []*models.ContainerInfo{{Name: models.IstioProxy}}
+			}
+
+			svc.populatePodProxyStatus("east", "bookinfo", pod, tc.isWaypoint)
+
+			assert.Equal(t, [][3]string{{"east", "bookinfo", pod.Name}}, proxyCache.lookups)
+			require.NotNil(t, pod.ProxyStatus)
+			assert.Equal(t, "Stale", pod.ProxyStatus.CDS)
+			assert.Equal(t, tc.rdsStatus, pod.ProxyStatus.RDS)
+			require.NotNil(t, pod.ProxyVersion)
+			assert.Equal(t, models.ProxyVersionSkew, pod.ProxyVersion.State)
+			assert.Equal(t, "1.31.5", pod.ProxyVersion.ProxyVersion)
+			assert.Equal(t, pod.ProxyStatus.IstioVersion, pod.ProxyVersion.ProxyVersion)
+			assert.Equal(t, "1.32.1", pod.ProxyVersion.ControlPlaneVersion)
+		})
+	}
+}
+
+func TestPopulatePodProxyStatusIstioAPIDisabled(t *testing.T) {
 	conf := config.NewConfig()
 	conf.ExternalServices.Istio.IstioAPIEnabled = false
 	svc := ProxyStatusService{conf: conf}
+	pod := &models.Pod{
+		Name:            "reviews-v1-abc",
+		IstioContainers: []*models.ContainerInfo{{Name: models.IstioProxy}},
+	}
 
-	result := svc.GetPodProxyVersion("east", "bookinfo", "reviews-v1-abc")
+	svc.populatePodProxyStatus("east", "bookinfo", pod, false)
 
-	assert.Equal(t, models.ProxyVersionUnknown, result.State)
-	assert.Equal(t, models.ProxyVersionReasonIstioAPIDisabled, result.Reason)
+	assert.Nil(t, pod.ProxyStatus)
+	require.NotNil(t, pod.ProxyVersion)
+	assert.Equal(t, models.ProxyVersionUnknown, pod.ProxyVersion.State)
+	assert.Equal(t, models.ProxyVersionReasonIstioAPIDisabled, pod.ProxyVersion.Reason)
+}
+
+func TestPopulatePodProxyStatusSkipsPodsWithoutProxy(t *testing.T) {
+	proxyCache := &recordingProxyStatusCache{}
+	svc := ProxyStatusService{conf: config.NewConfig(), kialiCache: proxyCache}
+	pod := &models.Pod{Name: "reviews-v1-abc"}
+
+	svc.populatePodProxyStatus("east", "bookinfo", pod, false)
+
+	assert.Empty(t, proxyCache.lookups)
+	assert.Nil(t, pod.ProxyStatus)
+	assert.Nil(t, pod.ProxyVersion)
 }

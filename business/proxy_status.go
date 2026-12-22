@@ -29,18 +29,20 @@ type ProxyStatusService struct {
 	namespace      *NamespaceService
 }
 
-// GetPodProxyStatus isSubscribed is used to return IGNORED if sent is empty, instead of NOT_SENT
-func (in *ProxyStatusService) GetPodProxyStatus(cluster, ns, pod string, isSubscribed bool) *models.ProxyStatus {
-	return castProxyStatus(in.kialiCache.GetPodProxyStatus(cluster, ns, pod), isSubscribed)
-}
-
-// GetPodProxyVersion compares the Istio version reported by the pod's proxy with the version of the
-// control plane serving it. It reads only the proxy status cache filled by the istiod poll.
-func (in *ProxyStatusService) GetPodProxyVersion(cluster, ns, pod string) *models.ProxyVersionComparison {
-	if !in.conf.ExternalServices.Istio.IstioAPIEnabled {
-		return models.UnknownProxyVersion(models.ProxyVersionReasonIstioAPIDisabled)
+// populatePodProxyStatus derives xDS status and version comparison from the same Istiod poll.
+func (in *ProxyStatusService) populatePodProxyStatus(cluster, namespace string, pod *models.Pod, isWaypoint bool) {
+	if !isWaypoint && !pod.HasIstioSidecar() {
+		return
 	}
-	return proxyVersionComparison(in.kialiCache.GetPodProxyStatus(cluster, ns, pod))
+	if !in.conf.ExternalServices.Istio.IstioAPIEnabled {
+		pod.ProxyStatus = nil
+		pod.ProxyVersion = models.UnknownProxyVersion(models.ProxyVersionReasonIstioAPIDisabled)
+		return
+	}
+
+	status := in.kialiCache.GetPodProxyStatus(cluster, namespace, pod.Name)
+	pod.ProxyStatus = castProxyStatus(status, !isWaypoint)
+	pod.ProxyVersion = proxyVersionComparison(status)
 }
 
 func proxyVersionComparison(ps *kubernetes.ProxyStatus) *models.ProxyVersionComparison {
