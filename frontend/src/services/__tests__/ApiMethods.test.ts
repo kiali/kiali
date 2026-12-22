@@ -8,7 +8,7 @@ import {
   headersToRecord,
   startTestMswServer,
   stopTestMswServer
-} from '../../test-utils/mswServer';
+} from 'test-utils/mswServer';
 
 type CapturedRequest = { headers: Record<string, string>; method: string };
 
@@ -44,12 +44,16 @@ describe('#getHeaders via public API calls', () => {
     return matches[matches.length - 1];
   };
 
+  const expectLastRequestHeaders = (method: string): Record<string, string> => {
+    const request = findLastRequest(method);
+    expect(request).toBeDefined();
+    return request!.headers;
+  };
+
   it('should include Kiali-UI and Content-Type on GET requests', async () => {
     await API.getStatus();
 
-    const request = findLastRequest('GET');
-    expect(request).toBeDefined();
-    const headers = request!.headers;
+    const headers = expectLastRequestHeaders('GET');
     expect(getHeader(headers, 'Kiali-UI')).toBe('true');
     expect(getHeader(headers, 'Content-Type')).toBe('application/json');
     expect(getHeader(headers, 'X-Auth-Type-Kiali-UI')).toBe('1');
@@ -60,7 +64,7 @@ describe('#getHeaders via public API calls', () => {
 
     await API.getStatus();
 
-    expect(getHeader(findLastRequest('GET')!.headers, 'X-CSRFToken')).toBeUndefined();
+    expect(getHeader(expectLastRequestHeaders('GET'), 'X-CSRFToken')).toBeUndefined();
   });
 
   it('should include X-CSRFToken on non-GET requests when token exists', async () => {
@@ -72,7 +76,7 @@ describe('#getHeaders via public API calls', () => {
       '{}'
     );
 
-    expect(getHeader(findLastRequest('POST')!.headers, 'X-CSRFToken')).toBe('test-csrf-token');
+    expect(getHeader(expectLastRequestHeaders('POST'), 'X-CSRFToken')).toBe('test-csrf-token');
   });
 
   it('should not include X-CSRFToken on non-GET requests when token is undefined', async () => {
@@ -84,15 +88,13 @@ describe('#getHeaders via public API calls', () => {
       '{}'
     );
 
-    expect(getHeader(findLastRequest('POST')!.headers, 'X-CSRFToken')).toBeUndefined();
+    expect(getHeader(expectLastRequestHeaders('POST'), 'X-CSRFToken')).toBeUndefined();
   });
 
   it('should use url-encoded Content-Type for login', async () => {
     await API.login({ username: 'admin', password: 'admin', token: '' });
 
-    const request = findLastRequest('POST');
-    expect(request).toBeDefined();
-    const headers = request!.headers;
+    const headers = expectLastRequestHeaders('POST');
     expect(getHeader(headers, 'Content-Type')).toBe('application/x-www-form-urlencoded');
     expect(getHeader(headers, 'Kiali-UI')).toBe('true');
   });

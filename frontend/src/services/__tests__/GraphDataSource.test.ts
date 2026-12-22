@@ -62,8 +62,12 @@ describe('GraphDataSource', () => {
     expect(ds.isLoading).toBeTruthy();
     expect(mockLoadStartCallback).toHaveBeenCalledWith(true, FETCH_PARAMS);
 
+    const fetchDone = new Promise<void>(resolve => {
+      ds.on('fetchSuccess', () => resolve());
+    });
     resolveGraph({ data: GRAPH_EMPTY_RESPONSE });
-    await Promise.resolve();
+    await fetchDone;
+    expect(ds.isLoading).toBeFalsy();
   });
 
   it('informs data loading succeeded', async () => {

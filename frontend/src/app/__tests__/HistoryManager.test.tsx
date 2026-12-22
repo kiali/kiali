@@ -1,3 +1,4 @@
+import { waitFor } from '@testing-library/react';
 import * as History from '../History';
 import { HistoryManager, URLParam } from '../History';
 
@@ -13,18 +14,22 @@ describe('HistoryManager URL navigation', () => {
     History.setRouter([{ path: '/', element: <></> }], '/');
   });
 
-  it('setParam updates the query string via navigateApp', () => {
+  it('setParam updates the query string via router.navigate (no flushSync)', async () => {
     HistoryManager.setParam(URLParam.DURATION, '120');
 
-    expect(searchParams().get('duration')).toBe('120');
+    await waitFor(() => {
+      expect(searchParams().get('duration')).toBe('120');
+    });
   });
 
-  it('deleteParam removes a query param via navigateApp', async () => {
+  it('deleteParam removes a query param via router.navigate (no flushSync)', async () => {
     await History.navigateApp('/graph/namespaces?duration=60&refresh=30', { replace: true });
 
     HistoryManager.deleteParam(URLParam.REFRESH_INTERVAL);
 
-    expect(searchParams().get('refresh')).toBeNull();
-    expect(searchParams().get('duration')).toBe('60');
+    await waitFor(() => {
+      expect(searchParams().get('refresh')).toBeNull();
+      expect(searchParams().get('duration')).toBe('60');
+    });
   });
 });
