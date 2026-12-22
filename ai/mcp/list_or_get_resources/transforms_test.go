@@ -887,6 +887,23 @@ func TestTransformWorkloadDetail_ProxyImagePerPod(t *testing.T) {
 	assert.Empty(t, result.Pods[2].ProxyImage)
 }
 
+func TestTransformWorkloadDetail_WaypointProxyImage(t *testing.T) {
+	const image = "istio/proxyv2:1.32.1"
+	wl := &models.Workload{
+		WorkloadListItem: models.WorkloadListItem{Labels: map[string]string{
+			"gateway.networking.k8s.io/gateway-name": "waypoint",
+		}},
+		Pods: models.Pods{{
+			Name:       "waypoint-pod",
+			Containers: []*models.ContainerInfo{{Name: models.IstioProxy, Image: image}},
+		}},
+	}
+	require.True(t, wl.IsWaypointWorkload())
+	result := TransformWorkloadDetail(wl, nil, nil)
+	require.Len(t, result.Pods, 1)
+	assert.Equal(t, image, result.Pods[0].ProxyImage)
+}
+
 func TestTransformWorkloadDetail_ProxyVersionRequiresAgreement(t *testing.T) {
 	proxyPod := func(name string, reported *models.ProxyVersionComparison) *models.Pod {
 		return &models.Pod{

@@ -289,13 +289,6 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 	var syncStatus *SyncStatus
 	var pods []PodInfo
 	for _, pod := range wl.Pods {
-		var containerNames []string
-		for _, c := range pod.Containers {
-			if !c.IsProxy {
-				containerNames = append(containerNames, c.Name)
-			}
-		}
-
 		initStatus := "None"
 		proxyStatus := "None"
 		proxyImage := ""
@@ -320,6 +313,15 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 				if proxyImage == "" {
 					proxyImage = c.Image
 				}
+			}
+		}
+		var containerNames []string
+		for _, c := range pod.Containers {
+			if !c.IsProxy {
+				containerNames = append(containerNames, c.Name)
+			}
+			if isWaypoint && proxyImage == "" && c.Name == models.IstioProxy {
+				proxyImage = c.Image
 			}
 		}
 
