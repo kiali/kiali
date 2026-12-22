@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	core_v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
@@ -45,17 +46,16 @@ func forbiddenCache(t *testing.T) ctrlcache.Cache {
 }
 
 // listWithin runs the List in a goroutine so a regression fails the test instead of hanging it.
-func listWithin(ctx context.Context, t *testing.T, reader client.Reader, wait time.Duration) (time.Duration, error) {
+func listWithin(ctx context.Context, t *testing.T, reader client.Reader, wait time.Duration) error {
 	t.Helper()
-	start := time.Now()
 	done := make(chan error, 1)
 	go func() { done <- reader.List(ctx, &core_v1.PodList{}) }()
 	select {
 	case err := <-done:
-		return time.Since(start), err
+		return err
 	case <-time.After(wait):
 		t.Fatalf("List did not return within %s", wait)
-		return 0, nil
+		return nil
 	}
 }
 
@@ -64,15 +64,15 @@ func TestUnsyncableInformerBlocksUntilContextIsDone(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 
-	elapsed, err := listWithin(ctx, t, c, 10*time.Second)
-	require.Error(t, err)
-	require.GreaterOrEqual(t, elapsed, 300*time.Millisecond, "the read should block until the context is done")
+	err := listWithin(ctx, t, c, 10*time.Second)
+	require.True(t, apierrors.IsTimeout(err), "expected an informer sync timeout, got %v", err)
+	require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
 }
 
 func TestTimeoutReaderReturnsWhenInformerCannotSync(t *testing.T) {
 	reader := timeoutReader{inner: forbiddenCache(t), timeout: 200 * time.Millisecond}
 
-	_, err := listWithin(context.Background(), t, reader, 10*time.Second)
+	err := listWithin(context.Background(), t, reader, 10*time.Second)
 	require.Error(t, err)
 }
 
