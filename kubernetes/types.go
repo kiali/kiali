@@ -252,6 +252,9 @@ type ProxyStatus struct {
 	// ControlPlane identifies the control plane whose istiod reported this status.
 	// It is set by Kiali while scraping and is not part of the istiod response.
 	ControlPlane ProxyControlPlane `json:"-"`
+
+	// VersionConflict indicates that reports for this proxy disagreed on a version during the poll.
+	VersionConflict bool `json:"-"`
 }
 
 // ProxyControlPlane is the control plane serving a proxy, as known at scrape time.

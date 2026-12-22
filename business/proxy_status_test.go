@@ -89,6 +89,18 @@ func TestProxyVersionComparison(t *testing.T) {
 	}
 }
 
+func TestProxyVersionComparisonWithConflictingIstiodReports(t *testing.T) {
+	result := proxyVersionComparison(&kubernetes.ProxyStatus{
+		SyncStatus:      kubernetes.SyncStatus{IstioVersion: "1.31.5"},
+		VersionConflict: true,
+	})
+
+	assert.Equal(t, models.ProxyVersionUnknown, result.State)
+	assert.Equal(t, models.ProxyVersionReasonConflictingIstiodReports, result.Reason)
+	assert.Equal(t, "1.31.5", result.ProxyVersion)
+	assert.Empty(t, result.ControlPlaneVersion)
+}
+
 func TestGetPodProxyVersionIstioAPIDisabled(t *testing.T) {
 	conf := config.NewConfig()
 	conf.ExternalServices.Istio.IstioAPIEnabled = false

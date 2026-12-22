@@ -8,6 +8,8 @@ export const isProxyVersionSkewed = (comparison?: ProxyVersionComparison): boole
 
 export const proxyVersionReasonText = (reason?: string): string => {
   switch (reason) {
+    case 'conflicting_istiod_reports':
+      return t('Kiali received conflicting version reports from Istiod for this pod');
     case 'istio_api_disabled':
       return t('Istio API is disabled');
     case 'proxy_not_connected':

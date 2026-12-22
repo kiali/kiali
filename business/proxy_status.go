@@ -53,6 +53,11 @@ func proxyVersionComparison(ps *kubernetes.ProxyStatus) *models.ProxyVersionComp
 		ControlPlaneRevision: ps.ControlPlane.Revision,
 		ControlPlaneCluster:  ps.ControlPlane.Cluster,
 	}
+	if ps.VersionConflict {
+		comparison.State = models.ProxyVersionUnknown
+		comparison.Reason = models.ProxyVersionReasonConflictingIstiodReports
+		return comparison
+	}
 	comparison.State, comparison.Reason = models.CompareProxyVersions(ps.IstioVersion, ps.ControlPlane.Version)
 	return comparison
 }

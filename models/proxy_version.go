@@ -21,6 +21,7 @@ const (
 
 // Reasons why a proxy version comparison is unknown.
 const (
+	ProxyVersionReasonConflictingIstiodReports   = "conflicting_istiod_reports"
 	ProxyVersionReasonIstioAPIDisabled           = "istio_api_disabled"
 	ProxyVersionReasonProxyNotConnected          = "proxy_not_connected"
 	ProxyVersionReasonProxyVersionMissing        = "proxy_version_unavailable"

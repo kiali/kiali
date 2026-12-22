@@ -16,6 +16,9 @@ describe('ProxyVersionUtils', () => {
   });
 
   it('describes why the comparison is unavailable', () => {
+    expect(proxyVersionReasonText('conflicting_istiod_reports')).toBe(
+      'Kiali received conflicting version reports from Istiod for this pod'
+    );
     expect(proxyVersionReasonText('istio_api_disabled')).toBe('Istio API is disabled');
     expect(proxyVersionReasonText('control_plane_version_unavailable')).toBe('Control plane version is not known');
     expect(proxyVersionReasonText(undefined)).toBe('');
