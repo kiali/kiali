@@ -1435,7 +1435,9 @@ export MINIKUBE_PROFILE=ci
 export DORP=podman
 export CLIENT_EXE=kubectl
 
-# Start cluster with Hydra (required for some molecule tests)
+# Start cluster with Hydra (required for some molecule tests).
+# This also deploys the ML-DSA test OpenID provider (mldsa-idp) alongside
+# Hydra, which the openid-test scenario needs to exercise ML-DSA support.
 ./hack/k8s-minikube.sh --hydra-enabled true -mp ci start
 
 # Install Istio
@@ -1449,7 +1451,11 @@ export KIND_NAME=ci
 export DORP=docker  # podman will likely not work, using only docker
 export CLIENT_EXE=kubectl
 
-# Start cluster with Hydra (required for some molecule tests)
+# Start cluster with Hydra (required for some molecule tests).
+# NOTE: start-kind.sh only configures the API server for Hydra OIDC; the
+# Hydra and mldsa-idp deployments are installed by hack/install-hydra-kind.sh.
+# For the openid-test scenario prefer hack/ci-kind-molecule-tests.sh, which
+# creates the cluster, generates certificates, and installs both providers.
 ./hack/start-kind.sh --name ${KIND_NAME} --enable-hydra true
 
 # Install Istio
@@ -1494,6 +1500,18 @@ make CLUSTER_TYPE=openshift build-ui build test cluster-push
 ```
 
 **Step 4: Run molecule tests**
+
+The tests execute inside the `kiali-molecule` container image (built from
+`kiali-operator/molecule/docker/Dockerfile`; its tag is derived from a hash of
+the Dockerfile and the requirements file it installs, see `MOLECULE_IMAGE` in
+`make/Makefile.molecule.mk`). It is built automatically whenever those files
+change; force a one-off rebuild with `FORCE_MOLECULE_BUILD=true make molecule-build`. The
+image is based on current Fedora and runs ansible-core 2.20, so the test harness
+ships an OpenSSL that supports ML-DSA. The image bakes the operator's
+`requirements.yml` collections; at test-run time, molecule's prerun additionally
+installs the harness override in `kiali-operator/molecule/docker/requirements.yml`
+(a newer community.general for `json_query`), while the operator's own
+`requirements.yml` stays in parity with the downstream operator base image.
 
 The `-udi` (`--use-dev-images`) flag controls whether to use dev images:
 - Set to `true` to test your local code changes (requires Step 3: build and push dev images first)
