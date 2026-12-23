@@ -185,7 +185,7 @@ func (p *OpenAIProvider) sendChatResponses(onChunk func(chunk string), req types
 		return true, ""
 	}
 
-	responseContent, actions, referencedDocs, aborted := providers.RunChatLoop(p, ctx, kialiInterface, onChunk, streamTurn, prepareNextTurn, p.conf.AI.ChatAI.MaxToolIterations)
+	responseContent, actions, referencedDocs, aborted := providers.RunChatLoop(p, ctx, kialiInterface, onChunk, streamTurn, prepareNextTurn, providers.MaxToolIterationsForMode(p.conf.AI.ChatAI.MaxToolIterations, req.InteractionMode))
 	if aborted {
 		return usage
 	}

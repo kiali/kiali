@@ -261,7 +261,7 @@ func (p *GoogleAIProvider) SendChat(onChunk func(chunk string), r *http.Request,
 		return false, extraText
 	}
 
-	responseContent, actions, referencedDocs, aborted := providers.RunChatLoop(p, ctx, kialiInterface, onChunk, streamTurn, prepareNextTurn, p.conf.AI.ChatAI.MaxToolIterations)
+	responseContent, actions, referencedDocs, aborted := providers.RunChatLoop(p, ctx, kialiInterface, onChunk, streamTurn, prepareNextTurn, providers.MaxToolIterationsForMode(p.conf.AI.ChatAI.MaxToolIterations, req.InteractionMode))
 	if aborted {
 		// Tool-limit and stream failures still consumed tokens. Return them so the
 		// handler can store session usage the same way a completed chat does.
