@@ -436,6 +436,23 @@ install_hydra_openshift() {
     exit 1
   fi
 
+  # Deploy the ML-DSA test OpenID provider alongside Hydra. The molecule
+  # openid-openshift-test scenario uses it to exercise Kiali's post-quantum
+  # OIDC support (OSSM-17295).
+  local mldsa_idp_install_script="${SCRIPT_ROOT}/ory-hydra/scripts/install-mldsa-idp.sh"
+  if [ ! -f "${mldsa_idp_install_script}" ]; then
+    infomsg "ERROR: mldsa-idp install script not found at: ${mldsa_idp_install_script}"
+    exit 1
+  fi
+  KUBECONFIG="${CRC_KUBECONFIG}" bash "${mldsa_idp_install_script}" \
+    --cluster-type openshift \
+    --client-exe "${CRC_OC}"
+
+  if [ "$?" != "0" ]; then
+    infomsg "ERROR: Failed to install the mldsa-idp provider"
+    exit 1
+  fi
+
   # Wait for all Hydra pods to be ready (exclude Completed jobs from count)
   infomsg "Waiting for Hydra pods to be ready..."
   for i in {1..60}; do

@@ -1,0 +1,83 @@
+# Minimal ML-DSA OpenID provider used by the Kiali molecule tests (see the
+# openid-test scenario in the kiali-operator repo and OSSM-17295).
+#
+# This manifest is NOT applied as-is: hack/ory-hydra/scripts/install-mldsa-idp.sh
+# replaces the __IMAGE__, __ISSUER__ and __CLUSTER_IP__ placeholders first.
+#
+# The serving certificate is generated at startup and signed by the provider's
+# own ML-DSA-65 CA. The test harness fetches that CA from the /ca.pem endpoint
+# and distributes it to Kiali via the kiali-cabundle ConfigMap, so that Kiali
+# verifies the provider's post-quantum TLS certificate rather than skipping
+# verification.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mldsa-idp
+  namespace: ory
+  labels:
+    app.kubernetes.io/name: mldsa-idp
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: mldsa-idp
+  ports:
+  - name: https
+    port: 8443
+    targetPort: 8443
+    nodePort: 30968
+    protocol: TCP
+  # Plain-HTTP mirror of the HTTPS port, a fallback for test harnesses whose
+  # TLS stacks cannot verify ML-DSA certificates (OpenSSL older than 3.5). The
+  # Kiali molecule test container no longer needs it. Kiali itself must use the
+  # HTTPS port - that is the feature under test.
+  - name: http
+    port: 8080
+    targetPort: 8080
+    nodePort: 30969
+    protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mldsa-idp
+  namespace: ory
+  labels:
+    app.kubernetes.io/name: mldsa-idp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mldsa-idp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mldsa-idp
+    spec:
+      containers:
+      - name: mldsa-idp
+        image: __IMAGE__
+        imagePullPolicy: IfNotPresent
+        args:
+        - --issuer=__ISSUER__
+        - --port=8443
+        - --http-port=8080
+        - --cluster-ip=__CLUSTER_IP__
+        # TCP probes, not HTTPS probes: kubelet's probe client (Go 1.26 in k8s 1.37)
+        # cannot complete a TLS handshake against an ML-DSA-only certificate.
+        readinessProbe:
+          tcpSocket:
+            port: 8443
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: 8443
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
