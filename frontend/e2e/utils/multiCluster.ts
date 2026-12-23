@@ -226,9 +226,14 @@ export const scaleIstiodOnContext = (context: string, replicas: number): void =>
   if (replicas === 0) {
     scaleOperator(0);
   }
-  scaleDeploymentOnContext(context, 'istio-system', 'istiod', replicas);
-  if (replicas > 0) {
-    scaleOperator(1);
+  try {
+    scaleDeploymentOnContext(context, 'istio-system', 'istiod', replicas);
+  } finally {
+    // Resume the operator even if the istiod mutation failed, otherwise it
+    // stays paused and later tests see their istiod reverted on every scale.
+    if (replicas > 0) {
+      scaleOperator(1);
+    }
   }
 };
 

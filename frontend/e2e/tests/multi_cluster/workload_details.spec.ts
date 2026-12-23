@@ -72,18 +72,17 @@ test.describe('Workload details multi-cluster', () => {
     await expectNoTraces(page);
   });
 
-  test(
-    'See Envoy clusters for west reviews-v2',
-    // Budget for the traffic-policies Sidecar window; see note on the routes test below.
-    { ...multiClusterOnly, timeout: 300_000 },
-    async ({ workloadDetailsPage }) => {
-      await expect(async () => {
-        await workloadDetailsPage.open('bookinfo', 'reviews-v2', { clusterName: WEST });
-        await workloadDetailsPage.filterEnvoyTab('Port', '9080', 'Clusters');
-        await workloadDetailsPage.expectClustersTable();
-      }).toPass({ intervals: [10_000], timeout: 240_000 });
-    }
-  );
+  test('See Envoy clusters for west reviews-v2', multiClusterOnly, async ({ workloadDetailsPage }) => {
+    // Playwright ignores `timeout` in the test details object; setTimeout is the
+    // only way to override the enclosing 180s. Budget for the traffic-policies
+    // Sidecar window; see note on the routes test below.
+    test.setTimeout(300_000);
+    await expect(async () => {
+      await workloadDetailsPage.open('bookinfo', 'reviews-v2', { clusterName: WEST });
+      await workloadDetailsPage.filterEnvoyTab('Port', '9080', 'Clusters');
+      await workloadDetailsPage.expectClustersTable();
+    }).toPass({ intervals: [10_000], timeout: 240_000 });
+  });
 
   test('See Envoy listeners for west reviews-v2', multiClusterOnly, async ({ workloadDetailsPage }) => {
     await workloadDetailsPage.open('bookinfo', 'reviews-v2', { clusterName: WEST });
@@ -91,22 +90,21 @@ test.describe('Workload details multi-cluster', () => {
     await workloadDetailsPage.expectListenersTable();
   });
 
-  test(
-    'See Envoy routes for west reviews-v2',
-    { ...multiClusterOnly, timeout: 300_000 },
-    async ({ workloadDetailsPage }) => {
-      // The namespace "traffic policies" action (traffic_policies.spec.ts) generates
-      // per-workload Sidecars that scope this proxy's egress and drop the
-      // remote-cluster services from its Envoy config; the serial chain deletes
-      // them a couple of minutes later. Each retry below re-fetches the config
-      // dump, so the assertion converges once the policies are gone.
-      await expect(async () => {
-        await workloadDetailsPage.open('bookinfo', 'reviews-v2', { clusterName: WEST });
-        await workloadDetailsPage.filterEnvoyTab('Domains', 'details', 'Routes');
-        await workloadDetailsPage.expectRoutesTable();
-      }).toPass({ intervals: [10_000], timeout: 240_000 });
-    }
-  );
+  test('See Envoy routes for west reviews-v2', multiClusterOnly, async ({ workloadDetailsPage }) => {
+    // Playwright ignores `timeout` in the test details object; setTimeout is the
+    // only way to override the enclosing 180s.
+    test.setTimeout(300_000);
+    // The namespace "traffic policies" action (traffic_policies.spec.ts) generates
+    // per-workload Sidecars that scope this proxy's egress and drop the
+    // remote-cluster services from its Envoy config; the serial chain deletes
+    // them a couple of minutes later. Each retry below re-fetches the config
+    // dump, so the assertion converges once the policies are gone.
+    await expect(async () => {
+      await workloadDetailsPage.open('bookinfo', 'reviews-v2', { clusterName: WEST });
+      await workloadDetailsPage.filterEnvoyTab('Domains', 'details', 'Routes');
+      await workloadDetailsPage.expectRoutesTable();
+    }).toPass({ intervals: [10_000], timeout: 240_000 });
+  });
 
   test('See Envoy bootstrap for west reviews-v2', multiClusterOnly, async ({ workloadDetailsPage }) => {
     await workloadDetailsPage.open('bookinfo', 'reviews-v2', { clusterName: WEST });
