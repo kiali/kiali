@@ -137,18 +137,28 @@ MOLECULE_WAIT_RETRIES ?= 360
 endif
 MOLECULE_WAIT_RETRIES_ARG ?= --env MOLECULE_WAIT_RETRIES=${MOLECULE_WAIT_RETRIES}
 
+# The tag of the molecule test container image. It is derived from a hash of the
+# image inputs (the molecule Dockerfile and the requirements file it installs)
+# so that a change to either results in a rebuild for everyone - the
+# molecule-build target skips building when the tag already exists, so a fixed
+# tag like :latest would keep using a stale cached image until it is deleted by
+# hand. With the content-derived tag the rebuild happens automatically and the
+# previous image simply becomes unused. Override MOLECULE_IMAGE to pin a
+# specific image for debugging.
+MOLECULE_IMAGE ?= kiali-molecule:$(shell cat ${ROOTDIR}/operator/molecule/docker/Dockerfile ${ROOTDIR}/operator/requirements.yml 2>/dev/null | md5sum | cut -d' ' -f1)
+
 .prepare-force-molecule-build:
 ifeq ($(DORP),docker)
-	@$(eval FORCE_MOLECULE_BUILD ?= $(shell docker inspect kiali-molecule:latest > /dev/null 2>&1 || echo "true"))
+	@$(eval FORCE_MOLECULE_BUILD ?= $(shell docker inspect ${MOLECULE_IMAGE} > /dev/null 2>&1 || echo "true"))
 else
-	@$(eval FORCE_MOLECULE_BUILD ?= $(shell podman inspect kiali-molecule:latest > /dev/null 2>&1 || echo "true"))
+	@$(eval FORCE_MOLECULE_BUILD ?= $(shell podman inspect ${MOLECULE_IMAGE} > /dev/null 2>&1 || echo "true"))
 endif
 
 ## molecule-build: Builds an image to run Molecule without requiring the host to have python/pip installed. If it already exists, and you want to build it again, set env var FORCE_MOLECULE_BUILD to "true".
 molecule-build: .ensure-operator-repo-exists .prepare-force-molecule-build
 ifeq ($(DORP),docker)
 	@if [ "${FORCE_MOLECULE_BUILD}" == "true" ]; then \
-	  docker build --no-cache -t kiali-molecule:latest -f ${ROOTDIR}/operator/molecule/docker/Dockerfile ${ROOTDIR}/operator; \
+	  docker build --no-cache -t ${MOLECULE_IMAGE} -f ${ROOTDIR}/operator/molecule/docker/Dockerfile ${ROOTDIR}/operator; \
 	else \
 	  echo "Will not rebuild kiali-molecule image."; \
 	fi
@@ -161,7 +171,7 @@ else
 	  while [ $$attempt -le $$max_attempts ]; do \
 	    echo "Building molecule image (attempt $$attempt/$$max_attempts)..."; \
 	    tmpfile=$$(mktemp); \
-	    if podman build --no-cache -t kiali-molecule:latest -f ${ROOTDIR}/operator/molecule/docker/Dockerfile ${ROOTDIR}/operator 2>&1 | tee "$$tmpfile"; then \
+	    if podman build --no-cache -t ${MOLECULE_IMAGE} -f ${ROOTDIR}/operator/molecule/docker/Dockerfile ${ROOTDIR}/operator 2>&1 | tee "$$tmpfile"; then \
 	      echo "Molecule image build succeeded."; \
 	      success="true"; \
 	      rm -f "$$tmpfile"; \
@@ -210,10 +220,13 @@ ifeq ($(CLUSTER_TYPE),openshift)
 	  hydraadminip="$$(getent hosts $${hydraadminhost} 2>/dev/null | head -n 1 | awk '{ print $$1 }')"; \
 	  hydrauihost="hydra-ui-ory.$${appsbasehost}"; \
 	  hydrauiip="$$(getent hosts $${hydrauihost} 2>/dev/null | head -n 1 | awk '{ print $$1 }')"; \
+	  mldsahost="mldsa-idp-ory.$${appsbasehost}"; \
+	  mldsaip="$$(getent hosts $${mldsahost} 2>/dev/null | head -n 1 | awk '{ print $$1 }')"; \
 	  hydraargs=""; \
 	  if [ -n "$$hydrapublicip" ]; then hydraargs="--add-host=$$hydrapublichost:$$hydrapublicip"; fi; \
 	  if [ -n "$$hydraadminip" ]; then hydraargs="$$hydraargs --add-host=$$hydraadminhost:$$hydraadminip"; fi; \
 	  if [ -n "$$hydrauiip" ]; then hydraargs="$$hydraargs --add-host=$$hydrauihost:$$hydrauiip"; fi; \
+	  if [ -n "$$mldsaip" ]; then hydraargs="$$hydraargs --add-host=$$mldsahost:$$mldsaip"; fi; \
 	  echo "--add-host=$$kialihost:$$kialiip --add-host=$$prometheushost:$$prometheusip --add-host=$$apihost:$$apiip --add-host=$$oauthoshost:$$oauthosip $$hydraargs"))
 	@echo "Auto-detected add host args: ${MOLECULE_ADD_HOST_ARGS}"
 else
@@ -241,6 +254,13 @@ endif
 	podman start molecule-volume-helper
 	podman run --rm -v molecule-tests-volume:/data -v "${HELM_CHARTS_REPO}":/source:ro,Z quay.io/fedora/fedora-minimal cp -r /source /data/helm-charts-repo
 	podman run --rm -v molecule-tests-volume:/data -v "$$(realpath ${ROOTDIR}/operator)":/source:ro,Z quay.io/fedora/fedora-minimal cp -r /source /data/operator
+	@# Replace requirements.yml in the volume copy of the operator repo with the
+	@# molecule-harness variant. Molecule's prerun (ansible-compat) installs the
+	@# requirements.yml it finds in the project directory into a path that shadows
+	@# the image's collections, so the harness needs its own version there. See
+	@# operator/molecule/docker/requirements.yml for why the versions differ. The
+	@# operator's own requirements.yml is not modified.
+	podman run --rm -v molecule-tests-volume:/data -v "$$(realpath ${ROOTDIR}/operator/molecule/docker/requirements.yml)":/source:ro,Z quay.io/fedora/fedora-minimal cp /source /data/operator/requirements.yml
 	podman run --rm -v molecule-tests-volume:/data -v "${MOLECULE_KUBECONFIG}":/source:ro,Z quay.io/fedora/fedora-minimal cp -r /source /data/kubeconfig
 	podman stop molecule-volume-helper
 	podman rm molecule-volume-helper
@@ -278,7 +298,7 @@ endif
 	      ${MOLECULE_DUMP_LOGS_ON_ERROR_ENV_VAR} \
 	      ${MOLECULE_IMAGE_PULL_POLICY_ENV_ARGS} \
 	      ${MOLECULE_WAIT_RETRIES_ARG} \
-	      localhost/kiali-molecule:latest molecule \
+	      ${MOLECULE_IMAGE} molecule \
 	      ${MOLECULE_DEBUG_ARG} \
 	      test \
 	      ${MOLECULE_DESTROY_NEVER_ARG} \

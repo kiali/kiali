@@ -1609,9 +1609,10 @@ func validateOpenIdTokenInHouse(openIdParams *openidFlowHelper) error {
 	// Check the alg header claim against the algorithms Kiali is willing to verify.
 	// RS256 is the default in the OIDC spec; the post-quantum ML-DSA algorithms are
 	// accepted so that logins keep working when the OpenId provider moves to ML-DSA
-	// signed id_tokens (see OSSM-17295). This is not a security boundary: the actual
+	// signed id_tokens (see OSSM-17295). This check is defense in depth: the actual
 	// authentication happens later, when the signature is verified against the key
-	// resolved from the provider's JWKS by the kid header claim.
+	// resolved from the provider's JWKS by the kid header claim, and jws.Verify
+	// refuses both unknown algorithms and mismatched key types.
 	idTokenAlg := openIdParams.ParsedIdToken.Headers[0].Algorithm
 	if !slices.Contains(allowedIdTokenSignatureAlgorithms, jose.SignatureAlgorithm(idTokenAlg)) {
 		return fmt.Errorf("the OpenId token has unexpected alg header claim; got alg=[%s]", idTokenAlg)

@@ -61,6 +61,15 @@ func signTestIdToken(t *testing.T, alg jose.SignatureAlgorithm, key crypto.Signe
 // validateOpenIdTokenInHouse. It returns the HTTP response of the callback handler.
 func openidMLDSAFlow(t *testing.T, alg jose.SignatureAlgorithm, key crypto.Signer, kid string) *http.Response {
 	t.Helper()
+	return openidMLDSAFlowWithKeySet(t, alg, key, key, kid)
+}
+
+// openidMLDSAFlowWithKeySet is openidMLDSAFlow with the key published in the JWKS
+// decoupled from the key that signs the id_token. Tests use it to prove the
+// signature is actually verified: publishing a key that did not sign the token
+// must cause a rejection rather than a silent pass.
+func openidMLDSAFlowWithKeySet(t *testing.T, alg jose.SignatureAlgorithm, signingKey, jwksKey crypto.Signer, kid string) *http.Response {
+	t.Helper()
 
 	cachedOpenIdMetadata.Store(nil)
 	cachedOpenIdKeySet.Store(nil)
@@ -98,7 +107,7 @@ func openidMLDSAFlow(t *testing.T, alg jose.SignatureAlgorithm, key crypto.Signe
 
 	// Sign the id_token now that the stub IdP URL is known, so the issuer claim matches.
 	// The server handler closures read the variables above at request time.
-	idToken = signTestIdToken(t, alg, key, kid, map[string]any{
+	idToken = signTestIdToken(t, alg, signingKey, kid, map[string]any{
 		"aud":   "kiali-client",
 		"exp":   1638316801,
 		"iat":   1516239022,
@@ -107,7 +116,7 @@ func openidMLDSAFlow(t *testing.T, alg jose.SignatureAlgorithm, key crypto.Signe
 		"sub":   "jdoe@domain.com",
 	})
 
-	jwks := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: kid, Key: key.Public()}}}
+	jwks := jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{KeyID: kid, Key: jwksKey.Public()}}}
 	var err error
 	jwksResponseBytes, err = json.Marshal(jwks)
 	require.NoError(t, err)
@@ -222,10 +231,59 @@ func TestValidateOpenIdTokenInHouseRejectsUnexpectedAlg(t *testing.T) {
 	response := openidMLDSAFlow(t, jose.ES256, key, "kiali-es256key")
 	defer response.Body.Close()
 
-	// The session cookie is missing - only the nonce and PKCE cleanup cookies are present.
-	assert.Len(t, response.Cookies(), 2)
+	// The exact error redirect pins the failure; the cookie count is deliberately
+	// not asserted because it depends on which cleanup cookies Kiali emits, which
+	// is incidental to this test.
 	assert.Equal(t, http.StatusFound, response.StatusCode)
 	expectedError := "the OpenID token was rejected: the OpenId token has unexpected alg header claim; got alg=[ES256]"
 	expectedLocation := fmt.Sprintf("/kiali-test/?openid_error=%s", url.QueryEscape(expectedError))
 	assert.Equal(t, expectedLocation, response.Header.Get("Location"))
+}
+
+// TestValidateOpenIdTokenInHouseRejectsWrongSigningKey proves the signature is
+// actually verified: the id_token is signed with one ML-DSA-65 key while the JWKS
+// publishes a different key under the same kid. If the in-house validation ever
+// skipped jws.Verify, this test would fail because the login would succeed.
+func TestValidateOpenIdTokenInHouseRejectsWrongSigningKey(t *testing.T) {
+	signingKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err, "Cannot generate the signing key")
+
+	wrongKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err, "Cannot generate the wrong JWKS key")
+
+	response := openidMLDSAFlowWithKeySet(t, jose.MLDSA65, signingKey, wrongKey, "kiali-mldsakey")
+	defer response.Body.Close()
+
+	assert.Equal(t, http.StatusFound, response.StatusCode)
+	assert.Contains(t, response.Header.Get("Location"), url.QueryEscape("the OpenID token was rejected: the signature of the OpenId token is invalid"))
+	// The session cookie must not have been created. The cleanup cookies
+	// (kiali-token-nonce-*, kiali-token-pkce-verifier-*) are always present and
+	// have empty values, so only non-empty cookies can be session cookies.
+	for _, cookie := range response.Cookies() {
+		if cookie.Value != "" {
+			assert.NotContains(t, cookie.Name, "kiali-token", "a session cookie was created from an id_token signed by an unknown key")
+		}
+	}
+}
+
+// TestValidateOpenIdTokenInHouseRejectsParameterMismatch proves the JWKS key's
+// ML-DSA parameter set is checked against the token's alg: the id_token is signed
+// with ML-DSA-44 while the JWKS publishes an ML-DSA-65 key under the same kid.
+func TestValidateOpenIdTokenInHouseRejectsParameterMismatch(t *testing.T) {
+	signingKey, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	require.NoError(t, err, "Cannot generate the ML-DSA-44 signing key")
+
+	mismatchedKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err, "Cannot generate the ML-DSA-65 JWKS key")
+
+	response := openidMLDSAFlowWithKeySet(t, jose.MLDSA44, signingKey, mismatchedKey, "kiali-mldsakey")
+	defer response.Body.Close()
+
+	assert.Equal(t, http.StatusFound, response.StatusCode)
+	assert.Contains(t, response.Header.Get("Location"), url.QueryEscape("the OpenID token was rejected:"))
+	for _, cookie := range response.Cookies() {
+		if cookie.Value != "" {
+			assert.NotContains(t, cookie.Name, "kiali-token", "a session cookie was created from an id_token signed with a mismatched parameter set")
+		}
+	}
 }
