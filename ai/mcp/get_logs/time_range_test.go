@@ -179,7 +179,7 @@ func TestExecute_ByteCapIsReported(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, res)
 	lr := res.(LogsResult)
 	assert.True(t, lr.TruncatedByBytes)
-	assert.Contains(t, lr.TruncationNote, "Only the first 256 KiB")
+	assert.Contains(t, lr.TruncationNote, "At most the first 256 KiB")
 	assert.NotContains(t, lr.Logs, "line at 09:00")
 
 	args["severity"] = "ERROR"
@@ -201,6 +201,26 @@ func TestExecute_RangeEndingBeforeTheByteCapIsNotTruncated(t *testing.T) {
 	assert.Equal(t, 6, lr.LineCount)
 	assert.False(t, lr.TruncatedByBytes)
 	assert.Empty(t, lr.TruncationNote)
+}
+
+func TestReachedByteCap(t *testing.T) {
+	const limit = int64(256 * 1024)
+	entries := func(count, messageLength int) []podLogEntry {
+		out := make([]podLogEntry, count)
+		for i := range out {
+			out[i] = podLogEntry{Message: strings.Repeat("x", messageLength), Severity: "INFO", Timestamp: "2026-03-09 08:00:00.000"}
+		}
+		return out
+	}
+
+	assert.False(t, reachedByteCap(nil, limit))
+	// 2000 short lines are about 160 KiB in the log, although their JSON is larger than the cap.
+	assert.False(t, reachedByteCap(entries(2000, 50), limit))
+	// 3190 of these lines fill the cap. Some of them can be blank lines that were dropped.
+	assert.True(t, reachedByteCap(entries(3190, 50), limit))
+	assert.True(t, reachedByteCap(entries(3000, 50), limit))
+	// A single line longer than the cap.
+	assert.True(t, reachedByteCap(entries(1, int(limit)-int(rawLineOverhead)), limit))
 }
 
 func TestParseSinceToDuration(t *testing.T) {

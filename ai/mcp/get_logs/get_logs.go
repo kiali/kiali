@@ -29,11 +29,12 @@ const (
 	defaultMaxFetchByte = int64(256 * 1024) // hard cap to avoid context/memory blowups
 	// defaultRangeWithoutSince is how far back a range starts when only `to` is given.
 	defaultRangeWithoutSince = 30 * time.Minute
+	// rawLineOverhead is what each line has besides its message: an RFC3339Nano timestamp, a space and a newline.
+	rawLineOverhead = int64(len("2006-01-02T15:04:05.000000000Z") + 2)
 )
 
 type podLogJSON struct {
-	BytesTruncated bool          `json:"bytesTruncated,omitempty"`
-	Entries        []podLogEntry `json:"entries,omitempty"`
+	Entries []podLogEntry `json:"entries,omitempty"`
 }
 
 type podLogEntry struct {
@@ -184,7 +185,7 @@ func Execute(
 		}
 
 		fetched = pl.Entries
-		truncatedByBytes = pl.BytesTruncated
+		truncatedByBytes = reachedByteCap(fetched, limit)
 		if len(fetched) > 0 || i == len(containerCandidates)-1 {
 			if i > 0 {
 				warnings = append(warnings, "No logs returned for the first selected container; tried another non-proxy container: "+c)
@@ -205,11 +206,11 @@ func Execute(
 	// The cap cuts off the newest lines, so the result does not reach the end of what was asked for.
 	truncationNote := ""
 	if truncatedByBytes {
-		truncationNote = fmt.Sprintf("Only the first %d KiB of logs were read", defaultMaxFetchByte/1024)
+		truncationNote = fmt.Sprintf("At most the first %d KiB of logs were read", defaultMaxFetchByte/1024)
 		if len(unfiltered) > 0 && unfiltered[len(unfiltered)-1].Timestamp != "" {
 			truncationNote += ", up to " + unfiltered[len(unfiltered)-1].Timestamp
 		}
-		truncationNote += ". Later lines are missing. Use a later since or a shorter range to see them."
+		truncationNote += ". Later lines may be missing. Use a later since or a shorter range to see them."
 	}
 
 	// Match kubernetes-mcp-server `pods_log` output shape: plain text logs.
@@ -255,6 +256,17 @@ func Execute(
 	// Use ~~~ per Kiali prompt requirements.
 	result.Logs = "~~~\n" + out + "~~~\n"
 	return result, http.StatusOK
+}
+
+// reachedByteCap estimates whether the read stopped at limit bytes, from the size the entries had
+// in the log. Blank lines and surrounding whitespace are dropped when the log is parsed, so the
+// estimate can be somewhat low and a read within 10% of the limit counts as cut off.
+func reachedByteCap(entries []podLogEntry, limit int64) bool {
+	size := int64(0)
+	for _, e := range entries {
+		size += int64(len(e.Message)) + rawLineOverhead
+	}
+	return size >= limit-limit/10
 }
 
 func parseArgs(args map[string]any, conf *config.Config) (GetLogsArgs, string, int) {
