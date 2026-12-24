@@ -1,30 +1,15 @@
 import * as React from 'react';
-import { isProxyStatusComponentSynced, isProxyStatusSynced, ProxyStatus } from '../../types/Health';
+import type { ProxyStatus } from '../../types/Health';
+import { isProxyStatusComponentSynced, isProxyStatusSynced } from '../../types/Health';
 import { Stack, StackItem } from '@patternfly/react-core';
-import { kialiStyle } from 'styles/StyleUtils';
+import { useKialiTranslation } from 'utils/I18nUtils';
 
 type Props = {
   status?: ProxyStatus;
 };
 
-const tooltipContentStyle = kialiStyle({
-  $nest: {
-    '& [class*="pf-v6-c-content"]': {
-      color: 'inherit'
-    }
-  }
-});
-
-const titleStyle = kialiStyle({
-  fontSize: '1.1rem',
-  fontWeight: 'bold'
-});
-
-const statusStyle = kialiStyle({
-  fontSize: '70%'
-});
-
 export const ProxyStatusList: React.FC<Props> = (props: Props) => {
+  const { t } = useKialiTranslation();
   const statusList = (): React.ReactNode[] => {
     if (!props.status) {
       return [];
@@ -38,11 +23,7 @@ export const ProxyStatusList: React.FC<Props> = (props: Props) => {
     ].map((value: { c: string; s: string }, i: number) => {
       if (!isProxyStatusComponentSynced(value.s)) {
         const status = value.s ? value.s : '-';
-        return (
-          <StackItem key={`proxy-status-${i}`} className={statusStyle}>
-            {`${value.c}: ${status}`}
-          </StackItem>
-        );
+        return <StackItem key={`proxy-status-${i}`}>{`${value.c}: ${status}`}</StackItem>;
       } else {
         return null;
       }
@@ -51,8 +32,10 @@ export const ProxyStatusList: React.FC<Props> = (props: Props) => {
 
   if (props.status && !isProxyStatusSynced(props.status)) {
     return (
-      <Stack className={tooltipContentStyle}>
-        <StackItem className={titleStyle}>Istio Proxy Status</StackItem>
+      <Stack>
+        <StackItem>
+          <strong>{t('Istio Proxy Status')}</strong>
+        </StackItem>
         {statusList()}
       </Stack>
     );

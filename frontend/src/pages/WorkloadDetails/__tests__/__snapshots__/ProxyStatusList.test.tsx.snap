@@ -5,20 +5,22 @@ exports[`ProxyStatusList > when status is synced > match the snapshot 1`] = `<di
 exports[`ProxyStatusList > when there are components without value > match the snapshot 1`] = `
 <div>
   <div
-    class="pf-v6-l-stack kiali_f14kfh0p"
+    class="pf-v6-l-stack"
   >
     <div
-      class="pf-v6-l-stack__item kiali_fsmbsvg"
+      class="pf-v6-l-stack__item"
     >
-      Istio Proxy Status
+      <strong>
+        Istio Proxy Status
+      </strong>
     </div>
     <div
-      class="pf-v6-l-stack__item kiali_f1wsrw0w"
+      class="pf-v6-l-stack__item"
     >
       CDS: -
     </div>
     <div
-      class="pf-v6-l-stack__item kiali_f1wsrw0w"
+      class="pf-v6-l-stack__item"
     >
       RDS: -
     </div>
@@ -29,20 +31,22 @@ exports[`ProxyStatusList > when there are components without value > match the s
 exports[`ProxyStatusList > when there are unsynced components > match the snapshot 1`] = `
 <div>
   <div
-    class="pf-v6-l-stack kiali_f14kfh0p"
+    class="pf-v6-l-stack"
   >
     <div
-      class="pf-v6-l-stack__item kiali_fsmbsvg"
+      class="pf-v6-l-stack__item"
     >
-      Istio Proxy Status
+      <strong>
+        Istio Proxy Status
+      </strong>
     </div>
     <div
-      class="pf-v6-l-stack__item kiali_f1wsrw0w"
+      class="pf-v6-l-stack__item"
     >
       CDS: NOT_SENT
     </div>
     <div
-      class="pf-v6-l-stack__item kiali_f1wsrw0w"
+      class="pf-v6-l-stack__item"
     >
       RDS: STALE
     </div>

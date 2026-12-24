@@ -180,11 +180,24 @@ export interface Pod {
   name: string;
   protocol?: string;
   proxyStatus?: ProxyStatus;
+  // Comparison of the proxy's reported Istio version with its serving control plane (pods with a proxy only)
+  proxyVersion?: ProxyVersionComparison;
   serviceAccountName: string;
   status: string;
   statusMessage?: string;
   statusReason?: string;
   versionLabel: boolean;
+}
+
+export type ProxyVersionState = 'match' | 'skew' | 'unknown';
+
+export interface ProxyVersionComparison {
+  controlPlaneCluster?: string;
+  controlPlaneRevision?: string;
+  controlPlaneVersion?: string;
+  proxyVersion?: string;
+  reason?: string;
+  state: ProxyVersionState;
 }
 
 export interface WorkloadGroupEntry {

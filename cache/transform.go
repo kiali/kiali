@@ -21,6 +21,7 @@ func TransformPod(pod any) (any, error) {
 			Name:              obj.Name,
 			Namespace:         obj.Namespace,
 			OwnerReferences:   obj.OwnerReferences,
+			UID:               obj.UID,
 		},
 		Spec: corev1.PodSpec{
 			Containers:         obj.Spec.Containers,

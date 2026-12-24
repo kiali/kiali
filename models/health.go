@@ -130,6 +130,8 @@ type ProxyStatus struct {
 	EDS string `json:"EDS"`
 	LDS string `json:"LDS"`
 	RDS string `json:"RDS"`
+	// IstioVersion is the Istio version the proxy reports to istiod (e.g. "1.28.0"). Empty if unknown.
+	IstioVersion string `json:"istioVersion,omitempty"`
 }
 
 // RequestHealth holds several stats about recent request errors
