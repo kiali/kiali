@@ -521,6 +521,28 @@ else
   echo "Sail Istio CR spec.version is not set; Sail operator default version will be used."
 fi
 
+# Sail charts for Istio <=1.30 pin component images to registry.istio.io, which no longer
+# issues anonymous pull tokens (403). Sail 1.31+ already uses quay.io/sail-dev. Setting
+# global.hub/tag (and ztunnel hub/tag) skips those digests and pulls from quay instead.
+if sail_needs_quay_image_hub_override; then
+  SAIL_IMAGE_HUB="quay.io/sail-dev"
+  echo "Sail image digests for Istio ${ISTIO_VERSION} point at registry.istio.io; overriding hub to ${SAIL_IMAGE_HUB}."
+  ISTIO_YAML="$(yq "
+    .spec.values.global.hub = \"${SAIL_IMAGE_HUB}\" |
+    .spec.values.global.tag = \"${ISTIO_VERSION}\"
+  " <<< "${ISTIO_YAML}")"
+  if [ "${CONFIG_PROFILE}" == "ambient" ]; then
+    cniYAML="$(yq "
+      .spec.values.global.hub = \"${SAIL_IMAGE_HUB}\" |
+      .spec.values.global.tag = \"${ISTIO_VERSION}\"
+    " <<< "${cniYAML}")"
+    ztunnelYAML="$(yq "
+      .spec.values.ztunnel.hub = \"${SAIL_IMAGE_HUB}\" |
+      .spec.values.ztunnel.tag = \"${ISTIO_VERSION}\"
+    " <<< "${ztunnelYAML}")"
+  fi
+fi
+
 ISTIO_NAME=$(yq '.metadata.name' <<< "$ISTIO_YAML")
 ISTIO_NAMESPACE=$(yq '.spec.namespace' <<< "$ISTIO_YAML")
 

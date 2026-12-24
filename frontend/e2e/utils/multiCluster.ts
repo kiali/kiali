@@ -206,6 +206,37 @@ export const applyAuthorizationPolicyOnCluster = async (
   }).toPass({ intervals: [2_000, 3_000, 5_000], timeout: 180_000 });
 };
 
+// The Sail operator reconciles the deployments it owns (istiod included) back to
+// the Istio CR replica count, reverting a manual `kubectl scale` within seconds.
+// Pause it for the duration of an istiod mutation so the scaled state persists.
+// With istioctl installs there is no operator deployment; the ignored failure
+// makes this a no-op there.
+export const scaleIstiodOnContext = (context: string, replicas: number): void => {
+  const scaleOperator = (operatorReplicas: number): void => {
+    kubectlExec(
+      `kubectl --context ${context} scale -n sail-operator --replicas=${operatorReplicas} deployment/sail-operator`,
+      false
+    );
+    kubectlExec(
+      `kubectl --context ${context} rollout status deployment sail-operator -n sail-operator --timeout=120s`,
+      false
+    );
+  };
+
+  if (replicas === 0) {
+    scaleOperator(0);
+  }
+  try {
+    scaleDeploymentOnContext(context, 'istio-system', 'istiod', replicas);
+  } finally {
+    // Resume the operator even if the istiod mutation failed, otherwise it
+    // stays paused and later tests see their istiod reverted on every scale.
+    if (replicas > 0) {
+      scaleOperator(1);
+    }
+  }
+};
+
 export const scaleDeploymentOnContext = (
   context: string,
   namespace: string,

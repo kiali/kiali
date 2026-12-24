@@ -57,6 +57,37 @@ reduce_addon_resources() {
   esac
 }
 
+# sail_needs_quay_image_hub_override
+# True when Sail charts for this Istio version still pin digests at registry.istio.io
+# (anonymous pull tokens return 403). Callers should set global.hub/tag to
+# quay.io/sail-dev / ${ISTIO_VERSION} (see install-istio-via-sail.sh).
+sail_needs_quay_image_hub_override() {
+  local minor="${ISTIO_MINOR:-$(echo "${ISTIO_VERSION:-}" | cut -d. -f1-2)}"
+  [[ "${minor}" =~ ^1\.(2[89]|30)$ ]] && [[ "${ISTIO_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+}
+
+# rewrite_registry_istio_images <yaml>
+# Istio 1.28-1.31 bookinfo samples pin images to registry.istio.io, which no longer
+# issues anonymous pull tokens (403). Mirror to quay.io/sail-dev (same hub as the
+# Sail component override in install-istio-via-sail.sh). Echoes the path to apply
+# (rewritten copy, or the original when no rewrite is needed). Status messages go
+# to stderr so callers can safely capture the path via command substitution.
+rewrite_registry_istio_images() {
+  local src="$1"
+  if [ ! -f "${src}" ]; then
+    echo "${src}"
+    return
+  fi
+  if grep -q 'registry\.istio\.io/release/' "${src}"; then
+    local dest="${src%.yaml}-quay.yaml"
+    sed 's|registry\.istio\.io/release/|quay.io/sail-dev/|g' "${src}" > "${dest}"
+    echo "Images in ${src} use registry.istio.io; rewriting hub to quay.io/sail-dev (${dest})" >&2
+    echo "${dest}"
+  else
+    echo "${src}"
+  fi
+}
+
 # Returns 0 if a smcp in given namespaces contains .spec.mode=ClusterWide, 1 otherwise.
 is_cluster_wide() {
   local mode=$(${CLIENT_EXE} get smcp -n ${ISTIO_NAMESPACE} -o=jsonpath='{.items[0].spec.mode}' 2> /dev/null || true)

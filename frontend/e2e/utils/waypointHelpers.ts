@@ -362,6 +362,11 @@ export async function prepareBookinfoWaypointsMulticluster(
   await waitForHealthyWaypoint(request, namespace, 'waypoint', 600_000, 'west');
   await waitForBookinfoWaypointGraphTraffic(request, 'waypoint', namespace);
   await waitForWaypointInGraphClusters(request, namespace, ['east', 'west']);
+  // Same conditional as single-cluster waypoint Setup: Istio 1.30 (and some other
+  // versions) attribute ambient spans to waypoint.<ns> in Jaeger. Without
+  // use_waypoint_name, workload trace queries (e.g. reviews-v1) return empty.
+  await waitForWorkloadTraces(request, namespace, 'bookinfo-gateway-istio');
+  await enableUseWaypointNameIfNeeded(request, namespace);
 }
 
 /** Background readiness used by bookinfo waypoint scenarios. */
@@ -453,6 +458,18 @@ export async function ensureSidecarAmbientDemoNamespaces(
       `(expected ${SIDECAR_AMBIENT_SIDECAR_NS}: istio-injection=enabled, ` +
       `${SIDECAR_AMBIENT_AMBIENT_NS}: istio.io/dataplane-mode=ambient)`
   );
+}
+
+/**
+ * Ambient→sidecar HTTP dest-reporter can stick with source_workload=unknown if HBONE
+ * opens before ztunnel/sidecar have peer metadata (typical right after a fresh Sail
+ * install). Restarting on a warm mesh opens new connections with curl-client labels.
+ */
+export function restartSidecarAmbientDemoWorkloads(): void {
+  for (const ns of [SIDECAR_AMBIENT_SIDECAR_NS, SIDECAR_AMBIENT_AMBIENT_NS]) {
+    kubectlExec(`kubectl rollout restart deployment -n ${ns}`, true);
+    kubectlExec(`kubectl rollout status deployment -n ${ns} --timeout=120s`, true);
+  }
 }
 
 /**
