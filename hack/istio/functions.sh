@@ -57,6 +57,15 @@ reduce_addon_resources() {
   esac
 }
 
+# sail_needs_quay_image_hub_override
+# True when Sail charts for this Istio version still pin digests at registry.istio.io
+# (anonymous pull tokens return 403). Callers should set global.hub/tag to
+# quay.io/sail-dev / ${ISTIO_VERSION} (see install-istio-via-sail.sh).
+sail_needs_quay_image_hub_override() {
+  local minor="${ISTIO_MINOR:-$(echo "${ISTIO_VERSION:-}" | cut -d. -f1-2)}"
+  [[ "${minor}" =~ ^1\.(2[89]|30)$ ]] && [[ "${ISTIO_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+}
+
 # rewrite_registry_istio_images <yaml>
 # Istio 1.28-1.31 bookinfo samples pin images to registry.istio.io, which no longer
 # issues anonymous pull tokens (403). Mirror to quay.io/sail-dev (same hub as the

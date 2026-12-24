@@ -167,6 +167,18 @@ wait_for_remote_istio_pending_secret "${CTX_REMOTE_CLUSTER}" "external-istiod" 6
   --create-service-account=false | \
   kubectl apply -f - --context="${CTX_EXTERNAL_CLUSTER}"
 
+# This CR is applied directly (not via install_istio), so mirror the quay hub
+# override that install-istio-via-sail.sh applies for Istio <=1.30.
+EXTERNAL_ISTIOD_HUB_VALUES=""
+if sail_needs_quay_image_hub_override; then
+  echo "External istiod Sail CR: overriding image hub to quay.io/sail-dev for Istio ${ISTIO_VERSION}"
+  EXTERNAL_ISTIOD_HUB_VALUES=$(cat <<HUBEOF
+      hub: quay.io/sail-dev
+      tag: ${ISTIO_VERSION}
+HUBEOF
+)
+fi
+
 kubectl apply --context "${CTX_EXTERNAL_CLUSTER}" -f - <<EOF
 apiVersion: sailoperator.io/v1
 kind: Istio
@@ -202,6 +214,7 @@ spec:
         CLUSTER_ID: ${REMOTE_CLUSTER_NAME}
         SHARED_MESH_CONFIG: istio
     global:
+${EXTERNAL_ISTIOD_HUB_VALUES}
       caAddress: $EXTERNAL_ISTIOD_ADDR:15012
       istioNamespace: external-istiod
       operatorManageWebhooks: true
