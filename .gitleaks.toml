@@ -9,4 +9,5 @@
     '''config/testdata/test-ca\.pem''',
     '''hack/istio/multicluster/env\.sh''',
     '''hack/istio/multicluster/setup-keycloak\.sh''',
+    '''handlers/ai_test\.go''',
   ]
