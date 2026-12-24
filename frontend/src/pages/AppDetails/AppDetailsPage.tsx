@@ -30,7 +30,7 @@ import { isPrometheusAvailable, serverConfig } from 'config';
 import { isGVKSupported } from '../../utils/IstioConfigUtils';
 import { getAppLabelName } from 'config/ServerConfig';
 import { PFBadge, PFBadges } from '../../components/Pf/PfBadges';
-import { IstioDashboardsDropdownLoader } from 'components/IstioDashboards/IstioDashboardsDropdown';
+import { IstioObjectDashboardsDropdownLoader } from 'components/IstioDashboards/IstioDashboardsDropdown';
 import { hasIstioExternalDashboards } from 'utils/IstioDashboardUtils';
 import { detailPageTitleStyle, detailTitleRowStyle, detailTitleMainStyle } from 'styles/FlexStyles';
 import { clearChatResourceHealth, publishChatResourceHealth } from 'components/ChatBot/resourceHealth';
@@ -145,8 +145,7 @@ class AppDetails extends React.Component<AppDetailsProps, AppDetailsState> {
             className={basicTabStyle}
             actionsToolbar={
               hasIstioExternalDashboards() ? (
-                <IstioDashboardsDropdownLoader
-                  kind="app"
+                <IstioObjectDashboardsDropdownLoader
                   namespace={this.props.appId.namespace}
                   object={this.props.appId.app}
                   objectType={MetricsObjectTypes.APP}

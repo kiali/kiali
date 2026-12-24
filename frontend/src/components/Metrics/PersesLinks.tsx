@@ -15,6 +15,37 @@ type Props = {
   version?: string;
 };
 
+const buildObjectPersesUrl = (baseUrl: string, link: ExternalLink, props: Props): string | undefined => {
+  const first = baseUrl.includes('?') ? '&' : '?';
+  const nsvar = link.variables.namespace ? `&${link.variables.namespace}=${props.namespace}` : '';
+  const dsvar = link.variables.datasource && props.project ? `&${link.variables.datasource}=${props.project}` : '';
+  const vervar = link.variables.version && props.version ? `&${link.variables.version}=${props.version}` : '';
+
+  switch (props.objectType) {
+    case MetricsObjectTypes.SERVICE: {
+      if (link.variables.service) {
+        const fullServiceName = `${props.object}.${props.namespace}.svc.cluster.local`;
+        return `${baseUrl}${first}${link.variables.service}=${fullServiceName}${nsvar}${dsvar}${vervar}`;
+      }
+      break;
+    }
+    case MetricsObjectTypes.WORKLOAD:
+      if (link.variables.workload) {
+        return `${baseUrl}${first}${link.variables.workload}=${props.object}${nsvar}${dsvar}${vervar}`;
+      }
+      break;
+    case MetricsObjectTypes.APP:
+      if (link.variables.app) {
+        return `${baseUrl}${first}${link.variables.app}=${props.object}${nsvar}${dsvar}${vervar}`;
+      }
+      break;
+    default:
+      break;
+  }
+
+  return undefined;
+};
+
 export const buildPersesLinks = (props: Props): [string, string][] => {
   const links: [string, string][] = [];
   props.links.forEach(d => {
@@ -27,66 +58,9 @@ export const buildPersesLinks = (props: Props): [string, string][] => {
       return;
     }
     if (MetricsObjectTypes.ZTUNNEL !== props.objectType || d.name !== ISTIO_ZTUNNEL_DASHBOARD) {
-      // Check if this is OpenShift format
-      const isOpenShiftFormat = d.url.includes('/monitoring/v2/dashboards/view');
-
-      if (isOpenShiftFormat) {
-        // For OpenShift format, we need to add the specific object variables
-        let openShiftUrl = d.url;
-        // Add object-specific variables for OpenShift
-        switch (props.objectType) {
-          case MetricsObjectTypes.SERVICE:
-            if (d.variables.service) {
-              const fullServiceName = `${props.object}.${props.namespace}.svc.cluster.local`;
-              openShiftUrl += `&${d.variables.service}=${fullServiceName}`;
-              links.push([d.name, openShiftUrl]);
-            }
-            break;
-          case MetricsObjectTypes.WORKLOAD:
-            if (d.variables.workload) {
-              openShiftUrl += `&${d.variables.workload}=${props.object}`;
-              links.push([d.name, openShiftUrl]);
-            }
-            break;
-          case MetricsObjectTypes.APP:
-            if (d.variables.app) {
-              openShiftUrl += `&${d.variables.app}=${props.object}`;
-              links.push([d.name, openShiftUrl]);
-            }
-            break;
-          default:
-            break;
-        }
-      } else {
-        // For standard Perses format, build the URL with variables
-        const first = d.url.includes('?') ? '&' : '?';
-        const nsvar = d.variables.namespace ? `&${d.variables.namespace}=${props.namespace}` : '';
-        const dsvar = d.variables.datasource && props.project ? `&${d.variables.datasource}=${props.project}` : '';
-        const vervar = d.variables.version && props.version ? `&${d.variables.version}=${props.version}` : '';
-        switch (props.objectType) {
-          case MetricsObjectTypes.SERVICE: {
-            const fullServiceName = `${props.object}.${props.namespace}.svc.cluster.local`;
-            if (d.variables.service) {
-              const url = `${d.url}${first}${d.variables.service}=${fullServiceName}${nsvar}${dsvar}${vervar}`;
-              links.push([d.name, url]);
-            }
-            break;
-          }
-          case MetricsObjectTypes.WORKLOAD:
-            if (d.variables.workload) {
-              const url = `${d.url}${first}${d.variables.workload}=${props.object}${nsvar}${dsvar}${vervar}`;
-              links.push([d.name, url]);
-            }
-            break;
-          case MetricsObjectTypes.APP:
-            if (d.variables.app) {
-              const url = `${d.url}${first}${d.variables.app}=${props.object}${nsvar}${dsvar}${vervar}`;
-              links.push([d.name, url]);
-            }
-            break;
-          default:
-            break;
-        }
+      const builtUrl = buildObjectPersesUrl(d.url, d, props);
+      if (builtUrl) {
+        links.push([d.name, builtUrl]);
       }
     } else {
       if (MetricsObjectTypes.ZTUNNEL === props.objectType && d.name === ISTIO_ZTUNNEL_DASHBOARD) {
