@@ -294,6 +294,8 @@ fi
 if [ -z "$BOOKINFO_YAML" ]; then
   BOOKINFO_YAML="${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo.yaml"
 fi
+# registry.istio.io bookinfo images 403 on anonymous pull (Istio 1.28-1.31 samples)
+BOOKINFO_YAML="$(rewrite_registry_istio_images "${BOOKINFO_YAML}")"
 if [ -z "$GATEWAY_YAML" ]; then
   if [ "${AMBIENT_ENABLED}" == "true" ] || [ "${AGENTGATEWAY_INGRESS}" == "true" ]; then
     GATEWAY_YAML="${ISTIO_DIR}/samples/bookinfo/gateway-api/bookinfo-gateway.yaml"
@@ -399,6 +401,10 @@ if [ "${MONGO_ENABLED}" == "true" ]; then
     MONGO_SERVICE_YAML="${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo-ratings-v2-s390x.yaml"
   fi
 
+  # amd64/arm64: same registry.istio.io anonymous-pull break as main bookinfo.yaml
+  MONGO_DB_YAML="$(rewrite_registry_istio_images "${MONGO_DB_YAML}")"
+  MONGO_SERVICE_YAML="$(rewrite_registry_istio_images "${MONGO_SERVICE_YAML}")"
+
   if [ "${AUTO_INJECTION}" == "true" ]; then
     $CLIENT_EXE apply -n ${NAMESPACE} -f ${MONGO_DB_YAML}
     $CLIENT_EXE apply -n ${NAMESPACE} -f ${MONGO_SERVICE_YAML}
@@ -440,6 +446,10 @@ if [ "${MYSQL_ENABLED}" == "true" ]; then
     sed  "s;registry.istio.io/release.*;quay.io/maistra/examples-bookinfo-ratings-v2:2.0.0-ibm-z;g" ${MYSQL_SERVICE_YAML} > ${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo-ratings-v2-mysql-s390x.yaml
     MYSQL_SERVICE_YAML="${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo-ratings-v2-mysql-s390x.yaml"
   fi
+
+  # amd64/arm64: same registry.istio.io anonymous-pull break as main bookinfo.yaml
+  MYSQL_DB_YAML="$(rewrite_registry_istio_images "${MYSQL_DB_YAML}")"
+  MYSQL_SERVICE_YAML="$(rewrite_registry_istio_images "${MYSQL_SERVICE_YAML}")"
 
   if [ "${AUTO_INJECTION}" == "true" ]; then
     $CLIENT_EXE apply -n ${NAMESPACE} -f ${MYSQL_DB_YAML}
