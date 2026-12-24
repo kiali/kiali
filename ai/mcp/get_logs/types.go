@@ -1,5 +1,7 @@
 package get_logs
 
+import "time"
+
 // LogsResult wraps log output in a JSON object so the MCP structuredContent
 // requirement (must be a JSON object/record) is satisfied.
 // LineCount and RequestedLines give the model explicit signals about how many
@@ -8,6 +10,9 @@ type LogsResult struct {
 	LineCount      int    `json:"line_count"`
 	Logs           string `json:"logs"`
 	RequestedLines int    `json:"requested_lines"`
+	// TruncatedByBytes and TruncationNote tell the model that newer lines were not read.
+	TruncatedByBytes bool   `json:"truncated_by_bytes,omitempty"`
+	TruncationNote   string `json:"truncation_note,omitempty"`
 }
 
 // GetLogsArgs are the supported input parameters. This is echoed back in the response for transparency.
@@ -23,8 +28,11 @@ type GetLogsArgs struct {
 	// Requested is the user-provided name, which can be a Pod name or a Workload name.
 	Requested  string   `json:"requested,omitempty"`
 	Severities []string `json:"severities,omitempty"`
-	TailLines  int      `json:"tail_lines,omitempty"`
-	Workload   string   `json:"workload,omitempty"`
+	// Since and To bound the logs to a time range. Both are nil when no range was requested.
+	Since     *time.Time `json:"since,omitempty"`
+	TailLines int        `json:"tail_lines,omitempty"`
+	To        *time.Time `json:"to,omitempty"`
+	Workload  string     `json:"workload,omitempty"`
 }
 
 type GetLogsResponse struct {
