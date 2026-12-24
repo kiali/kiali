@@ -362,6 +362,11 @@ export async function prepareBookinfoWaypointsMulticluster(
   await waitForHealthyWaypoint(request, namespace, 'waypoint', 600_000, 'west');
   await waitForBookinfoWaypointGraphTraffic(request, 'waypoint', namespace);
   await waitForWaypointInGraphClusters(request, namespace, ['east', 'west']);
+  // Same conditional as single-cluster waypoint Setup: Istio 1.30 (and some other
+  // versions) attribute ambient spans to waypoint.<ns> in Jaeger. Without
+  // use_waypoint_name, workload trace queries (e.g. reviews-v1) return empty.
+  await waitForWorkloadTraces(request, namespace, 'bookinfo-gateway-istio');
+  await enableUseWaypointNameIfNeeded(request, namespace);
 }
 
 /** Background readiness used by bookinfo waypoint scenarios. */
