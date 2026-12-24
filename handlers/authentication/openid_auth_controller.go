@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -38,6 +39,17 @@ import (
 // retrievals are served from this cached value rather than doing another request to the
 // metadata endpoint of the OpenId server.
 var cachedOpenIdMetadata atomic.Pointer[openIdMetadata]
+
+// allowedIdTokenSignatureAlgorithms is the set of JOSE algorithms Kiali accepts on the
+// alg header claim of the id_token issued by the OpenId server. RS256 is the OIDC-spec
+// default; the post-quantum ML-DSA algorithms are accepted so that logins keep working
+// when the provider signs id_tokens with ML-DSA (OSSM-17295).
+var allowedIdTokenSignatureAlgorithms = []jose.SignatureAlgorithm{
+	jose.RS256,
+	jose.MLDSA44,
+	jose.MLDSA65,
+	jose.MLDSA87,
+}
 
 // cachedOpenIdKeySet stores the public key sets used for verification of the received
 // id_tokens from the OpenId server. Its purpose is to prevent repeated queries to the JWKS
@@ -1594,9 +1606,16 @@ func validateOpenIdTokenInHouse(openIdParams *openidFlowHelper) error {
 		return fmt.Errorf("the OpenId token has unexpected number of headers [%d]", len(openIdParams.ParsedIdToken.Headers))
 	}
 
-	// Currently, we only support tokens with an RSA signature with SHA-256, which is the default in the OIDC spec
-	if openIdParams.ParsedIdToken.Headers[0].Algorithm != "RS256" {
-		return fmt.Errorf("the OpenId token has unexpected alg header claim; got alg = '%s'", openIdParams.ParsedIdToken.Headers[0].Algorithm)
+	// Check the alg header claim against the algorithms Kiali is willing to verify.
+	// RS256 is the default in the OIDC spec; the post-quantum ML-DSA algorithms are
+	// accepted so that logins keep working when the OpenId provider moves to ML-DSA
+	// signed id_tokens (see OSSM-17295). This check is defense in depth: the actual
+	// authentication happens later, when the signature is verified against the key
+	// resolved from the provider's JWKS by the kid header claim, and jws.Verify
+	// refuses both unknown algorithms and mismatched key types.
+	idTokenAlg := openIdParams.ParsedIdToken.Headers[0].Algorithm
+	if !slices.Contains(allowedIdTokenSignatureAlgorithms, jose.SignatureAlgorithm(idTokenAlg)) {
+		return fmt.Errorf("the OpenId token has unexpected alg header claim; got alg=[%s]", idTokenAlg)
 	}
 
 	// Check iat (issued at) claim
