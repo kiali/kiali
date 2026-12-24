@@ -461,6 +461,18 @@ export async function ensureSidecarAmbientDemoNamespaces(
 }
 
 /**
+ * Ambient→sidecar HTTP dest-reporter can stick with source_workload=unknown if HBONE
+ * opens before ztunnel/sidecar have peer metadata (typical right after a fresh Sail
+ * install). Restarting on a warm mesh opens new connections with curl-client labels.
+ */
+export function restartSidecarAmbientDemoWorkloads(): void {
+  for (const ns of [SIDECAR_AMBIENT_SIDECAR_NS, SIDECAR_AMBIENT_AMBIENT_NS]) {
+    kubectlExec(`kubectl rollout restart deployment -n ${ns}`, true);
+    kubectlExec(`kubectl rollout status deployment -n ${ns} --timeout=120s`, true);
+  }
+}
+
+/**
  * Wait until test-ambient + test-sidecar graph has enough HTTP and total edges
  * (sidecar↔ambient traffic scenarios).
  */

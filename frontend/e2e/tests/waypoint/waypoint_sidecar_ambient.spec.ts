@@ -1,7 +1,7 @@
 import { test } from '../../fixtures/kialiFixtures';
 import {
   ensureSidecarAmbientDemoNamespaces,
-  prepareBookinfoWaypoint,
+  restartSidecarAmbientDemoWorkloads,
   restoreSidecarAmbientDemoNamespaces,
   waitForSidecarAmbientGraphTraffic
 } from '../../utils/waypointHelpers';
@@ -14,8 +14,10 @@ test.describe('Waypoint sidecar ambient', () => {
     test.setTimeout(900_000);
     // Serial retries re-run this group after "Add to Ambient" may have left ambient labels on
     // test-sidecar; restore install defaults before read-only graph/config assertions.
+    // Do not call prepareBookinfoWaypoint — these scenarios only need test-ambient/test-sidecar
+    // traffic (bookinfo ztunnel readiness is covered by waypoint-setup / waypoint.spec).
     await ensureSidecarAmbientDemoNamespaces(request);
-    await prepareBookinfoWaypoint(request);
+    restartSidecarAmbientDemoWorkloads();
     await waitForSidecarAmbientGraphTraffic(request);
   });
 
