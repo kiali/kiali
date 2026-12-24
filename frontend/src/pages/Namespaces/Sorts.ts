@@ -55,19 +55,18 @@ export const sortFields: SortField<NamespaceInfo>[] = [
       const getWorstStatusPriority = (ns: NamespaceInfo): number => {
         // Namespaces page: check all three status types and get worst across all
         if (ns.statusApp || ns.statusService || ns.statusWorkload) {
-          let worstPriority = 6;
+          let worstPriority = 5;
           [ns.statusApp, ns.statusService, ns.statusWorkload].forEach(status => {
             if (status) {
               if ((status.inError?.length ?? 0) > 0 && worstPriority > 1) worstPriority = 1;
               else if ((status.inWarning?.length ?? 0) > 0 && worstPriority > 2) worstPriority = 2;
-              else if ((status.inNotReady?.length ?? 0) > 0 && worstPriority > 3) worstPriority = 3;
-              else if ((status.inSuccess?.length ?? 0) > 0 && worstPriority > 4) worstPriority = 4;
-              else if ((status.notAvailable?.length ?? 0) > 0 && worstPriority > 5) worstPriority = 5;
+              else if ((status.inSuccess?.length ?? 0) > 0 && worstPriority > 3) worstPriority = 3;
+              else if ((status.notAvailable?.length ?? 0) > 0 && worstPriority > 4) worstPriority = 4;
             }
           });
           return worstPriority;
         }
-        return 6; // No status
+        return 5; // No status
       };
 
       // Helper function to get total error count

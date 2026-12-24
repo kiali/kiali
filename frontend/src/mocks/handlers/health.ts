@@ -1,123 +1,14 @@
 import { http, HttpResponse } from 'msw/http';
-import { getScenarioConfig, getItemHealthStatus, getAllNamespaces } from '../scenarios';
-
-// Map mock health status to backend status string
-const toBackendStatus = (healthStatus: 'healthy' | 'degraded' | 'unhealthy' | 'notready'): string => {
-  switch (healthStatus) {
-    case 'unhealthy':
-      return 'Failure';
-    case 'degraded':
-      return 'Degraded';
-    case 'notready':
-      return 'Not Ready';
-    default:
-      return 'Healthy';
-  }
-};
-
-// Create health status based on scenario
-const createHealthyStatus = (workloadName?: string, namespace?: string, cluster?: string): Record<string, unknown> => {
-  const healthStatus = workloadName ? getItemHealthStatus(workloadName, namespace, cluster) : 'healthy';
-  const errorRate = getScenarioConfig().errorRate;
-
-  // Calculate HTTP response distribution based on health
-  let http200 = 100;
-  let http500 = 0;
-  let http503 = 0;
-
-  if (healthStatus === 'unhealthy') {
-    http200 = 100 - errorRate - 10;
-    http500 = errorRate;
-    http503 = 10;
-  } else if (healthStatus === 'degraded') {
-    http200 = 100 - Math.floor(errorRate / 2) - 5;
-    http500 = Math.floor(errorRate / 2);
-    http503 = 5;
-  }
-
-  const httpResponses: Record<string, number> = { '200': http200 };
-  if (http500 > 0) httpResponses['500'] = http500;
-  if (http503 > 0) httpResponses['503'] = http503;
-
-  // Not ready status means workload is scaled down (desiredReplicas = 0)
-  const isNotReady = healthStatus === 'notready';
-  const isUnhealthy = healthStatus === 'unhealthy';
-
-  return {
-    requests: {
-      inbound: { http: httpResponses },
-      outbound: { http: httpResponses },
-      healthAnnotations: {}
-    },
-    workloadStatuses: workloadName
-      ? [
-          {
-            name: workloadName,
-            desiredReplicas: isNotReady ? 0 : 1,
-            currentReplicas: isNotReady ? 0 : 1,
-            availableReplicas: isNotReady || isUnhealthy ? 0 : 1,
-            syncedProxies: isNotReady || isUnhealthy ? 0 : 1
-          }
-        ]
-      : [],
-    // Backend-calculated status - this is what Health.getStatus() uses
-    status: {
-      status: toBackendStatus(healthStatus),
-      errorRatio: healthStatus === 'unhealthy' ? errorRate : healthStatus === 'degraded' ? errorRate / 2 : 0
-    }
-  };
-};
-
-const createWorkloadHealthStatus = (
-  workloadName: string,
-  namespace?: string,
-  cluster?: string
-): Record<string, unknown> => {
-  const healthStatus = getItemHealthStatus(workloadName, namespace, cluster);
-  const errorRate = getScenarioConfig().errorRate;
-
-  let http200 = 100;
-  let http500 = 0;
-  let http503 = 0;
-
-  if (healthStatus === 'unhealthy') {
-    http200 = 100 - errorRate - 10;
-    http500 = errorRate;
-    http503 = 10;
-  } else if (healthStatus === 'degraded') {
-    http200 = 100 - Math.floor(errorRate / 2) - 5;
-    http500 = Math.floor(errorRate / 2);
-    http503 = 5;
-  }
-
-  const httpResponses: Record<string, number> = { '200': http200 };
-  if (http500 > 0) httpResponses['500'] = http500;
-  if (http503 > 0) httpResponses['503'] = http503;
-
-  // Not ready status means workload is scaled down (desiredReplicas = 0)
-  const isNotReady = healthStatus === 'notready';
-  const isUnhealthy = healthStatus === 'unhealthy';
-
-  return {
-    workloadStatus: {
-      name: workloadName,
-      desiredReplicas: isNotReady ? 0 : 1,
-      currentReplicas: isNotReady ? 0 : 1,
-      availableReplicas: isNotReady || isUnhealthy ? 0 : 1,
-      syncedProxies: isNotReady || isUnhealthy ? 0 : 1
-    },
-    requests: {
-      inbound: { http: httpResponses },
-      outbound: { http: httpResponses },
-      healthAnnotations: {}
-    },
-    // Backend-calculated status - this is what Health.getStatus() uses
-    status: {
-      status: toBackendStatus(healthStatus),
-      errorRatio: healthStatus === 'unhealthy' ? errorRate : healthStatus === 'degraded' ? errorRate / 2 : 0
-    }
-  };
-};
+import type { NamespaceStatus } from '../../types/NamespaceInfo';
+import { getItemHealthStatus, getAllNamespaces } from '../scenarios';
+import type { MockAppHealth, MockRequestHealth, MockWorkloadHealth } from './utils';
+import {
+  createMockAppHealth,
+  createMockRequestHealth,
+  createMockWorkloadHealth,
+  scaledToZeroAppDefinitions,
+  scaledToZeroWorkloadDefinitions
+} from './utils';
 
 // App/Service/Workload definitions per namespace
 // Note: empty-ns-* namespaces intentionally have no definitions to show as NA/unknown health
@@ -129,11 +20,7 @@ const appDefinitions: Record<string, string[]> = {
   delta: ['delta-api', 'delta-worker'],
   epsilon: ['epsilon-api', 'epsilon-db'],
   gamma: ['gamma-frontend', 'gamma-backend'],
-  // idle-ns-* namespaces have workloads scaled to 0 (not ready status)
-  'idle-ns-1': ['idle-api-1', 'idle-worker-1'],
-  'idle-ns-2': ['idle-api-2', 'idle-worker-2'],
-  'idle-ns-3': ['idle-api-3', 'idle-worker-3'],
-  'idle-ns-4': ['idle-api-4', 'idle-worker-4'],
+  ...scaledToZeroAppDefinitions,
   'istio-system': ['istiod', 'istio-ingressgateway'],
   kappa: ['kappa-api', 'kappa-worker'],
   lambda: ['lambda-api', 'lambda-db'],
@@ -179,23 +66,7 @@ const workloadDefinitions: Record<string, Array<{ app: string; name: string }>> 
     { name: 'gamma-frontend-v1', app: 'gamma-frontend' },
     { name: 'gamma-backend-v1', app: 'gamma-backend' }
   ],
-  // idle-ns-* namespaces have workloads scaled to 0 (not ready status)
-  'idle-ns-1': [
-    { name: 'idle-api-1-v1', app: 'idle-api-1' },
-    { name: 'idle-worker-1-v1', app: 'idle-worker-1' }
-  ],
-  'idle-ns-2': [
-    { name: 'idle-api-2-v1', app: 'idle-api-2' },
-    { name: 'idle-worker-2-v1', app: 'idle-worker-2' }
-  ],
-  'idle-ns-3': [
-    { name: 'idle-api-3-v1', app: 'idle-api-3' },
-    { name: 'idle-worker-3-v1', app: 'idle-worker-3' }
-  ],
-  'idle-ns-4': [
-    { name: 'idle-api-4-v1', app: 'idle-api-4' },
-    { name: 'idle-worker-4-v1', app: 'idle-worker-4' }
-  ],
+  ...scaledToZeroWorkloadDefinitions,
   'istio-system': [
     { name: 'istiod', app: 'istiod' },
     { name: 'istio-ingressgateway', app: 'istio-ingressgateway' }
@@ -236,48 +107,84 @@ const workloadDefinitions: Record<string, Array<{ app: string; name: string }>> 
   ]
 };
 
+const summarizeHealth = (healthByName: Record<string, MockRequestHealth>): NamespaceStatus => {
+  const summary: NamespaceStatus = { inError: [], inNotReady: [], inSuccess: [], inWarning: [], notAvailable: [] };
+  const buckets = { Failure: summary.inError, Degraded: summary.inWarning, Healthy: summary.inSuccess };
+  Object.entries(healthByName).forEach(([name, health]) => {
+    buckets[health.status.status].push(name);
+  });
+  return summary;
+};
+
+type NamespaceHealthSummary = {
+  statusApp: NamespaceStatus;
+  statusService: NamespaceStatus;
+  statusWorkload: NamespaceStatus;
+  worstStatus: MockRequestHealth['status']['status'] | 'NA';
+};
+
+const getWorstStatus = (summaries: NamespaceStatus[]): NamespaceHealthSummary['worstStatus'] => {
+  if (summaries.some(summary => summary.inError.length > 0)) return 'Failure';
+  if (summaries.some(summary => summary.inWarning.length > 0)) return 'Degraded';
+  if (summaries.some(summary => summary.inSuccess.length > 0)) return 'Healthy';
+  return 'NA';
+};
+
+type ClustersHealth = {
+  namespaceAppHealth: Record<string, Record<string, MockAppHealth>>;
+  namespaceHealth: Record<string, NamespaceHealthSummary>;
+  namespaceServiceHealth: Record<string, Record<string, MockRequestHealth>>;
+  namespaceWorkloadHealth: Record<string, Record<string, MockWorkloadHealth>>;
+};
+
 // Generate health data dynamically based on scenario
 // When clusterName is provided, only returns health for namespaces in that cluster
 // Keys are namespace names (e.g., "bookinfo") - the API returns health keyed by namespace name
-const generateClustersHealth = (clusterName?: string): Record<string, unknown> => {
+const generateClustersHealth = (clusterName?: string): ClustersHealth => {
   const allNamespaces = getAllNamespaces();
-  const namespaceAppHealth: Record<string, Record<string, unknown>> = {};
-  const namespaceServiceHealth: Record<string, Record<string, unknown>> = {};
-  const namespaceWorkloadHealth: Record<string, Record<string, unknown>> = {};
+  const namespaceAppHealth: ClustersHealth['namespaceAppHealth'] = {};
+  const namespaceServiceHealth: ClustersHealth['namespaceServiceHealth'] = {};
+  const namespaceWorkloadHealth: ClustersHealth['namespaceWorkloadHealth'] = {};
+  const namespaceHealth: ClustersHealth['namespaceHealth'] = {};
 
-  // Filter by cluster if specified
   const filteredNamespaces = clusterName ? allNamespaces.filter(ns => ns.cluster === clusterName) : allNamespaces;
 
-  filteredNamespaces.forEach(ns => {
-    // Use just namespace name as key - the API returns health keyed by namespace name
-    const key = ns.name;
+  filteredNamespaces.forEach(({ name, cluster }) => {
+    const apps = appDefinitions[name] ?? [];
+    const workloads = workloadDefinitions[name] ?? [];
 
-    // Generate app health
-    const apps = appDefinitions[ns.name] || [];
-    namespaceAppHealth[key] = {};
-    apps.forEach(appName => {
-      namespaceAppHealth[key][appName] = createHealthyStatus(`${appName}-v1`, ns.name, ns.cluster);
-    });
+    const appHealth = Object.fromEntries(
+      apps.map(app => {
+        const workload = `${app}-v1`;
+        return [app, createMockAppHealth(workload, getItemHealthStatus(workload, name, cluster))];
+      })
+    );
+    const serviceHealth = Object.fromEntries(
+      apps.map(service => [service, createMockRequestHealth(getItemHealthStatus(service, name, cluster))])
+    );
+    const workloadHealth = Object.fromEntries(
+      workloads.map(({ name: workload }) => [
+        workload,
+        createMockWorkloadHealth(workload, getItemHealthStatus(workload, name, cluster))
+      ])
+    );
 
-    // Generate service health
-    namespaceServiceHealth[key] = {};
-    apps.forEach(appName => {
-      namespaceServiceHealth[key][appName] = createHealthyStatus(undefined, ns.name, ns.cluster);
-    });
+    namespaceAppHealth[name] = appHealth;
+    namespaceServiceHealth[name] = serviceHealth;
+    namespaceWorkloadHealth[name] = workloadHealth;
 
-    // Generate workload health
-    const workloads = workloadDefinitions[ns.name] || [];
-    namespaceWorkloadHealth[key] = {};
-    workloads.forEach(wl => {
-      namespaceWorkloadHealth[key][wl.name] = createWorkloadHealthStatus(wl.name, ns.name, ns.cluster);
-    });
+    const statusApp = summarizeHealth(appHealth);
+    const statusService = summarizeHealth(serviceHealth);
+    const statusWorkload = summarizeHealth(workloadHealth);
+    namespaceHealth[name] = {
+      statusApp,
+      statusService,
+      statusWorkload,
+      worstStatus: getWorstStatus([statusApp, statusService, statusWorkload])
+    };
   });
 
-  return {
-    namespaceAppHealth,
-    namespaceServiceHealth,
-    namespaceWorkloadHealth
-  };
+  return { namespaceAppHealth, namespaceServiceHealth, namespaceWorkloadHealth, namespaceHealth };
 };
 
 // Get health for specific namespaces, optionally filtered by cluster
@@ -288,11 +195,7 @@ const getHealthForNamespaces = (
   clusterName?: string
 ): Record<string, unknown> => {
   const nsList = namespaces.split(',').map(ns => ns.trim());
-  const clustersHealth = generateClustersHealth(clusterName) as {
-    namespaceAppHealth: Record<string, Record<string, unknown>>;
-    namespaceServiceHealth: Record<string, Record<string, unknown>>;
-    namespaceWorkloadHealth: Record<string, Record<string, unknown>>;
-  };
+  const clustersHealth = generateClustersHealth(clusterName);
   const healthMap = {
     app: clustersHealth.namespaceAppHealth,
     service: clustersHealth.namespaceServiceHealth,
@@ -340,19 +243,22 @@ export const healthHandlers = [
   // App health
   http.get('*/api/namespaces/:namespace/apps/:app/health', ({ params }) => {
     const { namespace, app } = params;
-    return HttpResponse.json(createHealthyStatus(`${app}-v1`, namespace as string));
+    const workload = `${app}-v1`;
+    return HttpResponse.json(createMockAppHealth(workload, getItemHealthStatus(workload, namespace as string)));
   }),
 
   // Service health
   http.get('*/api/namespaces/:namespace/services/:service/health', ({ params }) => {
-    const { namespace } = params;
-    return HttpResponse.json(createHealthyStatus(undefined, namespace as string));
+    const { namespace, service } = params;
+    return HttpResponse.json(createMockRequestHealth(getItemHealthStatus(service as string, namespace as string)));
   }),
 
   // Workload health
   http.get('*/api/namespaces/:namespace/workloads/:workload/health', ({ params }) => {
     const { namespace, workload } = params;
-    return HttpResponse.json(createWorkloadHealthStatus(workload as string, namespace as string));
+    return HttpResponse.json(
+      createMockWorkloadHealth(workload as string, getItemHealthStatus(workload as string, namespace as string))
+    );
   }),
 
   // TLS endpoints

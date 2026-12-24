@@ -92,6 +92,7 @@ export const workloadHandlers = [
         }
       };
 
+      const replicas = found.health.workloadStatus.currentReplicas;
       const istioContainers = found.isZtunnel ? [] : [{ name: 'istio-proxy', image: 'docker.io/istio/proxyv2:1.20.0' }];
       const istioInitContainers = found.isZtunnel
         ? []
@@ -106,28 +107,31 @@ export const workloadHandlers = [
         resourceVersion: '12345',
         type: found.isZtunnel ? 'DaemonSet' : 'Deployment',
         istioInjectionAnnotation: !found.isZtunnel,
-        podCount: found.isZtunnel ? 3 : 1,
+        podCount: found.isZtunnel ? 3 : replicas,
         annotations: {},
         healthAnnotations: {},
         additionalDetails: [],
         serviceAccountNames: [`${found.labels.app}-service-account`],
-        pods: [
-          {
-            name: `${workload}-abc123`,
-            labels: found.labels,
-            createdAt: new Date().toISOString(),
-            createdBy: [{ name: workload as string, kind: found.isZtunnel ? 'DaemonSet' : 'Deployment' }],
-            istioContainers,
-            istioInitContainers,
-            status: 'Running',
-            statusMessage: '',
-            statusReason: '',
-            appLabel: true,
-            versionLabel: true,
-            containers: [{ name: found.labels.app, image: `${found.labels.app}:1.0` }],
-            serviceAccountName: `${found.labels.app}-service-account`
-          }
-        ],
+        pods:
+          replicas === 0
+            ? []
+            : [
+                {
+                  name: `${workload}-abc123`,
+                  labels: found.labels,
+                  createdAt: new Date().toISOString(),
+                  createdBy: [{ name: workload as string, kind: found.isZtunnel ? 'DaemonSet' : 'Deployment' }],
+                  istioContainers,
+                  istioInitContainers,
+                  status: 'Running',
+                  statusMessage: '',
+                  statusReason: '',
+                  appLabel: true,
+                  versionLabel: true,
+                  containers: [{ name: found.labels.app, image: `${found.labels.app}:1.0` }],
+                  serviceAccountName: `${found.labels.app}-service-account`
+                }
+              ],
         services: [createMockServiceListItem(found.labels.app, namespace as string)],
         runtimes,
         validations: workloadValidations,

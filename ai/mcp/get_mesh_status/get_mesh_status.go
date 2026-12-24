@@ -465,13 +465,11 @@ func computeHealthFromWorkloads(wlHealth models.NamespaceWorkloadHealth) string 
 
 func evaluateWorkloadStatus(wl *models.WorkloadHealth) string {
 	status := "HEALTHY"
-	if wl.WorkloadStatus != nil {
-		ws := wl.WorkloadStatus
-		if ws.DesiredReplicas == 0 {
-			status = "NOT_READY"
-		} else if ws.AvailableReplicas == 0 {
+	if ws := wl.WorkloadStatus; ws != nil && ws.DesiredReplicas != 0 {
+		if ws.AvailableReplicas == 0 {
 			return "UNHEALTHY"
-		} else if ws.AvailableReplicas < ws.DesiredReplicas {
+		}
+		if ws.AvailableReplicas < ws.DesiredReplicas {
 			status = "DEGRADED"
 		}
 	}
@@ -482,7 +480,6 @@ func evaluateAppStatus(app *models.AppHealth) string {
 	workloadStatus := "HEALTHY"
 	for _, ws := range app.WorkloadStatuses {
 		if ws.DesiredReplicas == 0 {
-			workloadStatus = mergeStatus(workloadStatus, "NOT_READY")
 			continue
 		}
 		if ws.AvailableReplicas == 0 {

@@ -23,7 +23,7 @@ import { buildReporter } from 'types/MetricsOptions';
 import { computePrometheusRateParams } from 'services/Prometheus';
 import type { ApiError } from 'types/Api';
 import type { Health } from 'types/Health';
-import { DEGRADED, FAILURE, HEALTHY, NOT_READY } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY } from 'types/Health';
 import type { TLSStatus } from 'types/TLSStatus';
 import { nsWideMTLSStatus } from 'types/TLSStatus';
 import type { ControlPlaneMetricsMap } from 'types/Metrics';
@@ -402,8 +402,6 @@ export class TargetPanelControlPlane extends React.Component<
             nsStatus.inWarning.push(item);
           } else if (status === HEALTHY) {
             nsStatus.inSuccess.push(item);
-          } else if (status === NOT_READY) {
-            nsStatus.inNotReady.push(item);
           } else {
             nsStatus.notAvailable.push(item);
           }

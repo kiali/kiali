@@ -24,8 +24,36 @@ describe('Health', () => {
     expect(H.ratioCheck(3, 3, 3, 3)).toEqual(H.HEALTHY);
   });
   it('should check ratio with no item', () => {
-    expect(H.ratioCheck(0, 0, 0, 0)).toEqual(H.NOT_READY);
+    expect(H.ratioCheck(0, 0, 0, 0)).toEqual(H.HEALTHY);
   });
+  it('labels scaled-to-zero apps and workloads as healthy', () => {
+    const workloadStatus: H.WorkloadStatus = {
+      availableReplicas: 0,
+      currentReplicas: 0,
+      desiredReplicas: 0,
+      name: 'idle-worker',
+      syncedProxies: -1
+    };
+    const ctx = { rateInterval: 60 };
+    const status = { status: 'Healthy' };
+    const app = H.AppHealth.fromJson('test', 'worker', { workloadStatuses: [workloadStatus], status }, ctx);
+    const workload = H.WorkloadHealth.fromJson('test', 'idle-worker', { workloadStatus, status }, ctx);
+    const unhealthy = H.WorkloadHealth.fromJson(
+      'test',
+      'idle-worker',
+      { workloadStatus, status: { status: 'Failure' } },
+      ctx
+    );
+
+    expect(app.getStatus()).toBe(H.HEALTHY);
+    expect(H.getHealthStatusLabel(app)).toBe('Scaled to 0');
+    expect(workload.getStatus()).toBe(H.HEALTHY);
+    expect(H.getHealthStatusLabel(workload)).toBe('Scaled to 0');
+    expect(H.getHealthStatusLabel(unhealthy)).toBe('Failure');
+    const replicaItem = unhealthy.getWorkloadStatus()?.children?.[0];
+    expect(replicaItem && H.formatHealthSubItemText(replicaItem)).toBe('idle-worker: Scaled to 0');
+  });
+
   it('should check ratio pending Pods', () => {
     // 3 Pods with problems
     expect(H.ratioCheck(3, 6, 3, 3)).toEqual(H.FAILURE);

@@ -1,21 +1,9 @@
 import { http, HttpResponse } from 'msw/http';
 import { delay } from 'msw/utils/delay';
 import type { Namespace } from '../../types/Namespace';
-import {
-  getAllNamespaces,
-  getNamespaceHealthStatus,
-  getResponseDelay,
-  shouldApiReturnEmpty,
-  shouldApiTimeout
-} from '../scenarios';
+import { getAllNamespaces, getResponseDelay, shouldApiReturnEmpty, shouldApiTimeout } from '../scenarios';
 
-// Extended namespace type for mock with health status
-interface MockNamespace extends Namespace {
-  healthStatus?: 'healthy' | 'degraded' | 'unhealthy' | 'notready';
-}
-
-// Generate namespaces based on scenario
-const generateNamespaces = (): MockNamespace[] => {
+const getMockNamespaces = (): Namespace[] => {
   const namespaces = getAllNamespaces();
 
   return namespaces.map(ns => {
@@ -34,14 +22,10 @@ const generateNamespaces = (): MockNamespace[] => {
       cluster: ns.cluster,
       isAmbient: ns.isAmbient,
       isControlPlane: ns.name === 'istio-system',
-      labels,
-      // Add health status from scenario config
-      healthStatus: getNamespaceHealthStatus(ns.name)
+      labels
     };
   });
 };
-
-const getMockNamespaces = (): MockNamespace[] => generateNamespaces();
 
 export const namespaceHandlers = [
   // Get all namespaces

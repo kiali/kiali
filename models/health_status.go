@@ -7,6 +7,8 @@ const (
 	HealthStatusHealthy  HealthStatus = "Healthy"
 	HealthStatusDegraded HealthStatus = "Degraded"
 	HealthStatusFailure  HealthStatus = "Failure"
+
+	// HealthStatusNotReady is retained for historical health samples and older health responses.
 	HealthStatusNotReady HealthStatus = "Not Ready"
 	HealthStatusNA       HealthStatus = "NA"
 )
@@ -47,9 +49,8 @@ func WorkloadStatusHealth(ws *WorkloadStatus) HealthStatus {
 	available := ws.AvailableReplicas
 	synced := ws.SyncedProxies
 
-	// NOT READY: User has scaled down a workload
 	if desired == 0 {
-		return HealthStatusNotReady
+		return HealthStatusHealthy
 	}
 
 	// DEGRADED: Has available pods but less than desired

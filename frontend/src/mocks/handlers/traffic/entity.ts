@@ -1,5 +1,7 @@
 // Entity-specific graph generators (app, service, workload)
 import { createAppHealthData, createServiceHealthData } from './common';
+import { getItemHealthStatus } from '../../scenarios';
+import { createMockWorkloadHealth } from '../utils';
 
 interface GraphData {
   duration: number;
@@ -27,7 +29,7 @@ export const generateAppGraph = (clusterName: string, namespace: string, appName
             // Note: Don't set 'workload' field here - MiniGraphCard uses it to determine node type
             // and would incorrectly navigate to workload detail instead of staying on app detail
             traffic: [{ protocol: 'http', rates: { httpIn: '10.00', httpOut: '8.00' } }],
-            healthData: createAppHealthData(`${appName}-v1`, namespace)
+            healthData: createAppHealthData(`${appName}-v1`, namespace, clusterName)
           }
         },
         // Inbound: istio-ingressgateway
@@ -203,20 +205,10 @@ export const generateWorkloadGraph = (clusterName: string, namespace: string, wo
             app: workloadName.replace(/-v\d+$/, ''),
             version: workloadName.match(/-v(\d+)$/)?.[1] ? `v${workloadName.match(/-v(\d+)$/)?.[1]}` : 'v1',
             traffic: [{ protocol: 'http', rates: { httpIn: '10.00', httpOut: '8.00' } }],
-            healthData: {
-              workloadStatus: {
-                name: workloadName,
-                desiredReplicas: 1,
-                currentReplicas: 1,
-                availableReplicas: 1,
-                syncedProxies: 1
-              },
-              requests: {
-                inbound: { http: { '200': 100 } },
-                outbound: { http: { '200': 100 } },
-                healthAnnotations: {}
-              }
-            }
+            healthData: createMockWorkloadHealth(
+              workloadName,
+              getItemHealthStatus(workloadName, namespace, clusterName)
+            )
           }
         },
         {
