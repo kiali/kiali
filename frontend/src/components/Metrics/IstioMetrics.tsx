@@ -41,6 +41,9 @@ import type { ApiResponse } from 'types/Api';
 import { isParentKiosk, kioskNavigateAction } from 'components/Kiosk/KioskActions';
 import { TraceSpansLimit } from './TraceSpansLimit';
 import { t } from 'utils/I18nUtils';
+import { IstioObjectDashboardsDropdownLoader } from 'components/IstioDashboards/IstioDashboardsDropdown';
+import { hasIstioExternalDashboards, resolveIstioDashboardKind } from 'utils/IstioDashboardUtils';
+import { isKioskMode } from 'utils/SearchParamUtils';
 
 type MetricsState = {
   dashboard?: DashboardModel;
@@ -336,6 +339,8 @@ class IstioMetricsComponent extends React.Component<Props, MetricsState> {
   };
 
   private renderOptionsBar(): React.ReactNode {
+    const showIstioDashboards =
+      isKioskMode() && resolveIstioDashboardKind(this.props.objectType) !== undefined && hasIstioExternalDashboards();
     const hasHistogramsAverage =
       !this.state.disabledFeatures?.requestSizeAverage ||
       !this.state.disabledFeatures?.responseSizeAverage ||
@@ -349,7 +354,7 @@ class IstioMetricsComponent extends React.Component<Props, MetricsState> {
     return (
       <div className={noShrinkStyle}>
         <Toolbar style={{ padding: 0, marginBottom: '1.25rem' }}>
-          <ToolbarGroup style={{ alignItems: 'center' }}>
+          <ToolbarGroup style={{ alignItems: 'center', flex: 1 }}>
             <ToolbarItem>
               <MetricsSettingsDropdown
                 key={this.props.language}
@@ -394,10 +399,19 @@ class IstioMetricsComponent extends React.Component<Props, MetricsState> {
             </ToolbarItem>
 
             <KioskElement>
-              <ToolbarItem>
+              <ToolbarItem style={showIstioDashboards ? { marginLeft: 'auto' } : undefined}>
                 <TimeDurationIndicator onClick={this.toggleTimeOptionsVisibility} />
               </ToolbarItem>
             </KioskElement>
+            {showIstioDashboards && (
+              <ToolbarItem>
+                <IstioObjectDashboardsDropdownLoader
+                  namespace={this.props.namespace}
+                  object={this.props.object}
+                  objectType={this.props.objectType}
+                />
+              </ToolbarItem>
+            )}
           </ToolbarGroup>
         </Toolbar>
       </div>

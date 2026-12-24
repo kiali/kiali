@@ -6,18 +6,21 @@ import {
   DropdownItem,
   DropdownList,
   MenuToggle,
-  MenuToggleElement
+  type MenuToggleElement
 } from '@patternfly/react-core';
 import { detailTabActionsStyle } from 'styles/FlexStyles';
 import { kialiStyle } from 'styles/StyleUtils';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import type { ExternalLink } from 'types/Dashboards';
 import {
+  hasIstioExternalDashboards,
   istioDashboardViewTitle,
   loadIstioDashboardLinks,
+  resolveIstioDashboardKind,
   type IstioDashboardLoadOptions,
   type IstioDashboardTool
 } from 'utils/IstioDashboardUtils';
+import type { MetricsObjectTypes } from 'types/Metrics';
 import { ReactComponent as GrafanaLogo } from '../../assets/img/mesh/grafana.svg';
 import { ReactComponent as PersesLogo } from '../../assets/img/mesh/perses.svg';
 
@@ -28,6 +31,14 @@ type IstioDashboardsDropdownProps = {
 
 type IstioDashboardsDropdownLoaderProps = IstioDashboardLoadOptions & {
   extra?: React.ReactNode;
+};
+
+type IstioObjectDashboardsDropdownLoaderProps = {
+  extra?: React.ReactNode;
+  isZtunnel?: boolean;
+  namespace: string;
+  object: string;
+  objectType: MetricsObjectTypes;
 };
 
 const logoStyle = kialiStyle({
@@ -103,6 +114,34 @@ export const IstioDashboardsDropdown: React.FC<IstioDashboardsDropdownProps> = (
         <ToolGroup Logo={PersesLogo} links={persesLinks} tool="Perses" />
       </DropdownList>
     </Dropdown>
+  );
+};
+
+/** Service / workload / app (and ztunnel) — derives `kind` from `objectType`. */
+export const IstioObjectDashboardsDropdownLoader: React.FC<IstioObjectDashboardsDropdownLoaderProps> = ({
+  extra,
+  isZtunnel,
+  namespace,
+  object,
+  objectType
+}: IstioObjectDashboardsDropdownLoaderProps) => {
+  const kind = resolveIstioDashboardKind(objectType, { isZtunnel });
+  if (kind === undefined) {
+    return extra != null ? <div className={detailTabActionsStyle}>{extra}</div> : null;
+  }
+
+  if (!hasIstioExternalDashboards() && extra == null) {
+    return null;
+  }
+
+  return (
+    <IstioDashboardsDropdownLoader
+      extra={extra}
+      kind={kind}
+      namespace={namespace}
+      object={object}
+      objectType={objectType}
+    />
   );
 };
 

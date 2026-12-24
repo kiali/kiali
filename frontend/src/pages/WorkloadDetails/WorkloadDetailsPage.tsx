@@ -44,7 +44,7 @@ import { WaypointConfig } from '../../components/Ambient/WaypointConfig';
 import { isGVKSupported } from '../../utils/IstioConfigUtils';
 import { PFBadge, PFBadges } from '../../components/Pf/PfBadges';
 import { detailPageTitleStyle, detailTitleRowStyle, detailTitleMainStyle } from 'styles/FlexStyles';
-import { IstioDashboardsDropdownLoader } from 'components/IstioDashboards/IstioDashboardsDropdown';
+import { IstioObjectDashboardsDropdownLoader } from 'components/IstioDashboards/IstioDashboardsDropdown';
 import { hasIstioExternalDashboards } from 'utils/IstioDashboardUtils';
 import { clearChatResourceHealth, publishChatResourceHealth } from 'components/ChatBot/resourceHealth';
 import {
@@ -179,9 +179,9 @@ class WorkloadDetailsPageComponent extends React.Component<WorkloadDetailsPagePr
     const mayHaveDashboards = hasIstioExternalDashboards();
     const actionsToolbar =
       this.state.workload && (workloadActions || mayHaveDashboards) ? (
-        <IstioDashboardsDropdownLoader
+        <IstioObjectDashboardsDropdownLoader
           extra={workloadActions}
-          kind={this.state.workload.isZtunnel ? 'ztunnel' : 'workload'}
+          isZtunnel={this.state.workload.isZtunnel}
           namespace={this.props.workloadId.namespace}
           object={this.state.workload.isZtunnel ? 'ztunnel' : this.props.workloadId.workload}
           objectType={this.state.workload.isZtunnel ? MetricsObjectTypes.ZTUNNEL : MetricsObjectTypes.WORKLOAD}

@@ -10,7 +10,7 @@ import type { PersesInfo } from 'types/PersesInfo';
 import { t } from 'utils/I18nUtils';
 import { GrafanaLinks } from 'components/Metrics/GrafanaLinks';
 import { buildPersesLinks } from 'components/Metrics/PersesLinks';
-import type { MetricsObjectTypes } from 'types/Metrics';
+import { MetricsObjectTypes } from 'types/Metrics';
 
 export type IstioDashboardKind = 'app' | 'control-plane' | 'service' | 'workload' | 'ztunnel';
 export type IstioDashboardTool = 'Grafana' | 'Perses';
@@ -60,6 +60,32 @@ const hasExternalService = (serviceName: string): boolean => {
 
 export const hasIstioExternalDashboards = (): boolean => {
   return hasExternalService('grafana') || hasExternalService('perses');
+};
+
+/**
+ * Maps metrics context to load/filter mode. `kind` picks which Istio dashboard templates apply;
+ * `objectType` (passed separately to loaders) drives Grafana/Perses URL variables.
+ */
+export const resolveIstioDashboardKind = (
+  objectType: MetricsObjectTypes,
+  options?: { isZtunnel?: boolean }
+): IstioDashboardKind | undefined => {
+  if (options?.isZtunnel) {
+    return 'ztunnel';
+  }
+
+  switch (objectType) {
+    case MetricsObjectTypes.APP:
+      return 'app';
+    case MetricsObjectTypes.SERVICE:
+      return 'service';
+    case MetricsObjectTypes.WORKLOAD:
+      return 'workload';
+    case MetricsObjectTypes.ZTUNNEL:
+      return 'ztunnel';
+    default:
+      return undefined;
+  }
 };
 
 const controlPlaneDashboardNames = new Set<string>([...ISTIO_DASHBOARDS, ISTIO_ZTUNNEL_DASHBOARD]);

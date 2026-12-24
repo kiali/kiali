@@ -15,7 +15,8 @@ import {
   isSafeHttpUrl,
   istioDashboardViewTitle,
   loadIstioDashboardLinks,
-  resetIstioDashboardInfoCache
+  resetIstioDashboardInfoCache,
+  resolveIstioDashboardKind
 } from '../IstioDashboardUtils';
 import { store } from 'store/ConfigStore';
 import * as API from 'services/Api';
@@ -60,6 +61,18 @@ const serviceLink: ExternalLink = {
 };
 
 describe('IstioDashboardUtils', () => {
+  describe('resolveIstioDashboardKind', () => {
+    it('maps object types used on metrics pages', () => {
+      expect(resolveIstioDashboardKind(MetricsObjectTypes.SERVICE)).toBe('service');
+      expect(resolveIstioDashboardKind(MetricsObjectTypes.WORKLOAD)).toBe('workload');
+      expect(resolveIstioDashboardKind(MetricsObjectTypes.APP)).toBe('app');
+    });
+
+    it('prefers ztunnel kind when isZtunnel is set', () => {
+      expect(resolveIstioDashboardKind(MetricsObjectTypes.WORKLOAD, { isZtunnel: true })).toBe('ztunnel');
+    });
+  });
+
   describe('isSafeHttpUrl', () => {
     it('accepts http and https URLs', () => {
       expect(isSafeHttpUrl('https://grafana.example/d/mesh')).toBe(true);
@@ -211,6 +224,36 @@ describe('IstioDashboardUtils', () => {
       expect(result.grafanaLinks.map(link => link.name)).toEqual([ISTIO_WORKLOAD_DASHBOARD]);
       expect(result.grafanaLinks[0].url).toContain('var-workload=productpage-v1');
       expect(result.grafanaLinks[0].url).toContain('var-namespace=bookinfo');
+    });
+
+    it('builds Perses OpenShift-format workload dashboard URLs with object context', async () => {
+      const openshiftWorkloadLink: ExternalLink = {
+        name: ISTIO_WORKLOAD_DASHBOARD,
+        url: 'https://console.example.com/monitoring/v2/dashboards/view?dashboard=istio-workload-dashboard&project=sail-operator&refresh=0s',
+        variables: {
+          datasource: 'var-datasource',
+          namespace: 'var-namespace',
+          workload: 'var-workload'
+        }
+      };
+      getStateSpy.mockReturnValue(mockStatusState([{ name: 'Perses' }]));
+      persesSpy.mockResolvedValue({
+        status: 200,
+        data: { externalLinks: [openshiftWorkloadLink], project: 'istio', urlFormat: 'openshift' }
+      } as never);
+
+      const result = await loadIstioDashboardLinks({
+        kind: 'workload',
+        namespace: 'bookinfo',
+        object: 'productpage-v1',
+        objectType: MetricsObjectTypes.WORKLOAD
+      });
+
+      expect(result.persesLinks.map(link => link.name)).toEqual([ISTIO_WORKLOAD_DASHBOARD]);
+      expect(result.persesLinks[0].url).toContain('var-workload=productpage-v1');
+      expect(result.persesLinks[0].url).toContain('var-namespace=bookinfo');
+      expect(result.persesLinks[0].url).toContain('var-datasource=istio');
+      expect(result.persesLinks[0].url).toContain('/monitoring/v2/dashboards/view?');
     });
 
     it('builds service dashboard URLs without the mesh dashboard', async () => {
