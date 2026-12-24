@@ -24,7 +24,7 @@ import { TourStop } from 'components/Tour/TourStop';
 import { MeshTourStops } from 'pages/Mesh/MeshHelpTour';
 import type { KialiDispatch } from 'types/Redux';
 import { AutoComplete } from 'utils/AutoComplete';
-import { HEALTHY, NA, NOT_READY } from 'types/Health';
+import { HEALTHY, NA } from 'types/Health';
 import { location, HistoryManager, URLParam } from '../../../app/History';
 import { isValid } from 'utils/Common';
 import type { SelectAnd, SelectExp, SelectOr } from 'helpers/GraphHelpers';
@@ -863,8 +863,7 @@ export class MeshFindComponent extends React.Component<MeshFindProps, MeshFindSt
           selector: isNegation
             ? [
                 { prop: MeshAttr.healthStatus, op: '!=', val: HEALTHY.id },
-                { prop: MeshAttr.healthStatus, op: '!=', val: NA.id },
-                { prop: MeshAttr.healthStatus, op: '!=', val: NOT_READY.id }
+                { prop: MeshAttr.healthStatus, op: '!=', val: NA.id }
               ]
             : { prop: MeshAttr.healthStatus, val: HEALTHY.id }
         };

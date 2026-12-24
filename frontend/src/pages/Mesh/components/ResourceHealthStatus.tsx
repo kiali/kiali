@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { DEGRADED, FAILURE, HEALTHY, NOT_READY } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY } from 'types/Health';
 import { MeshHealthIndicator } from './MeshHealthIndicator';
-import { MeshResourceType, switchMeshResourceType } from 'types/Mesh';
-import { NamespaceStatus } from 'types/NamespaceInfo';
+import { switchMeshResourceType } from 'types/Mesh';
+import type { MeshResourceType } from 'types/Mesh';
+import type { NamespaceStatus } from 'types/NamespaceInfo';
 import { Paths } from 'config';
 import { useKialiTranslation } from 'utils/I18nUtils';
 
@@ -19,11 +20,7 @@ export const ResourceHealthStatus: React.FC<Props> = (props: Props) => {
   const status = props.status;
 
   const nbItems =
-    status.inError.length +
-    status.inWarning.length +
-    status.inSuccess.length +
-    status.notAvailable.length +
-    status.inNotReady.length;
+    status.inError.length + status.inWarning.length + status.inSuccess.length + status.notAvailable.length;
 
   let text: string;
 
@@ -60,16 +57,6 @@ export const ResourceHealthStatus: React.FC<Props> = (props: Props) => {
           </div>
 
           <div style={{ display: 'inline-block' }}>
-            {status.inNotReady.length > 0 && (
-              <MeshHealthIndicator
-                id={`${name}-not-ready`}
-                namespace={name}
-                status={NOT_READY}
-                items={status.inNotReady}
-                targetPage={targetPage}
-              />
-            )}
-
             {status.inError.length > 0 && (
               <MeshHealthIndicator
                 id={`${name}-failure`}

@@ -62,7 +62,7 @@ export class AppsPage extends ListPage {
   async expectApplicationListedAs(
     namespace: string,
     app: string,
-    healthStatus: 'healthy' | 'idle' | 'failure' | 'degraded'
+    healthStatus: 'healthy' | 'failure' | 'degraded'
   ): Promise<void> {
     const cluster = await getClusterForSingleCluster(this.page.request);
     await checkHealthIndicatorInTable(this.page, cluster, namespace, null, app, healthStatus);
