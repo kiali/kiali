@@ -46,6 +46,7 @@ This policy applies to:
 - All contributions must be reviewed, understood, and validated by human contributors
 - Contributors remain fully responsible for the quality, security, and correctness of submitted code, regardless of how it was created
 - AI tools are assistants, not replacements for human judgment and expertise
+- AI assistance is meant for people who use, operate, or develop Kiali; it is not a way to contribute to a project you are unfamiliar with
 
 2. **Open Source Values**
 - Contributions must align with [Kiali's open source license](./LICENSE)
@@ -59,6 +60,8 @@ This policy applies to:
 - Comprehensive testing is required regardless of development method
 
 ## Guidelines for AI-Assisted Contributions
+
+AI tools can accelerate the work of contributors who use, operate, or develop Kiali, but they cannot supply the understanding that a contribution requires. Do not submit AI-generated changes unless you understand the feature, the code, and the issue you are working on. We do not accept AI-produced code on its own — every contribution must have a human author who can explain, build, run, and test the change, and who is prepared to stand behind it through review. If you have not used the part of Kiali you are proposing to modify, start by using the software and engaging with the community before submitting changes.
 
 ### Permitted Uses
 
@@ -95,6 +98,8 @@ When using AI tools to assist with contributions to Kiali projects, contributors
 1. **Understand the Code**
    - Thoroughly review all AI-generated code before submission
    - Ensure you understand what the code does and how it works
+   - Understand the feature you are changing and the issue you are addressing; if you have never used or run the part of Kiali you are modifying, familiarize yourself with it first
+   - Be able to build, run, and test your change locally, and verify that it behaves as intended in a running Kiali installation
    - Be able to explain and defend the implementation in code reviews
    - You take responsibility for the contribution's content and origin
 
@@ -128,16 +133,18 @@ When using AI tools to assist with contributions to Kiali projects, contributors
 
 ### For New Contributors
 
-AI tools can help newcomers learn and contribute, but contributions should demonstrate:
+AI tools can help newcomers learn and contribute, but they do not take the place of using the software. If you are new to Kiali, the best first contribution starts with installing and using Kiali, then engaging with the community on the issue you want to work on. Contributions should demonstrate:
 
 - **Genuine Understanding**: Show familiarity with Kiali's purpose and architecture
 - **Community Engagement**: Participate in discussions, ask questions, respond to feedback
 - **Incremental Growth**: Build knowledge progressively rather than submitting large, unexplained changes
-- **Responsiveness**: Address review feedback and iterate on contributions
+- **Responsiveness**: A submitted pull request is a commitment to see it through review — respond to review comments and submit updates in a timely manner
 
 ### For Project Maintainers
 
 Maintainers may ask about development methodology when code patterns suggest heavy AI assistance without understanding, security or correctness concerns arise, or contributions lack adequate explanation or testing. Contributors should respond honestly and transparently.
+
+Maintainers may close pull requests that do not meet this policy — for example, when the author cannot explain the change, has not tested it, or shows no familiarity with the feature being modified. When closing a pull request for this reason, maintainers should point the contributor to this policy and to the community channels, so they know how to engage productively and try again.
 
 ## Prohibited Practices
 
@@ -147,6 +154,7 @@ The following practices are **NOT PERMITTED**:
    - Submitting AI-generated code without review or understanding
    - Copy-pasting AI output without verification
    - Contributing code you cannot explain or maintain
+   - Submitting AI-generated changes to features you have never used or cannot run yourself
 
 2. **License Violations**
    - Using AI-generated code that violates license compatibility
