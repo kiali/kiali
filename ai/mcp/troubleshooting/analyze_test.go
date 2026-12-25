@@ -749,6 +749,34 @@ func TestProblemsFromTrafficEdges_PreservesSourceNamespace(t *testing.T) {
 	assert.Equal(t, "bookinfo", plaintext[0].Namespace)
 }
 
+func TestProblemsFromTrafficEdges_ChecksEveryProtocol(t *testing.T) {
+	for _, protocol := range []string{"grpc", "tcp"} {
+		t.Run(protocol, func(t *testing.T) {
+			first := trafficEdgeInput{
+				Health: "Healthy", Protocol: protocol,
+				Source: "productpage", SourceNamespace: "bookinfo",
+				Target: "reviews", TargetNamespace: "bookinfo",
+			}
+			http := first
+			http.Protocol = "http"
+			http.Health = "Failure"
+
+			traffic, _, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, 0, []trafficEdgeInput{first, http}, nil)
+			require.Len(t, traffic, 1)
+			assert.Equal(t, SeverityCritical, traffic[0].Severity)
+			assert.Equal(t, "HTTP traffic is Failure", traffic[0].Title)
+
+			first.Health = "Degraded"
+			for _, edges := range [][]trafficEdgeInput{{first, http}, {http, first}} {
+				traffic, _, _ := problemsFromTrafficEdges("mesh", "Kubernetes", false, 0, edges, nil)
+				require.Len(t, traffic, 1)
+				assert.Equal(t, SeverityCritical, traffic[0].Severity)
+				assert.Equal(t, "HTTP traffic is Failure", traffic[0].Title)
+			}
+		})
+	}
+}
+
 func TestProblemsFromTrafficEdges_SeparatesSameNamesAcrossClusters(t *testing.T) {
 	node := func(id, cluster, app string) *graphCommon.NodeWrapper {
 		return &graphCommon.NodeWrapper{
