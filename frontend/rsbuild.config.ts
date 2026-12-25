@@ -6,6 +6,7 @@ import { defineConfig, loadEnv } from '@rsbuild/core';
 import { pluginReact } from '@rsbuild/plugin-react';
 import { pluginSass } from '@rsbuild/plugin-sass';
 import { pluginSvgr } from '@rsbuild/plugin-svgr';
+import { RsdoctorRspackPlugin } from '@rsdoctor/core';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -19,6 +20,10 @@ const { publicVars } = loadEnv({ prefixes: ['REACT_APP_'] });
 // Skipped during test runs because Rstest's runtime needs real process.env access.
 const isTestRunner = Boolean(process.env.RSTEST || process.env.TEST_RUNNER);
 const processEnvFallback = isTestRunner ? {} : { 'process.env': JSON.stringify({}) };
+
+// RSDOCTOR=true — Rsbuild's built-in Rsdoctor integration (local: `yarn build:rsdoctor`).
+// RSDOCTOR_CI=true — brief JSON only for rsdoctor-action (`yarn build:rsdoctor:ci`).
+const rsdoctorCi = process.env.RSDOCTOR_CI === 'true';
 
 // Preserve React component names so Cypress cy.getReact() can find them via the fiber tree.
 const keepNames = {
@@ -105,6 +110,21 @@ export default defineConfig({
         ...config.module.parser.javascript,
         importExportsPresence: false
       };
+
+      if (rsdoctorCi) {
+        config.plugins = config.plugins || [];
+        config.plugins.push(
+          new RsdoctorRspackPlugin({
+            disableClientServer: true,
+            output: {
+              mode: 'brief',
+              options: {
+                type: ['json']
+              }
+            }
+          })
+        );
+      }
     }
   },
   server: {

@@ -402,6 +402,33 @@ After running the tests, if any snapshot has been modified (check git status),
 the diff should be reviewed to make sure it's an intentional or trivial change.
 Modified snapshots must be part of the commit so that they're reviewed collectively and won't make CI build fail.
 
+=== Bundle analysis (Rsdoctor)
+
+Kiali uses link:https://rsdoctor.rs[Rsdoctor] with Rsbuild/Rspack to inspect production bundle size, duplicate packages, and other build warnings.
+
+.Local interactive report
+[source,shell]
+----
+cd frontend
+yarn install
+yarn build:rsdoctor
+----
+
+`build:rsdoctor` sets `RSDOCTOR=true`, which enables Rsbuild's built-in Rsdoctor integration. After the build finishes, open the report URL printed in the terminal.
+
+.Brief JSON (same output as CI)
+[source,shell]
+----
+yarn build:rsdoctor:ci
+----
+
+`build:rsdoctor:ci` sets `RSDOCTOR_CI=true`. The build writes `build/rsdoctor-data.json` (brief mode via `RsdoctorRspackPlugin` in `rsbuild.config.ts`). Use this for scripting or to reproduce CI locally.
+
+.Continuous integration
+Pull requests that change `frontend/package.json` or `frontend/yarn.lock` run the *Rsdoctor Bundle Diff Analysis* workflow (`.github/workflows/frontend-bundle-diff.yml`). It builds with `yarn build:rsdoctor:ci` and uses link:https://github.com/web-infra-dev/rsdoctor-action[rsdoctor-action] to compare against the baseline artifact from the target branch and comment on the pull request when bundle size changes.
+
+Successful runs on `master` (or release branches) upload Rsdoctor artifacts; later PRs use that data as the baseline.
+
 == Testing Libraries for Vulnerabilities
 We use github Dependabot for vulnerability testing. Dependabot runs regularly on the `kiali/kiali` repository.
 

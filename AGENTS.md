@@ -253,6 +253,10 @@ make clean-ui     # Clean UI build artifacts
 make clean-all    # Clean everything including _output dir
 ```
 
+#### Frontend bundle analysis (Rsdoctor)
+
+From `frontend/` after `yarn install`: `yarn build:rsdoctor` for a local Rsdoctor report (`RSDOCTOR=true`), or `yarn build:rsdoctor:ci` for CI-style brief JSON at `build/rsdoctor-data.json` (`RSDOCTOR_CI=true`). PRs that touch `frontend/package.json` or `frontend/yarn.lock` run **Rsdoctor Bundle Diff Analysis** (`.github/workflows/frontend-bundle-diff.yml`) and post bundle size comments via [rsdoctor-action](https://github.com/web-infra-dev/rsdoctor-action). Details: [frontend/README.adoc](./frontend/README.adoc) (Bundle analysis section).
+
 ### Testing
 
 #### Backend Tests
