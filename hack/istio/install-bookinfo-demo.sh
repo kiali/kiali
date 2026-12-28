@@ -295,7 +295,7 @@ if [ -z "$BOOKINFO_YAML" ]; then
   BOOKINFO_YAML="${ISTIO_DIR}/samples/bookinfo/platform/kube/bookinfo.yaml"
 fi
 # registry.istio.io bookinfo images 403 on anonymous pull (Istio 1.28-1.31 samples)
-BOOKINFO_YAML="$(rewrite_registry_istio_images "${BOOKINFO_YAML}")"
+BOOKINFO_YAML="$(rewrite_registry_istio_images "${BOOKINFO_YAML}")" || exit 1
 if [ -z "$GATEWAY_YAML" ]; then
   if [ "${AMBIENT_ENABLED}" == "true" ] || [ "${AGENTGATEWAY_INGRESS}" == "true" ]; then
     GATEWAY_YAML="${ISTIO_DIR}/samples/bookinfo/gateway-api/bookinfo-gateway.yaml"
@@ -402,8 +402,8 @@ if [ "${MONGO_ENABLED}" == "true" ]; then
   fi
 
   # amd64/arm64: same registry.istio.io anonymous-pull break as main bookinfo.yaml
-  MONGO_DB_YAML="$(rewrite_registry_istio_images "${MONGO_DB_YAML}")"
-  MONGO_SERVICE_YAML="$(rewrite_registry_istio_images "${MONGO_SERVICE_YAML}")"
+  MONGO_DB_YAML="$(rewrite_registry_istio_images "${MONGO_DB_YAML}")" || exit 1
+  MONGO_SERVICE_YAML="$(rewrite_registry_istio_images "${MONGO_SERVICE_YAML}")" || exit 1
 
   if [ "${AUTO_INJECTION}" == "true" ]; then
     $CLIENT_EXE apply -n ${NAMESPACE} -f ${MONGO_DB_YAML}
@@ -448,8 +448,8 @@ if [ "${MYSQL_ENABLED}" == "true" ]; then
   fi
 
   # amd64/arm64: same registry.istio.io anonymous-pull break as main bookinfo.yaml
-  MYSQL_DB_YAML="$(rewrite_registry_istio_images "${MYSQL_DB_YAML}")"
-  MYSQL_SERVICE_YAML="$(rewrite_registry_istio_images "${MYSQL_SERVICE_YAML}")"
+  MYSQL_DB_YAML="$(rewrite_registry_istio_images "${MYSQL_DB_YAML}")" || exit 1
+  MYSQL_SERVICE_YAML="$(rewrite_registry_istio_images "${MYSQL_SERVICE_YAML}")" || exit 1
 
   if [ "${AUTO_INJECTION}" == "true" ]; then
     $CLIENT_EXE apply -n ${NAMESPACE} -f ${MYSQL_DB_YAML}

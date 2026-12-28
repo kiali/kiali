@@ -57,13 +57,42 @@ reduce_addon_resources() {
   esac
 }
 
-# sail_needs_quay_image_hub_override
+# sail_needs_quay_image_hub_override [version]
 # True when Sail charts for this Istio version still pin digests at registry.istio.io
-# (anonymous pull tokens return 403). Callers should set global.hub/tag to
-# quay.io/sail-dev / ${ISTIO_VERSION} (see install-istio-via-sail.sh).
+# (anonymous pull tokens return 403). Optional version defaults to ISTIO_VERSION.
 sail_needs_quay_image_hub_override() {
-  local minor="${ISTIO_MINOR:-$(echo "${ISTIO_VERSION:-}" | cut -d. -f1-2)}"
-  [[ "${minor}" =~ ^1\.(2[89]|30)$ ]] && [[ "${ISTIO_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+  local version="${1:-${ISTIO_VERSION:-}}"
+  local minor
+  minor=$(echo "${version}" | cut -d. -f1-2)
+  [[ "${minor}" =~ ^1\.(2[89]|30)$ ]] && [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+}
+
+# sail_effective_istio_version_for_images <spec.version from Istio CR>
+# Resolves the Istio tag to use for Sail global.hub/tag overrides from the CR version
+# Sail will apply. Echoes empty when spec.version is unset (operator default) so callers
+# must not pin images from the CLI ISTIO_VERSION alone.
+sail_effective_istio_version_for_images() {
+  local final_version="$1"
+  local cr_minor cli_minor
+
+  if [ -z "${final_version}" ]; then
+    return 0
+  fi
+  if [[ "${final_version}" =~ ^v([0-9]+\.[0-9]+)-latest$ ]]; then
+    cr_minor="${BASH_REMATCH[1]}"
+    if [[ "${ISTIO_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+      cli_minor=$(echo "${ISTIO_VERSION}" | cut -d. -f1-2)
+      if [ "${cr_minor}" = "${cli_minor}" ]; then
+        echo "${ISTIO_VERSION}"
+        return 0
+      fi
+    fi
+    echo "${cr_minor}.0"
+    return 0
+  fi
+  if [[ "${final_version}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$ ]]; then
+    echo "${BASH_REMATCH[1]}"
+  fi
 }
 
 # rewrite_registry_istio_images <yaml>
@@ -75,12 +104,17 @@ sail_needs_quay_image_hub_override() {
 rewrite_registry_istio_images() {
   local src="$1"
   if [ ! -f "${src}" ]; then
-    echo "${src}"
-    return
+    echo "ERROR: manifest not found: ${src}" >&2
+    return 1
   fi
   if grep -q 'registry\.istio\.io/release/' "${src}"; then
-    local dest="${src%.yaml}-quay.yaml"
-    sed 's|registry\.istio\.io/release/|quay.io/sail-dev/|g' "${src}" > "${dest}"
+    local dest
+    dest="$(mktemp "${TMPDIR:-/tmp}/bookinfo-quay.XXXXXX.yaml")"
+    if ! sed 's|registry\.istio\.io/release/|quay.io/sail-dev/|g' "${src}" > "${dest}"; then
+      rm -f "${dest}"
+      echo "ERROR: failed to rewrite ${src}" >&2
+      return 1
+    fi
     echo "Images in ${src} use registry.istio.io; rewriting hub to quay.io/sail-dev (${dest})" >&2
     echo "${dest}"
   else
