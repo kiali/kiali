@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -208,6 +209,86 @@ func TestCredentialManager_AcceptsValidCertificate(t *testing.T) {
 	defer cm.Close()
 
 	require.True(t, cm.HasCustomCAs())
+}
+
+// TestCredentialManager_AcceptsMLDSACertificate verifies that CA certificates
+// signed with post-quantum ML-DSA keys are accepted into the trust store. Before
+// ML-DSA support was added to validateCertificate these were rejected with
+// "unsupported public key algorithm", which silently dropped ML-DSA CAs from
+// user-provided CA bundles (OSSM-17295).
+func TestCredentialManager_AcceptsMLDSACertificate(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		params mldsa.Parameters
+		sigAlg x509.SignatureAlgorithm
+	}{
+		{name: "ML-DSA-44", params: mldsa.MLDSA44(), sigAlg: x509.MLDSA44},
+		{name: "ML-DSA-65", params: mldsa.MLDSA65(), sigAlg: x509.MLDSA65},
+		{name: "ML-DSA-87", params: mldsa.MLDSA87(), sigAlg: x509.MLDSA87},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testMLDSACertificateIsAccepted(t, tc.params, tc.sigAlg)
+		})
+	}
+}
+
+// testMLDSACertificateIsAccepted is the body of each
+// TestCredentialManager_AcceptsMLDSACertificate subtest.
+func testMLDSACertificateIsAccepted(t *testing.T, params mldsa.Parameters, sigAlg x509.SignatureAlgorithm) {
+	{
+		key, err := mldsa.GenerateKey(params)
+		require.NoError(t, err)
+
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(1),
+			Subject:               pkix.Name{CommonName: "mldsa-ca"},
+			NotBefore:             time.Now().Add(-time.Hour),
+			NotAfter:              time.Now().Add(24 * time.Hour),
+			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+			BasicConstraintsValid: true,
+			IsCA:                  true,
+			SignatureAlgorithm:    sigAlg,
+			PublicKeyAlgorithm:    x509.MLDSA,
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+		require.NoError(t, err)
+		mldsaCA := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+
+		tmpFile := writeTempCertFile(t, mldsaCA)
+
+		cm, err := NewCredentialManager([]string{tmpFile})
+		require.NoError(t, err)
+		defer cm.Close()
+
+		require.True(t, cm.HasCustomCAs(), "ML-DSA CA certificate was not loaded into the trust store")
+
+		// The pool must actually contain the CA: verify a certificate chain
+		// signed by it resolves through the managed pool.
+		pool := cm.GetCertPool()
+		leafKey, err := mldsa.GenerateKey(params)
+		require.NoError(t, err)
+		leafTmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(2),
+			Subject:               pkix.Name{CommonName: "leaf"},
+			NotBefore:             time.Now().Add(-time.Hour),
+			NotAfter:              time.Now().Add(24 * time.Hour),
+			KeyUsage:              x509.KeyUsageDigitalSignature,
+			ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			BasicConstraintsValid: true,
+			DNSNames:              []string{"mldsa-server"},
+			SignatureAlgorithm:    sigAlg,
+			PublicKeyAlgorithm:    x509.MLDSA,
+		}
+		caCert, err := x509.ParseCertificate(der)
+		require.NoError(t, err)
+		leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, leafKey.Public(), key)
+		require.NoError(t, err)
+		leafCert, err := x509.ParseCertificate(leafDER)
+		require.NoError(t, err)
+
+		_, err = leafCert.Verify(x509.VerifyOptions{Roots: pool, DNSName: "mldsa-server"})
+		require.NoError(t, err, "an ML-DSA-signed chain must verify against the managed cert pool")
+	}
 }
 
 func TestCredentialManager_AcceptsValidCertificateAfterRotation(t *testing.T) {

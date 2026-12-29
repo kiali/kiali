@@ -314,6 +314,23 @@ else
   infomsg "WARNING: OAuth2 Proxy may not be fully ready yet. Check with: ${CLIENT_EXE} get pods -n oauth2-proxy"
 fi
 
+# Deploy the ML-DSA test OpenID provider alongside Hydra. The molecule
+# openid-test scenario uses it to exercise Kiali's post-quantum OIDC support
+# (OSSM-17295).
+infomsg "Deploying the ML-DSA test OpenID provider (mldsa-idp)..."
+MLDSA_IDP_INSTALL_SCRIPT="${KIALI_ROOT}/hack/ory-hydra/scripts/install-mldsa-idp.sh"
+if [ ! -f "${MLDSA_IDP_INSTALL_SCRIPT}" ]; then
+  infomsg "ERROR: mldsa-idp install script not found at ${MLDSA_IDP_INSTALL_SCRIPT}"
+  exit 1
+fi
+bash "${MLDSA_IDP_INSTALL_SCRIPT}" \
+  --cluster-ip "${KIND_CLUSTER_IP}" \
+  --client-exe "${CLIENT_EXE}" \
+  --cluster-type "kind" \
+  --kind-name "${KIND_NAME}" \
+  --kind-exe "${KIND_EXE}" \
+  --image-tag "dev-$(date +%s)"
+
 infomsg "Ory Hydra installation for KinD cluster '${KIND_NAME}' completed successfully!"
 infomsg ""
 infomsg "Hydra endpoints:"

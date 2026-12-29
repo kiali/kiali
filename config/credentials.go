@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
@@ -330,9 +331,15 @@ func (cm *CredentialManager) validateCertificate(certPEM []byte) error {
 		if _, ok := cert.PublicKey.(ed25519.PublicKey); !ok {
 			return fmt.Errorf("failed to extract Ed25519 public key from certificate")
 		}
+	case x509.MLDSA:
+		// ML-DSA (FIPS 204) post-quantum signatures. All parameter sets (44/65/87)
+		// meet the 128-bit security minimum (ML-DSA-44 is NIST security category 2).
+		if _, ok := cert.PublicKey.(*mldsa.PublicKey); !ok {
+			return fmt.Errorf("failed to extract ML-DSA public key from certificate")
+		}
 	case x509.DSA:
 		// DSA certificates are not supported due to limited functionality and declining usage
-		return fmt.Errorf("DSA certificates are not supported - please use RSA, ECDSA, or Ed25519")
+		return fmt.Errorf("DSA certificates are not supported - please use RSA, ECDSA, Ed25519, or ML-DSA")
 	default:
 		// Unknown or unsupported key algorithm
 		return fmt.Errorf("unsupported public key algorithm: [%v]", cert.PublicKeyAlgorithm)

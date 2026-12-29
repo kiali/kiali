@@ -57,9 +57,13 @@ jobs:
           hack/start-kind.sh
           hack/ory-hydra/scripts/gencert.sh
           hack/ory-hydra/scripts/install-hydra.sh
+          hack/ory-hydra/scripts/install-mldsa-idp.sh
           hack/ory-hydra/scripts/setup-clients.sh
           hack/ory-hydra/manifests/postgresql.yaml
           hack/ory-hydra/manifests/hydra-ui-simple.yaml
+          hack/ory-hydra/manifests/mldsa-idp.yaml
+          hack/ory-hydra/manifests/mldsa-idp-openshift.yaml
+          hack/ory-hydra/mldsa-idp/
     - name: Install Helm
       uses: Azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       with:

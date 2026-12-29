@@ -1,0 +1,91 @@
+# Minimal ML-DSA OpenID provider used by the Kiali molecule tests on OpenShift
+# (see the openid-openshift-test scenario in the kiali-operator repo and
+# OSSM-17295).
+#
+# This manifest is NOT applied as-is: hack/ory-hydra/scripts/install-mldsa-idp.sh
+# replaces the __IMAGE__, __ISSUER__ and __ROUTE_HOST__ placeholders first.
+#
+# The provider serves its own ML-DSA-signed TLS certificate, so the Route uses
+# passthrough termination. The test harness fetches the CA from the /ca.pem
+# endpoint and distributes it to Kiali via the kiali-cabundle ConfigMap, so that
+# Kiali verifies the provider's post-quantum TLS certificate rather than
+# skipping verification.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mldsa-idp
+  namespace: ory
+  labels:
+    app.kubernetes.io/name: mldsa-idp
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mldsa-idp
+  ports:
+  - name: https
+    port: 8443
+    targetPort: 8443
+    protocol: TCP
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: mldsa-idp
+  namespace: ory
+  labels:
+    app.kubernetes.io/name: mldsa-idp
+spec:
+  host: __ROUTE_HOST__
+  to:
+    kind: Service
+    name: mldsa-idp
+    weight: 100
+  port:
+    targetPort: 8443
+  tls:
+    termination: passthrough
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mldsa-idp
+  namespace: ory
+  labels:
+    app.kubernetes.io/name: mldsa-idp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mldsa-idp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mldsa-idp
+    spec:
+      containers:
+      - name: mldsa-idp
+        image: __IMAGE__
+        imagePullPolicy: IfNotPresent
+        args:
+        - --issuer=__ISSUER__
+        - --port=8443
+        # No plain-HTTP port on OpenShift: the test harness (the molecule
+        # container) supports ML-DSA TLS.
+        - --http-port=0
+        readinessProbe:
+          tcpSocket:
+            port: 8443
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: 8443
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi

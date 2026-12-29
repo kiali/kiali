@@ -213,6 +213,23 @@ install_hydra() {
     exit 1
   fi
 
+  # Deploy the ML-DSA test OpenID provider alongside Hydra. The molecule
+  # openid-test scenario uses it to exercise Kiali's post-quantum OIDC support
+  # (OSSM-17295). This must run after the minikube restart above because the
+  # image is pushed to the minikube registry, which restarts with the cluster.
+  echo "Deploying the ML-DSA test OpenID provider (mldsa-idp)..."
+  MLDSA_IDP_INSTALL_SCRIPT="./ory-hydra/scripts/install-mldsa-idp.sh"
+  if [ ! -f "${MLDSA_IDP_INSTALL_SCRIPT}" ]; then
+    echo "ERROR: mldsa-idp install script not found at ${MLDSA_IDP_INSTALL_SCRIPT}"
+    exit 1
+  fi
+  bash ${MLDSA_IDP_INSTALL_SCRIPT} \
+    --cluster-ip "${MINIKUBE_IP}" \
+    --client-exe "${MINIKUBE_EXEC_WITH_PROFILE} kubectl --" \
+    --cluster-type "minikube" \
+    --image-tag "dev-$(date +%s)"
+  [ "$?" != "0" ] && echo "ERROR: Failed to install the mldsa-idp provider" && exit 1
+
   echo "Creating istio-system namespace for Kiali deployment"
   ${MINIKUBE_EXEC_WITH_PROFILE} kubectl -- create namespace istio-system
 
