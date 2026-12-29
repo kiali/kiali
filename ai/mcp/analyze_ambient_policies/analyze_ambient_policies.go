@@ -318,7 +318,7 @@ func analyzeAuthorizationPolicy(ap *security_v1.AuthorizationPolicy, nsStatus am
 		analyzed.Reason = reason
 		analyzed.NeedsWaypoint = ambient.NeedsWaypointWarning(nsStatus, true)
 		var missingTargetRefs string
-		if !ambient.AuthorizationPolicyHasTargetRefs(&ap.Spec) {
+		if !ambient.AuthorizationPolicyHasAmbientTargetRefs(&ap.Spec) {
 			missingTargetRefs = ambient.AmbientMissingTargetRefsWarning(nsStatus, "AuthorizationPolicy")
 		}
 		analyzed.Warning = joinWarnings(
@@ -416,7 +416,7 @@ func analyzePeerAuthentication(pa *security_v1.PeerAuthentication) AnalyzedPolic
 // JWT validation requires HTTP header parsing, only waypoint can do this
 func analyzeRequestAuthentication(ra *security_v1.RequestAuthentication, nsStatus ambient.NamespaceAmbientStatus) AnalyzedPolicy {
 	var missingTargetRefs string
-	if !ambient.RequestAuthenticationHasTargetRefs(&ra.Spec) {
+	if !ambient.RequestAuthenticationHasAmbientTargetRefs(&ra.Spec) {
 		missingTargetRefs = ambient.AmbientMissingTargetRefsWarning(nsStatus, "RequestAuthentication")
 	}
 	return AnalyzedPolicy{

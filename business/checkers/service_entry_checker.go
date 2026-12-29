@@ -18,8 +18,14 @@ type ServiceEntryChecker struct {
 func (s ServiceEntryChecker) Check() models.IstioValidations {
 	// Multi-match (KIA1211/1212) only considers Sidecar-imported ServiceEntries.
 	conflictSEs := common.FilterServiceEntriesByImport(s.ServiceEntries, s.ImportScope)
-	return serviceentries.MultiMatchChecker{
+	validations := serviceentries.MultiMatchChecker{
 		Cluster:        s.Cluster,
 		ServiceEntries: conflictSEs,
 	}.Check()
+	// Catch-all address warnings (KIA1213) apply to all ServiceEntries.
+	validations.MergeValidations(serviceentries.AddressChecker{
+		Cluster:        s.Cluster,
+		ServiceEntries: s.ServiceEntries,
+	}.Check())
+	return validations
 }

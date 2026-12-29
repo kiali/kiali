@@ -1,0 +1,35 @@
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: se-catchall
+  namespace: bookinfo
+spec:
+  hosts:
+  - catchall.external.com
+  addresses:
+  - 0.0.0.0
+  ports:
+  - number: 80
+    name: http
+    protocol: HTTP
+  resolution: NONE
+  location: MESH_EXTERNAL
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: se-narrow-export
+  namespace: bookinfo
+spec:
+  hosts:
+  - narrow.external.com
+  addresses:
+  - 192.168.0.0/16
+  ports:
+  - number: 81
+    name: http
+    protocol: HTTP
+  resolution: NONE
+  location: MESH_EXTERNAL
+  exportTo:
+  - "."

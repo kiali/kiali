@@ -269,6 +269,45 @@ func TestK8sGatewaysListenersError(t *testing.T) {
 	require.Equal("More than one K8s Gateway for the same host port combination", config.IstioValidation.Checks[0].Message)
 }
 
+// TestServiceEntryCatchAllAddress verifies KIA1213: a ServiceEntry with a
+// catch-all address, resolution NONE and mesh-wide exportTo warns, while a
+// narrow CIDR with restricted exportTo does not.
+func TestServiceEntryCatchAllAddress(t *testing.T) {
+	require := require.New(t)
+	filePath := path.Join(cmd.KialiProjectRoot, kiali.ASSETS+"/bookinfo-service-entry-catchall.yaml")
+	require.True(utils.ApplyFileWithCleanup(t, filePath, kiali.BOOKINFO))
+
+	config, err := getConfigDetails(kiali.BOOKINFO, "se-catchall", kubernetes.ServiceEntries, true, require)
+	require.NoError(err)
+	require.NotNil(config)
+	assertConfigDetailsHasCode(*config, "KIA1213", require)
+
+	config, err = getConfigDetails(kiali.BOOKINFO, "se-narrow-export", kubernetes.ServiceEntries, true, require)
+	require.NoError(err)
+	require.NotNil(config)
+	assertConfigDetailsHasNoCode(*config, "KIA1213", require)
+}
+
+// TestRequestAuthenticationJwtPresence verifies KIA1118: a RequestAuthentication
+// with multiple jwtRules that stay OPTIONAL warns when a same-namespace
+// AuthorizationPolicy relies on JWT identity; a single-rule RequestAuthentication
+// does not warn.
+func TestRequestAuthenticationJwtPresence(t *testing.T) {
+	require := require.New(t)
+	filePath := path.Join(cmd.KialiProjectRoot, kiali.ASSETS+"/bookinfo-request-auth-jwt-presence.yaml")
+	require.True(utils.ApplyFileWithCleanup(t, filePath, kiali.BOOKINFO))
+
+	config, err := getConfigDetails(kiali.BOOKINFO, "ra-jwt-multi-issuer", kubernetes.RequestAuthentications, true, require)
+	require.NoError(err)
+	require.NotNil(config)
+	assertConfigDetailsHasCode(*config, "KIA1118", require)
+
+	config, err = getConfigDetails(kiali.BOOKINFO, "ra-jwt-single-issuer", kubernetes.RequestAuthentications, true, require)
+	require.NoError(err)
+	require.NotNil(config)
+	assertConfigDetailsHasNoCode(*config, "KIA1118", require)
+}
+
 func TestK8sHTTPRoutesGatewaysError(t *testing.T) {
 	name := "httproute"
 	require := require.New(t)

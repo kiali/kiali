@@ -4,8 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	api_v1beta1 "istio.io/api/type/v1beta1"
 	networking_v1 "istio.io/client-go/pkg/apis/networking/v1"
 	security_v1 "istio.io/client-go/pkg/apis/security/v1"
+	k8s_networking_v1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/kubernetes"
@@ -32,6 +34,7 @@ func prepareTestForAuthPolicy(ap *security_v1.AuthorizationPolicy, vs *networkin
 		[]string{"bookinfo", "bookinfo2", "bookinfo3"},
 		[]*networking_v1.ServiceEntry{se},
 		[]*networking_v1.VirtualService{vs},
+		[]*k8s_networking_v1.HTTPRoute{},
 		kubernetes.KubeServiceFQDNs(services, config.ResolveIdentityDomain(conf.ExternalServices.Istio.IstioIdentityDomain, "")),
 		map[string]models.Workloads{
 			"istio-system": {
@@ -124,6 +127,7 @@ func TestAuthPolicyWorkloadReferencesMultiCP(t *testing.T) {
 		[]string{"app-ns-1", "app-ns-2"},
 		[]*networking_v1.ServiceEntry{},
 		[]*networking_v1.VirtualService{},
+		[]*k8s_networking_v1.HTTPRoute{},
 		kubernetes.KubeServiceFQDNs(nil, config.ResolveIdentityDomain(conf.ExternalServices.Istio.IstioIdentityDomain, "")),
 		map[string]models.Workloads{
 			"app-ns-1": {
@@ -184,4 +188,52 @@ func fakeServiceEntry() *networking_v1.ServiceEntry {
 		"*.googleapis.com",
 	}
 	return &serviceEntry
+}
+
+func TestAuthPolicyHTTPRouteReferences(t *testing.T) {
+	assert := assert.New(t)
+	conf := config.NewConfig()
+	config.Set(conf)
+
+	ap := data.CreateEmptyAuthorizationPolicy("route-authz", "bookinfo")
+	ap.Spec.TargetRef = &api_v1beta1.PolicyTargetReference{
+		Group: "gateway.networking.k8s.io",
+		Kind:  "HTTPRoute",
+		Name:  "route1",
+	}
+	// Any explicit targetRef namespace is rejected by istiod, including the
+	// policy's own namespace — do not link those refs.
+	crossNsAp := data.CreateEmptyAuthorizationPolicy("cross-ns-authz", "bookinfo")
+	crossNsAp.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
+		{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "route1", Namespace: "other-ns"},
+	}
+	explicitSameNsAp := data.CreateEmptyAuthorizationPolicy("explicit-ns-authz", "bookinfo")
+	explicitSameNsAp.Spec.TargetRefs = []*api_v1beta1.PolicyTargetReference{
+		{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "route1", Namespace: "bookinfo"},
+	}
+
+	route := data.CreateEmptyHTTPRoute("route1", "bookinfo", []string{"details"})
+
+	refs := AuthorizationPolicyReferences{
+		AuthorizationPolicies: []*security_v1.AuthorizationPolicy{ap, crossNsAp, explicitSameNsAp},
+		Cluster:               config.DefaultClusterID,
+		Conf:                  conf,
+		K8sHTTPRoutes:         []*k8s_networking_v1.HTTPRoute{route},
+		Namespaces:            []string{"bookinfo"},
+	}.References()
+
+	routeRefs := refs[models.IstioReferenceKey{ObjectGVK: kubernetes.AuthorizationPolicies, Namespace: "bookinfo", Name: "route-authz"}]
+	assert.NotNil(routeRefs)
+	assert.Len(routeRefs.ObjectReferences, 1)
+	assert.Equal("route1", routeRefs.ObjectReferences[0].Name)
+	assert.Equal("bookinfo", routeRefs.ObjectReferences[0].Namespace)
+	assert.Equal(kubernetes.K8sHTTPRoutes, routeRefs.ObjectReferences[0].ObjectGVK)
+
+	crossNsRefs := refs[models.IstioReferenceKey{ObjectGVK: kubernetes.AuthorizationPolicies, Namespace: "bookinfo", Name: "cross-ns-authz"}]
+	assert.NotNil(crossNsRefs)
+	assert.Empty(crossNsRefs.ObjectReferences)
+
+	explicitSameNsRefs := refs[models.IstioReferenceKey{ObjectGVK: kubernetes.AuthorizationPolicies, Namespace: "bookinfo", Name: "explicit-ns-authz"}]
+	assert.NotNil(explicitSameNsRefs)
+	assert.Empty(explicitSameNsRefs.ObjectReferences)
 }

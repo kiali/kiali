@@ -8,6 +8,7 @@ import (
 	networking_v1_api "istio.io/api/networking/v1"
 	security_v1_api "istio.io/api/security/v1"
 	telemetry_v1_api "istio.io/api/telemetry/v1"
+	api_v1beta1 "istio.io/api/type/v1beta1"
 
 	"github.com/kiali/kiali/config"
 	"github.com/kiali/kiali/models"
@@ -146,6 +147,74 @@ func AuthorizationPolicyHasTargetRefs(spec *security_v1_api.AuthorizationPolicy)
 	return spec.TargetRef != nil || len(spec.TargetRefs) > 0
 }
 
+// IsAmbientPolicyTargetRef reports whether a targetRef kind is valid for waypoint
+// attachment: a core Service or a Gateway API Gateway. Other kinds — e.g. HTTPRoute,
+// which is experimental ingress-only attachment — are ignored by waypoints and must
+// not satisfy the KIA0110/KIA1115 targetRefs requirement.
+func IsAmbientPolicyTargetRef(ref *api_v1beta1.PolicyTargetReference) bool {
+	if ref == nil {
+		return false
+	}
+	if ref.Kind == "Service" && (ref.Group == "" || ref.Group == "core") {
+		return true
+	}
+	return ref.Kind == "Gateway" && ref.Group == "gateway.networking.k8s.io"
+}
+
+func hasAmbientTargetRefs(targetRef *api_v1beta1.PolicyTargetReference, targetRefs []*api_v1beta1.PolicyTargetReference) bool {
+	if IsAmbientPolicyTargetRef(targetRef) {
+		return true
+	}
+	for _, ref := range targetRefs {
+		if IsAmbientPolicyTargetRef(ref) {
+			return true
+		}
+	}
+	return false
+}
+
+// AuthorizationPolicyHasAmbientTargetRefs reports whether the policy attaches to a
+// waypoint via targetRef(s) to a Service or Gateway, per KIA0110 semantics.
+func AuthorizationPolicyHasAmbientTargetRefs(spec *security_v1_api.AuthorizationPolicy) bool {
+	if spec == nil {
+		return false
+	}
+	return hasAmbientTargetRefs(spec.TargetRef, spec.TargetRefs)
+}
+
+// AuthorizationPolicyHasOnlyHTTPRouteTargetRefs reports whether the policy attaches
+// exclusively via Gateway API HTTPRoute targetRefs (Istio 1.32+ ingress attachment).
+// Such policies are enforced at the ingress gateway, never by a waypoint, so the
+// KIA0110/KIA0109 waypoint warnings do not apply to them.
+func AuthorizationPolicyHasOnlyHTTPRouteTargetRefs(spec *security_v1_api.AuthorizationPolicy) bool {
+	if spec == nil {
+		return false
+	}
+	refs := make([]*api_v1beta1.PolicyTargetReference, 0, len(spec.TargetRefs)+1)
+	if spec.TargetRef != nil {
+		refs = append(refs, spec.TargetRef)
+	}
+	refs = append(refs, spec.TargetRefs...)
+	if len(refs) == 0 {
+		return false
+	}
+	for _, ref := range refs {
+		if ref == nil || ref.Kind != "HTTPRoute" || ref.Group != "gateway.networking.k8s.io" {
+			return false
+		}
+	}
+	return true
+}
+
+// RequestAuthenticationHasAmbientTargetRefs reports whether the policy attaches to a
+// waypoint via targetRef(s) to a Service or Gateway, per KIA1115 semantics.
+func RequestAuthenticationHasAmbientTargetRefs(spec *security_v1_api.RequestAuthentication) bool {
+	if spec == nil {
+		return false
+	}
+	return hasAmbientTargetRefs(spec.TargetRef, spec.TargetRefs)
+}
+
 // RequestAuthenticationHasTargetRefs reports whether the policy attaches via targetRef(s).
 // In Ambient, waypoint proxies ignore selector-based RequestAuthentications; targetRefs are required.
 func RequestAuthenticationHasTargetRefs(spec *security_v1_api.RequestAuthentication) bool {
@@ -226,6 +295,14 @@ func trafficPolicyHasL7(tp *networking_v1_api.TrafficPolicy, inSubset bool) (boo
 			}
 			return true, "Uses HTTP-based load balancing (consistent hash on headers/cookies)"
 		}
+	}
+
+	// Backend utilization (ORCA) load balancing consumes per-request backend metrics.
+	if tp.LoadBalancer != nil && tp.LoadBalancer.GetBackendUtilization() != nil {
+		if inSubset {
+			return true, "Uses backend utilization load balancing in subset"
+		}
+		return true, "Uses backend utilization (ORCA) load balancing"
 	}
 
 	if tp.ConnectionPool != nil && tp.ConnectionPool.Http != nil {

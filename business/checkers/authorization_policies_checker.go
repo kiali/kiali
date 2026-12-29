@@ -4,6 +4,7 @@ import (
 	networking_v1 "istio.io/client-go/pkg/apis/networking/v1"
 	security_v1 "istio.io/client-go/pkg/apis/security/v1"
 	core_v1 "k8s.io/api/core/v1"
+	k8s_networking_v1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/kiali/kiali/business/checkers/authorization"
 	"github.com/kiali/kiali/business/checkers/common"
@@ -17,6 +18,7 @@ type AuthorizationPolicyChecker struct {
 	Cluster               string
 	Conf                  *config.Config
 	IdentityDomain        string
+	K8sHTTPRoutes         []*k8s_networking_v1.HTTPRoute
 	KnownTrustDomains     []string
 	KubeServiceHosts      kubernetes.KubeServiceHosts
 	MtlsDetails           kubernetes.MTLSDetails
@@ -65,6 +67,7 @@ func (a AuthorizationPolicyChecker) runChecks(authPolicy *security_v1.Authorizat
 		authorization.NoHostChecker{AuthorizationPolicy: authPolicy, IdentityDomain: a.IdentityDomain, KubeServiceHosts: a.KubeServiceHosts,
 			Namespaces: a.Namespaces, PolicyAllowAny: a.PolicyAllowAny, ServiceEntries: serviceHosts, VirtualServices: a.VirtualServices},
 		authorization.PrincipalsChecker{AuthorizationPolicy: authPolicy, Cluster: a.Cluster, KnownTrustDomains: a.KnownTrustDomains, ServiceAccounts: a.ServiceAccounts},
+		authorization.TargetRefsChecker{AuthorizationPolicy: authPolicy, K8sHTTPRoutes: a.K8sHTTPRoutes},
 	}
 
 	for _, checker := range enabledCheckers {
