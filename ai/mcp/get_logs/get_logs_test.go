@@ -70,7 +70,7 @@ func TestSchemaVerification_GetLogsYAML(t *testing.T) {
 	require.Contains(t, required, "name")
 
 	// API parameters (align with API_MCP_TOOLS_EXAMPLES.md and parseArgs)
-	expectedProps := []string{"namespace", "name", "workload", "container", "tail", "severity", "previous", "clusterName", "format"}
+	expectedProps := []string{"namespace", "name", "workload", "container", "tail", "severity", "previous", "clusterName", "format", "since", "to"}
 	for _, key := range expectedProps {
 		_, has := schema[key]
 		assert.True(t, has, "schema must include property %q", key)

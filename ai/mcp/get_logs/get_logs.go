@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	core_v1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	meta_v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kiali/kiali/ai/mcputil"
 	"github.com/kiali/kiali/business"
@@ -25,11 +27,14 @@ const (
 	maxTailLinesReturn  = 200
 	maxTailLinesFetch   = 500
 	defaultMaxFetchByte = int64(256 * 1024) // hard cap to avoid context/memory blowups
+	// defaultRangeWithoutSince is how far back a range starts when only `to` is given.
+	defaultRangeWithoutSince = 30 * time.Minute
+	// rawLineOverhead is what each line has besides its message: an RFC3339Nano timestamp, a space and a newline.
+	rawLineOverhead = int64(len("2006-01-02T15:04:05.000000000Z") + 2)
 )
 
 type podLogJSON struct {
-	Entries        []podLogEntry `json:"entries,omitempty"`
-	LinesTruncated bool          `json:"linesTruncated,omitempty"`
+	Entries []podLogEntry `json:"entries,omitempty"`
 }
 
 type podLogEntry struct {
@@ -135,6 +140,7 @@ func Execute(
 	}
 
 	var fetched []podLogEntry
+	truncatedByBytes := false
 	// Try containers in order until we get at least one log entry (or run out of candidates).
 	for i, c := range containerCandidates {
 		parsed.Container = c
@@ -150,6 +156,17 @@ func Execute(
 				TailLines:  &tail,
 				LimitBytes: &limit,
 			},
+		}
+		if parsed.Since != nil {
+			opts.SinceTime = &meta_v1.Time{Time: *parsed.Since}
+		}
+		if parsed.To != nil {
+			// The Kubernetes API has no end time, so the business layer stops reading at
+			// since+duration. The tail is applied below instead: a Kubernetes tail would return
+			// the newest lines of the whole log, which can all be later than `to`.
+			duration := parsed.To.Sub(*parsed.Since)
+			opts.Duration = &duration
+			opts.TailLines = nil
 		}
 
 		rec := httptest.NewRecorder()
@@ -168,6 +185,7 @@ func Execute(
 		}
 
 		fetched = pl.Entries
+		truncatedByBytes = reachedByteCap(fetched, limit)
 		if len(fetched) > 0 || i == len(containerCandidates)-1 {
 			if i > 0 {
 				warnings = append(warnings, "No logs returned for the first selected container; tried another non-proxy container: "+c)
@@ -185,15 +203,32 @@ func Execute(
 		filtered = filtered[len(filtered)-parsed.TailLines:]
 	}
 
+	// The cap cuts off the newest lines, so the result does not reach the end of what was asked for.
+	truncationNote := ""
+	if truncatedByBytes {
+		truncationNote = fmt.Sprintf("At most the first %d KiB of logs were read", defaultMaxFetchByte/1024)
+		if len(unfiltered) > 0 && unfiltered[len(unfiltered)-1].Timestamp != "" {
+			truncationNote += ", up to " + unfiltered[len(unfiltered)-1].Timestamp
+		}
+		truncationNote += ". Later lines may be missing. Use a later since or a shorter range to see them."
+	}
+
 	// Match kubernetes-mcp-server `pods_log` output shape: plain text logs.
 	// (ToolCallResult content is a single text blob.)
 	if len(filtered) == 0 {
+		// An empty result from a capped read says nothing about the lines that were not read.
+		if truncatedByBytes {
+			return LogsResult{LineCount: 0, Logs: "No matching log lines in the part of the log that was read.", RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
+		}
 		// If there were logs but they didn't match the severity filter, return a truthful message.
 		if len(parsed.Severities) > 0 && len(unfiltered) > 0 {
-			return LogsResult{LineCount: 0, Logs: "No log lines matched the requested severities within the fetched tail window.", RequestedLines: parsed.TailLines}, http.StatusOK
+			return LogsResult{LineCount: 0, Logs: "No log lines matched the requested severities within the fetched tail window.", RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
+		}
+		if parsed.Since != nil {
+			return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has no log lines in the requested time range", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
 		}
 		// Keep message aligned with kubernetes-mcp-server core/pods.go behavior.
-		return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has not logged any message yet", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines}, http.StatusOK
+		return LogsResult{LineCount: 0, Logs: fmt.Sprintf("The pod %s in namespace %s has not logged any message yet", parsed.Pod, parsed.Namespace), RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}, http.StatusOK
 	}
 
 	lines := entriesToLines(filtered)
@@ -211,7 +246,7 @@ func Execute(
 	}
 
 	lineCount := len(lines)
-	result := LogsResult{LineCount: lineCount, RequestedLines: parsed.TailLines}
+	result := LogsResult{LineCount: lineCount, RequestedLines: parsed.TailLines, TruncatedByBytes: truncatedByBytes, TruncationNote: truncationNote}
 
 	if parsed.Format == "plain" {
 		result.Logs = out
@@ -221,6 +256,17 @@ func Execute(
 	// Use ~~~ per Kiali prompt requirements.
 	result.Logs = "~~~\n" + out + "~~~\n"
 	return result, http.StatusOK
+}
+
+// reachedByteCap estimates whether the read stopped at limit bytes, from the size the entries had
+// in the log. Blank lines and surrounding whitespace are dropped when the log is parsed, so the
+// estimate can be somewhat low and a read within 10% of the limit counts as cut off.
+func reachedByteCap(entries []podLogEntry, limit int64) bool {
+	size := int64(0)
+	for _, e := range entries {
+		size += int64(len(e.Message)) + rawLineOverhead
+	}
+	return size >= limit-limit/10
 }
 
 func parseArgs(args map[string]any, conf *config.Config) (GetLogsArgs, string, int) {
@@ -250,6 +296,17 @@ func parseArgs(args map[string]any, conf *config.Config) (GetLogsArgs, string, i
 		tailLines = maxTailLinesReturn
 	}
 	out.TailLines = tailLines
+
+	since, to, err := mcputil.ParseSinceTo(args, util.Clock.Now())
+	if err != nil {
+		return out, err.Error(), http.StatusBadRequest
+	}
+	if to != nil && since == nil {
+		start := to.Add(-defaultRangeWithoutSince)
+		since = &start
+	}
+	out.Since = since
+	out.To = to
 
 	rawSeverity := mcputil.GetStringArg(args, "severity", "severities", "level")
 	out.Severities = normalizeSeverities(rawSeverity)
