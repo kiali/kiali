@@ -5746,17 +5746,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"diff@npm:^4.0.1":
-  version: 4.0.2
-  resolution: "diff@npm:4.0.2"
-  checksum: 10c0/81b91f9d39c4eaca068eb0c1eb0e4afbdc5bb2941d197f513dd596b820b956fef43485876226d65d497bebc15666aa2aa82c679e84f65d5f2bfbf14ee46e32c1
-  languageName: node
-  linkType: hard
-
-"diff@npm:^7.0.0":
-  version: 7.0.0
-  resolution: "diff@npm:7.0.0"
-  checksum: 10c0/251fd15f85ffdf814cfc35a728d526b8d2ad3de338dcbd011ac6e57c461417090766b28995f8ff733135b5fbc3699c392db1d5e27711ac4e00244768cd1d577b
+"diff@npm:10.0.1":
+  version: 10.0.1
+  resolution: "diff@npm:10.0.1"
+  checksum: 10c0/5a545937e635f3a0823febb969e2a7dbfafdba202d9e186a708c764e2541de354865e2535f7290948772db0edc8e6b37deb8cfa6e19e87ce246fb54856aedd60
   languageName: node
   linkType: hard
 
