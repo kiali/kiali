@@ -49,6 +49,19 @@ test.describe('Waypoint tracing details', () => {
   );
 
   test(
+    'See service traces when service name differs from app label',
+    waypointTracingOnly,
+    async ({ page, request, serviceDetailsPage }) => {
+      const traces = await waitForTracesViaApi(request, 'service', 'test-ambient-canary-service', 'myapp-stable');
+      await serviceDetailsPage.open('test-ambient-canary-service', 'myapp-stable');
+      await openTracesTab(page);
+      await expectTraceScatterplot(page);
+      await selectTrace(page, traces[0]?.traceID);
+      await expectTraceDetails(page);
+    }
+  );
+
+  test(
     'See graph traces for details service details',
     waypointTracingOnly,
     async ({ page, request, serviceDetailsPage }) => {

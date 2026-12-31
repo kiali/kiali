@@ -239,6 +239,11 @@ EOF
     fi
   fi
 
+  if [ "${AMBIENT_ENABLED}" == "true" ]; then
+    echo "Deploying myapp stable/canary ambient tracing demo ..."
+    "${SCRIPT_DIR}/ambient/install-myapp-canary-demo.sh" -c ${CLIENT_EXE} -a ${ARCH}
+  fi
+
   # Only install loggers demo if not in bookinfo-only mode
   if [ "${BOOKINFO_ONLY}" != "true" ]; then
     echo "Deploying loggers demo..."
@@ -254,10 +259,13 @@ EOF
 
   if [ "${BOOKINFO_ONLY}" == "true" ]; then
     wait_for_workloads "bookinfo"
+    if [ "${AMBIENT_ENABLED}" == "true" ]; then
+      wait_for_workloads "test-ambient-canary-service"
+    fi
   elif [ "${AMBIENT_ENABLED}" == "true" ]; then
     ns_list="bookinfo alpha"
     [ "${INSTALL_ERRORRATES_BETA}" == "true" ] && ns_list="${ns_list} beta"
-    ns_list="${ns_list} gamma test-ambient test-sidecar"
+    ns_list="${ns_list} gamma test-ambient-canary-service test-ambient test-sidecar"
     for namespace in ${ns_list}
     do
       wait_for_workloads "${namespace}"
@@ -284,6 +292,8 @@ else
           "${SCRIPT_DIR}/ambient/install-waypoints.sh" --delete true
           echo "Deleting ambient sidecars demo..."
           "${SCRIPT_DIR}/ambient/install-sidecars-ambient.sh" --delete true
+          echo "Deleting myapp stable/canary tracing demo ..."
+          "${SCRIPT_DIR}/ambient/install-myapp-canary-demo.sh" --delete true
     else
           echo "Deleting bookinfo demo..."
           "${SCRIPT_DIR}/install-bookinfo-demo.sh" --delete-bookinfo true -c kubectl
@@ -291,6 +301,8 @@ else
           "${SCRIPT_DIR}/ambient/install-waypoints.sh" --delete true -c kubectl
           echo "Deleting ambient sidecars demo..."
           "${SCRIPT_DIR}/ambient/install-sidecars-ambient.sh" --delete true -c kubectl
+          echo "Deleting myapp stable/canary tracing demo ..."
+          "${SCRIPT_DIR}/ambient/install-myapp-canary-demo.sh" --delete true -c kubectl
     fi
   else
     if [ "${IS_OPENSHIFT}" == "true" ]; then

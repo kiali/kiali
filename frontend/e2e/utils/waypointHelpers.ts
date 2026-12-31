@@ -2,7 +2,7 @@ import type { APIRequestContext } from '@playwright/test';
 
 import { NodeAttr } from './graphSelect';
 import { discoverKialiRuntimeInfo } from './kialiCaching';
-import { kubectlExec } from './kubectl';
+import { kubectlExec, kubectlNamespaceExists } from './kubectl';
 import { kialiUrl } from './kialiUrl';
 
 type ProxyStatus = {
@@ -375,6 +375,20 @@ export async function prepareBookinfoWaypoint(request: APIRequestContext): Promi
   await waitForWorkloadTraces(request, 'bookinfo', 'bookinfo-gateway-istio');
   await labelNamespaceWithWaypoint(request, 'bookinfo');
   await waitForBookinfoWaypointGraphTraffic(request, 'ztunnel', 'bookinfo');
+}
+
+const MYAPP_STABLE_TRACING_NAMESPACE = 'test-ambient-canary-service';
+
+/**
+ * Readiness for the myapp stable/canary fixture (#10762). install-myapp-canary-demo.sh
+ * enrolls the namespace like install-waypoints.sh; setup only waits for a healthy waypoint.
+ * No-op when demo was not installed.
+ */
+export async function prepareMyappStableServiceTracing(request: APIRequestContext): Promise<void> {
+  if (!kubectlNamespaceExists(MYAPP_STABLE_TRACING_NAMESPACE)) {
+    return;
+  }
+  await waitForHealthyWaypoint(request, MYAPP_STABLE_TRACING_NAMESPACE, 'waypoint');
 }
 
 const SIDECAR_AMBIENT_SIDECAR_NS = 'test-sidecar';
