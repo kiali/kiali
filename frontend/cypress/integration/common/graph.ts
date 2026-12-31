@@ -400,7 +400,9 @@ Then(
       .then(url => {
         const namespacesParam = new URL(url).searchParams.get('namespaces') ?? '';
         const namespace = namespacesParam.split(',')[0];
-        return waitForWaypointNodeVisibleInGraph(namespace, { cluster, graphType: 'workload', workload });
+        // Cold Prometheus in a remote cluster can lag waypoint series well past
+        // the default budget on a fresh multicluster install; double it here.
+        return waitForWaypointNodeVisibleInGraph(namespace, { cluster, graphType: 'workload', workload }, 60);
       })
       .then(() => refetchNamespacesGraph())
       .then(() =>

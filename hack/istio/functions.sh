@@ -57,6 +57,71 @@ reduce_addon_resources() {
   esac
 }
 
+# sail_needs_quay_image_hub_override [version]
+# True when Sail charts for this Istio version still pin digests at registry.istio.io
+# (anonymous pull tokens return 403). Optional version defaults to ISTIO_VERSION.
+sail_needs_quay_image_hub_override() {
+  local version="${1:-${ISTIO_VERSION:-}}"
+  local minor
+  minor=$(echo "${version}" | cut -d. -f1-2)
+  [[ "${minor}" =~ ^1\.(2[89]|30)$ ]] && [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+}
+
+# sail_effective_istio_version_for_images <spec.version from Istio CR>
+# Resolves the Istio tag to use for Sail global.hub/tag overrides from the CR version
+# Sail will apply. Echoes empty when spec.version is unset (operator default) so callers
+# must not pin images from the CLI ISTIO_VERSION alone.
+sail_effective_istio_version_for_images() {
+  local final_version="$1"
+  local cr_minor cli_minor
+
+  if [ -z "${final_version}" ]; then
+    return 0
+  fi
+  if [[ "${final_version}" =~ ^v([0-9]+\.[0-9]+)-latest$ ]]; then
+    cr_minor="${BASH_REMATCH[1]}"
+    if [[ "${ISTIO_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+      cli_minor=$(echo "${ISTIO_VERSION}" | cut -d. -f1-2)
+      if [ "${cr_minor}" = "${cli_minor}" ]; then
+        echo "${ISTIO_VERSION}"
+        return 0
+      fi
+    fi
+    echo "${cr_minor}.0"
+    return 0
+  fi
+  if [[ "${final_version}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$ ]]; then
+    echo "${BASH_REMATCH[1]}"
+  fi
+}
+
+# rewrite_registry_istio_images <yaml>
+# Istio 1.28-1.31 bookinfo samples pin images to registry.istio.io, which no longer
+# issues anonymous pull tokens (403). Mirror to quay.io/sail-dev (same hub as the
+# Sail component override in install-istio-via-sail.sh). Echoes the path to apply
+# (rewritten copy, or the original when no rewrite is needed). Status messages go
+# to stderr so callers can safely capture the path via command substitution.
+rewrite_registry_istio_images() {
+  local src="$1"
+  if [ ! -f "${src}" ]; then
+    echo "ERROR: manifest not found: ${src}" >&2
+    return 1
+  fi
+  if grep -q 'registry\.istio\.io/release/' "${src}"; then
+    local dest
+    dest="$(mktemp "${TMPDIR:-/tmp}/bookinfo-quay.XXXXXX.yaml")"
+    if ! sed 's|registry\.istio\.io/release/|quay.io/sail-dev/|g' "${src}" > "${dest}"; then
+      rm -f "${dest}"
+      echo "ERROR: failed to rewrite ${src}" >&2
+      return 1
+    fi
+    echo "Images in ${src} use registry.istio.io; rewriting hub to quay.io/sail-dev (${dest})" >&2
+    echo "${dest}"
+  else
+    echo "${src}"
+  fi
+}
+
 # Returns 0 if a smcp in given namespaces contains .spec.mode=ClusterWide, 1 otherwise.
 is_cluster_wide() {
   local mode=$(${CLIENT_EXE} get smcp -n ${ISTIO_NAMESPACE} -o=jsonpath='{.items[0].spec.mode}' 2> /dev/null || true)

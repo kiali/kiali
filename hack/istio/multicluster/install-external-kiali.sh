@@ -252,6 +252,10 @@ done
 # Configure Prometheus federation
 ${CLIENT_EXE} patch svc prometheus -n ${ISTIO_NAMESPACE} --context ${CLUSTER2_CONTEXT} -p "{\"spec\": {\"type\": \"LoadBalancer\"}}"
 
+# MetalLB may not assign the ingress IP immediately; without this wait the
+# federation config below is silently skipped and west metrics never reach Kiali.
+${CLIENT_EXE} wait --context=${CLUSTER2_CONTEXT} --for=jsonpath='{.status.loadBalancer.ingress}' -n ${ISTIO_NAMESPACE} service/prometheus --timeout=180s
+
 WEST_PROMETHEUS_ADDRESS=$(${CLIENT_EXE} --context=${CLUSTER2_CONTEXT} -n ${ISTIO_NAMESPACE} get svc prometheus -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
 if [ -z "${WEST_PROMETHEUS_ADDRESS}" ]; then
   echo "WARNING! Prometheus not updated - cannot determine the west prometheus load balancer ingress IP"

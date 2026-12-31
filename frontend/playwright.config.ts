@@ -98,7 +98,9 @@ export default defineConfig({
     {
       name: 'setup',
       testMatch: /auth\.setup\.ts/,
-      testDir: './e2e/global-setup'
+      testDir: './e2e/global-setup',
+      // waitForKialiReady (up to 180s) + OpenShift OAuth login on Jenkins OSSM jobs.
+      timeout: 240_000
     },
     {
       name: 'caching-setup',

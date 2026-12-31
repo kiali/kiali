@@ -27,7 +27,9 @@ infomsg() {
 }
 
 determine_tracing_use_waypoint_name() {
-  # use_waypoint_name is needed for Istio < 1.28 and Istio >= 1.30 (not for 1.28.x / 1.29.x)
+  # use_waypoint_name is needed for Istio < 1.28 and Istio >= 1.32
+  # (not for 1.28.x–1.31.x: Jaeger keeps app/service names like ratings.bookinfo.svc,
+  # so querying as waypoint.<ns> returns empty traces and breaks Playwright ambient).
   if [ -z "${AMBIENT:-}" ]; then
     echo "false"
     return 0
@@ -47,7 +49,7 @@ determine_tracing_use_waypoint_name() {
     }
   fi
 
-  if kiali_istio_version_lt "${effective_version}" "1.28.0" || ! kiali_istio_version_lt "${effective_version}" "1.30.0"; then
+  if kiali_istio_version_lt "${effective_version}" "1.28.0" || ! kiali_istio_version_lt "${effective_version}" "1.32.0"; then
     echo "true"
   else
     echo "false"

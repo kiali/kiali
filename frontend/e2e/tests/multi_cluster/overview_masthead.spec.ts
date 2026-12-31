@@ -1,6 +1,6 @@
 import { test } from '../../fixtures/kialiFixtures';
 import { skipUnlessHealthyIstioComponents } from '../../utils/istioStatus';
-import { cluster1Context, EAST, scaleDeploymentOnContext } from '../../utils/multiCluster';
+import { cluster1Context, EAST, scaleDeploymentOnContext, scaleIstiodOnContext } from '../../utils/multiCluster';
 import { multiClusterMutating, multiClusterOnly } from '../../utils/suite-tags';
 
 test.describe('Overview and masthead multi-cluster', () => {
@@ -49,13 +49,13 @@ test.describe('Overview and masthead multi-cluster', () => {
     multiClusterMutating,
     async ({ overviewPage }) => {
       try {
-        scaleDeploymentOnContext(cluster1Context(), 'istio-system', 'istiod', 0);
+        scaleIstiodOnContext(cluster1Context(), 0);
         await overviewPage.open();
         await overviewPage.expectUnhealthyClusters();
         await overviewPage.openClustersIssuesPopover();
         await overviewPage.expectClustersPopoverShowsIssues();
       } finally {
-        scaleDeploymentOnContext(cluster1Context(), 'istio-system', 'istiod', 1);
+        scaleIstiodOnContext(cluster1Context(), 1);
       }
       await overviewPage.open();
       await overviewPage.expectAllClustersHealthy();
