@@ -2,7 +2,7 @@ import type { APIRequestContext } from '@playwright/test';
 
 import { NodeAttr } from './graphSelect';
 import { discoverKialiRuntimeInfo } from './kialiCaching';
-import { kubectlExec } from './kubectl';
+import { kubectlExec, kubectlNamespaceExists } from './kubectl';
 import { kialiUrl } from './kialiUrl';
 
 type ProxyStatus = {
@@ -375,6 +375,15 @@ export async function prepareBookinfoWaypoint(request: APIRequestContext): Promi
   await waitForWorkloadTraces(request, 'bookinfo', 'bookinfo-gateway-istio');
   await labelNamespaceWithWaypoint(request, 'bookinfo');
   await waitForBookinfoWaypointGraphTraffic(request, 'ztunnel', 'bookinfo');
+}
+
+const AMBIENT_CANARY_SERVICE_NAMESPACE = 'test-ambient-canary-service';
+
+export async function prepareAmbientCanaryServiceTracing(request: APIRequestContext): Promise<void> {
+  if (!kubectlNamespaceExists(AMBIENT_CANARY_SERVICE_NAMESPACE)) {
+    return;
+  }
+  await waitForHealthyWaypoint(request, AMBIENT_CANARY_SERVICE_NAMESPACE, 'waypoint');
 }
 
 const SIDECAR_AMBIENT_SIDECAR_NS = 'test-sidecar';

@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myapp
+  namespace: test-ambient-canary-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: myapp
+  template:
+    metadata:
+      labels:
+        app: myapp
+        version: v1
+    spec:
+      containers:
+      - name: http
+        image: mirror.gcr.io/ealen/echo-server:0.9.0
+        ports:
+        - containerPort: 80
+          name: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: myapp-stable
+  namespace: test-ambient-canary-service
+spec:
+  selector:
+    app: myapp
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: myapp-canary
+  namespace: test-ambient-canary-service
+spec:
+  selector:
+    app: myapp
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: curl-client
+  namespace: test-ambient-canary-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: curl-client
+  template:
+    metadata:
+      labels:
+        app: curl-client
+    spec:
+      containers:
+      - name: curl
+        image: ${CURL_IMAGE}
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          while true; do
+            for svc in myapp-stable myapp-canary; do
+              if ! curl -sSf --connect-timeout 5 --max-time 15 -o /dev/null \
+                "http://${svc}.test-ambient-canary-service.svc.cluster.local/"; then
+                echo "[test-ambient-canary-service] curl failed for ${svc}"
+              fi
+            done
+            sleep 2
+          done
