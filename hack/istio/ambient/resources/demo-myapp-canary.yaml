@@ -69,9 +69,11 @@ spec:
         args:
         - |
           while true; do
-            if ! curl -sSf --connect-timeout 5 --max-time 15 -o /dev/null \
-              http://myapp-stable.test-ambient-canary-service.svc.cluster.local/; then
-              echo "[test-ambient-canary-service] curl failed for myapp-stable"
-            fi
+            for svc in myapp-stable myapp-canary; do
+              if ! curl -sSf --connect-timeout 5 --max-time 15 -o /dev/null \
+                "http://${svc}.test-ambient-canary-service.svc.cluster.local/"; then
+                echo "[test-ambient-canary-service] curl failed for ${svc}"
+              fi
+            done
             sleep 2
           done

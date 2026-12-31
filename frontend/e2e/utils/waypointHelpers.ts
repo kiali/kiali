@@ -377,18 +377,13 @@ export async function prepareBookinfoWaypoint(request: APIRequestContext): Promi
   await waitForBookinfoWaypointGraphTraffic(request, 'ztunnel', 'bookinfo');
 }
 
-const MYAPP_STABLE_TRACING_NAMESPACE = 'test-ambient-canary-service';
+const AMBIENT_CANARY_SERVICE_NAMESPACE = 'test-ambient-canary-service';
 
-/**
- * Readiness for the myapp stable/canary fixture (#10762). install-myapp-canary-demo.sh
- * enrolls the namespace like install-waypoints.sh; setup only waits for a healthy waypoint.
- * No-op when demo was not installed.
- */
-export async function prepareMyappStableServiceTracing(request: APIRequestContext): Promise<void> {
-  if (!kubectlNamespaceExists(MYAPP_STABLE_TRACING_NAMESPACE)) {
+export async function prepareAmbientCanaryServiceTracing(request: APIRequestContext): Promise<void> {
+  if (!kubectlNamespaceExists(AMBIENT_CANARY_SERVICE_NAMESPACE)) {
     return;
   }
-  await waitForHealthyWaypoint(request, MYAPP_STABLE_TRACING_NAMESPACE, 'waypoint');
+  await waitForHealthyWaypoint(request, AMBIENT_CANARY_SERVICE_NAMESPACE, 'waypoint');
 }
 
 const SIDECAR_AMBIENT_SIDECAR_NS = 'test-sidecar';
