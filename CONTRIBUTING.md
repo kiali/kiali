@@ -19,6 +19,7 @@ Before you make a change, please:
 - Open a [discussion](https://github.com/kiali/kiali/discussions) or an [issue](https://github.com/kiali/kiali/issues) describing in detail the motivation of work. Regardless of the repo where the work should be done (server, UI, operator, or helm charts), all discussions and issues should be submitted to the main kiali/kiali repo using those links provided.
 - Let the maintainers comment on the question or refine the issue.
 - Before starting work, make sure maintainers have agreed that the work should be done and has added the issue to the backlog.
+- Understand what you are changing: do not submit AI-generated code unless you understand the feature, the code, and the issue you are working on, and can build, run, and test the change yourself. See [AI-Assisted Contributions](#ai-assisted-contributions) below and the [AI Policy](./AI_POLICY.md) for details.
 - When the design/approach/discussion is ready, prepare a Pull Request with the changes.
 
 ### Good first issues
@@ -43,6 +44,8 @@ See the [Style Guide](./STYLE_GUIDE.adoc) about getting your code in style.
 
 If you use AI tools (such as GitHub Copilot, ChatGPT, Claude, Cursor, or similar) to assist with your contributions, please review the [AI Policy](./AI_POLICY.md) for guidelines on responsible use, disclosure requirements, and quality standards.
 
+AI tools may help you write code, but they cannot substitute for your own understanding of what you are submitting. Do not submit AI-generated pull requests unless you understand the feature, the code, and the issue you are working on. We do not accept AI-produced code on its own — every contribution must have a human author who can explain, build, run, and test the change. If you have not used or do not understand the part of Kiali you are proposing to modify, please start by using the software and discussing your intent with the community before submitting changes.
+
 ### Commit Signing
 
 All repositories in the Kiali organization require commits to be cryptographically signed. Before submitting changes to any Kiali repo, make sure your git environment is configured to sign commits. See [COMMIT-SIGNING-SETUP.md](./COMMIT-SIGNING-SETUP.md) for step-by-step instructions.
@@ -58,6 +61,11 @@ Pull requests will be reviewed by the team of committers and they will come up w
 suggestions on how to improve the pull-request. You should be prepared to take that
 feedback into account, add further commits into the pull-request until the pull-request
 is eventually merged.
+
+Contributing does not end when the pull-request is opened. Authors are expected to
+respond to review comments, answer questions about the change, and submit updates in
+a timely manner. A pull-request is a collaboration — if you do not have the time to
+see it through the review process, please wait until you do before submitting.
 
 ## License
 
