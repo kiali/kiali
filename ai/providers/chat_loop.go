@@ -37,6 +37,21 @@ type PrepareNextTurnFunc func(
 	onChunk func(string),
 ) (shouldContinue bool, extraText string)
 
+// troubleshootMaxToolIterations is the tool-call cap for troubleshooting mode.
+// Troubleshooting needs more iterative diagnostic steps than ask mode; this
+// matches the limit used by OpenShift Lightspeed (openshift/lightspeed-service#3129).
+const troubleshootMaxToolIterations = 35
+
+// MaxToolIterationsForMode returns the tool-iteration cap for a chat mode: the
+// configured limit for ask mode, and at least troubleshootMaxToolIterations for
+// troubleshooting mode.
+func MaxToolIterationsForMode(configured int, mode types.ChatInteractionMode) int {
+	if mode == types.ChatInteractionModeTroubleshoot && configured < troubleshootMaxToolIterations {
+		return troubleshootMaxToolIterations
+	}
+	return configured
+}
+
 // RunChatLoop is the shared streaming orchestration used by every LLM provider.
 //
 // Each iteration:

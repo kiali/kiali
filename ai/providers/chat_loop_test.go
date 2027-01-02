@@ -13,6 +13,26 @@ import (
 	"github.com/kiali/kiali/ai/types"
 )
 
+// --- MaxToolIterationsForMode tests ---
+
+func TestMaxToolIterationsForMode(t *testing.T) {
+	tests := []struct {
+		name       string
+		configured int
+		mode       types.ChatInteractionMode
+		want       int
+	}{
+		{name: "ask mode keeps the configured limit", configured: 5, mode: types.ChatInteractionModeAsk, want: 5},
+		{name: "troubleshoot mode gets the higher limit", configured: 5, mode: types.ChatInteractionModeTroubleshoot, want: troubleshootMaxToolIterations},
+		{name: "troubleshoot mode keeps a higher configured limit", configured: 40, mode: types.ChatInteractionModeTroubleshoot, want: 40},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, MaxToolIterationsForMode(tt.configured, tt.mode))
+		})
+	}
+}
+
 // --- RunChatLoop tests ---
 
 // collectChunks returns an onChunk callback that appends every received SSE
