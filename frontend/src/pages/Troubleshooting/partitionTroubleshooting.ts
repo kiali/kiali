@@ -130,7 +130,7 @@ export const troubleshootingRuleLabels = (
   'k8s-sidecar-not-ready': translateFn('Sidecar container not ready'),
   'k8s-zero-endpoints': translateFn('Service has zero endpoints'),
   'mesh-missing-sidecar': translateFn('Missing Istio sidecar'),
-  'mesh-proxy-version': translateFn('Proxy version drift'),
+  'mesh-proxy-version': translateFn('Proxy version skew'),
   'mesh-xds-sync': translateFn('Envoy xDS desynchronization'),
   'obs-prometheus-health': translateFn('Prometheus health query failure'),
   'obs-unreachable': translateFn('Unreachable observability component'),

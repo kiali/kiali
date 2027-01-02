@@ -45,7 +45,13 @@ const (
 	istioProductNameUnknown          = "Unknown Istio Implementation"
 )
 
-func parseRawIstioVersion(rawVersion string) *models.ExternalServiceInfo {
+// IsUpstreamIstio reports whether the version parser classified the build as an upstream release.
+func IsUpstreamIstio(info *models.ExternalServiceInfo) bool {
+	return info != nil && info.Name == istioProductNameUpstream
+}
+
+// ParseIstiodVersion identifies the product and version reported by Istiod's /version endpoint.
+func ParseIstiodVersion(rawVersion string) *models.ExternalServiceInfo {
 	product := models.ExternalServiceInfo{Name: "Unknown", Version: "Unknown"}
 
 	// First see if it is upstream Istio (either a release or snapshot).
@@ -117,15 +123,14 @@ func parseRawIstioVersion(rawVersion string) *models.ExternalServiceInfo {
 		}
 	}
 
-	// see if it is a released version of Istio
+	// Official Istiod /version responses include the release, Git revision, and build status.
+	// After checking known vendor and prerelease formats above, use the first X.Y.Z as the release version.
 	istioVersionStringArr = istioVersionExpr.FindStringSubmatch(rawVersion)
 	if istioVersionStringArr != nil {
 		log.Tracef("Detected Istio version [%v]", rawVersion)
 		if len(istioVersionStringArr) > 1 {
 			product.Name = istioProductNameUpstream
-			product.Version = istioVersionStringArr[1] // get regex group #1 ,which is the "#.#.#" version string
-
-			// we know this is Istio upstream - either a supported or unsupported version - return now
+			product.Version = istioVersionStringArr[1]
 			return &product
 		}
 	}
@@ -219,7 +224,7 @@ func GetVersion(ctx context.Context, conf *config.Config, client kubernetes.Clie
 		}
 
 		rawVersion := string(body)
-		return parseRawIstioVersion(rawVersion), nil
+		return ParseIstiodVersion(rawVersion), nil
 	}
 
 	istiods, err := GetHealthyIstiodPods(kubeCache, controlPlane.Revision, controlPlane.IstiodNamespace)
@@ -243,5 +248,5 @@ func GetVersion(ctx context.Context, conf *config.Config, client kubernetes.Clie
 		return nil, fmt.Errorf("failed to get mesh version: %s", err)
 	}
 
-	return parseRawIstioVersion(string(resp)), nil
+	return ParseIstiodVersion(string(resp)), nil
 }

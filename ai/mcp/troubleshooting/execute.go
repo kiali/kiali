@@ -88,7 +88,7 @@ func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSum
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
-		dataPlane = dataPlaneProblems(ki, summary.Components.DataPlane, proxyComparisonVersion(summary), nsMeta, cluster, namespace, multiCluster, seenTargets, sem)
+		dataPlane = dataPlaneProblems(ki, summary.Components.DataPlane, nsMeta, cluster, namespace, multiCluster, seenTargets, sem)
 	}()
 	go func() {
 		defer wg.Done()
@@ -114,18 +114,6 @@ func collectProblems(ki *mcputil.KialiInterface, summary get_mesh_status.MeshSum
 	problems = append(problems, connectivityProblems(summary.ConnectivityGraph, summary.CriticalAlerts, cluster, namespace, multiCluster, seenTargets)...)
 
 	return problems
-}
-
-// A mesh-wide version is a safe baseline only when the reported Istiod versions agree.
-func proxyComparisonVersion(summary get_mesh_status.MeshSummaryFormatted) string {
-	version := summary.Environment.IstioVersion
-	normalized := normalizeIstioVersion(version)
-	for _, node := range summary.Components.ControlPlane.Nodes {
-		if current := normalizeIstioVersion(node.Version); current != "" && current != normalized {
-			return ""
-		}
-	}
-	return version
 }
 
 func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster string, multiCluster bool, seenTargets map[string]bool) []Problem {
@@ -195,7 +183,6 @@ func controlPlaneProblems(cp get_mesh_status.MeshSummaryControlPlane, cluster st
 func dataPlaneProblems(
 	ki *mcputil.KialiInterface,
 	dp get_mesh_status.MeshSummaryDataPlane,
-	controlPlaneVersion string,
 	nsMeta map[string]namespaceMetadata,
 	cluster, namespace string,
 	multiCluster bool,
@@ -237,7 +224,7 @@ func dataPlaneProblems(
 		targets = append(targets, target)
 		health = append(health, ns.Health)
 	}
-	found := analyzeMonitoredNamespaces(ki, pending, controlPlaneVersion, sem)
+	found := analyzeMonitoredNamespaces(ki, pending, sem)
 	if ki != nil && ki.Request != nil && ki.Request.Context().Err() != nil {
 		return nil
 	}

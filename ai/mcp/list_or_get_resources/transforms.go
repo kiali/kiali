@@ -284,31 +284,24 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 	}
 
 	proxyVersion := ""
+	hasUniformProxyVersion := true
+	isWaypoint := wl.IsWaypointWorkload()
 	var syncStatus *SyncStatus
 	var pods []PodInfo
 	for _, pod := range wl.Pods {
-		var containerNames []string
-		for _, c := range pod.Containers {
-			if !c.IsProxy {
-				containerNames = append(containerNames, c.Name)
-			}
-		}
-
 		initStatus := "None"
 		proxyStatus := "None"
+		proxyImage := ""
 		for _, c := range pod.IstioInitContainers {
-			if c.IsReady {
-				if c.Name == "istio-init" {
+			switch c.Name {
+			case "istio-init":
+				if c.IsReady {
 					initStatus = "Ready"
 				}
-				if c.Name == "istio-proxy" {
+			case "istio-proxy":
+				proxyImage = c.Image
+				if c.IsReady {
 					proxyStatus = "Ready"
-					if proxyVersion == "" {
-						parts := strings.Split(c.Image, ":")
-						if len(parts) > 1 {
-							proxyVersion = parts[len(parts)-1]
-						}
-					}
 				}
 			}
 		}
@@ -317,12 +310,18 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 				if c.IsReady {
 					proxyStatus = "Ready"
 				}
-				if proxyVersion == "" {
-					parts := strings.Split(c.Image, ":")
-					if len(parts) > 1 {
-						proxyVersion = parts[len(parts)-1]
-					}
+				if proxyImage == "" {
+					proxyImage = c.Image
 				}
+			}
+		}
+		var containerNames []string
+		for _, c := range pod.Containers {
+			if !c.IsProxy {
+				containerNames = append(containerNames, c.Name)
+			}
+			if isWaypoint && proxyImage == "" && c.Name == models.IstioProxy {
+				proxyImage = c.Image
 			}
 		}
 
@@ -335,17 +334,42 @@ func TransformWorkloadDetail(wl *models.Workload, ztunnelDump *kubernetes.Ztunne
 			}
 		}
 
+		var podProxyVersionComparison *ProxyVersionComparison
+		if pv := pod.ProxyVersion; pv != nil {
+			podProxyVersionComparison = &ProxyVersionComparison{
+				ControlPlaneRevision: pv.ControlPlaneRevision,
+				ControlPlaneVersion:  pv.ControlPlaneVersion,
+				ProxyVersion:         pv.ProxyVersion,
+				Reason:               pv.Reason,
+				State:                pv.State,
+			}
+			if proxyVersion == "" {
+				proxyVersion = pv.ProxyVersion
+			}
+			hasUniformProxyVersion = hasUniformProxyVersion && pv.ProxyVersion != "" && pv.ProxyVersion == proxyVersion
+		} else if isWaypoint || pod.HasIstioSidecar() {
+			hasUniformProxyVersion = false
+		}
+
 		pods = append(pods, PodInfo{
-			ContainerFailures: pod.ContainerFailures,
-			Containers:        containerNames,
-			IstioInit:         initStatus,
-			IstioProxy:        proxyStatus,
-			Name:              pod.Name,
-			Status:            pod.Status,
+			ContainerFailures:      pod.ContainerFailures,
+			Containers:             containerNames,
+			IstioInit:              initStatus,
+			IstioProxy:             proxyStatus,
+			Name:                   pod.Name,
+			ProxyImage:             proxyImage,
+			ProxyVersionComparison: podProxyVersionComparison,
+			Status:                 pod.Status,
 		})
 	}
 	if pods == nil {
 		pods = []PodInfo{}
+	}
+
+	// One pod's version can misrepresent a workload during a rollout. Leave the workload
+	// version empty when reports are mixed or incomplete and use the pod reports for details.
+	if !hasUniformProxyVersion {
+		proxyVersion = ""
 	}
 
 	var valNames []string

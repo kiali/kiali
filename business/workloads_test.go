@@ -1920,6 +1920,10 @@ func TestValidateWaypointProxyStatus(t *testing.T) {
 	assert.Equal(pod.ProxyStatus.EDS, "Synced")
 	assert.Equal(pod.ProxyStatus.LDS, "Synced")
 	assert.Equal(pod.ProxyStatus.RDS, "IGNORED")
+	assert.Equal("1.24.1", pod.ProxyStatus.IstioVersion)
+	// The per-pod version comparison is attached in the same pass, from the same cached status.
+	require.NotNil(t, pod.ProxyVersion)
+	assert.Equal("1.24.1", pod.ProxyVersion.ProxyVersion)
 }
 
 func TestGetWorkloadSetsIsGateway(t *testing.T) {

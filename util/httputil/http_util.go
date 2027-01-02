@@ -1,6 +1,7 @@
 package httputil
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -27,7 +28,11 @@ func HttpMethods() []string {
 }
 
 func HttpGet(url string, auth *config.Auth, timeout time.Duration, customHeaders map[string]string, cookies []*http.Cookie, conf *config.Config) ([]byte, int, []*http.Cookie, error) {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	return HttpGetContext(context.Background(), url, auth, timeout, customHeaders, cookies, conf)
+}
+
+func HttpGetContext(ctx context.Context, url string, auth *config.Auth, timeout time.Duration, customHeaders map[string]string, cookies []*http.Cookie, conf *config.Config) ([]byte, int, []*http.Cookie, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, 0, nil, err
 	}

@@ -29,9 +29,39 @@ type ProxyStatusService struct {
 	namespace      *NamespaceService
 }
 
-// GetPodProxyStatus isSubscribed is used to return IGNORED if sent is empty, instead of NOT_SENT
-func (in *ProxyStatusService) GetPodProxyStatus(cluster, ns, pod string, isSubscribed bool) *models.ProxyStatus {
-	return castProxyStatus(in.kialiCache.GetPodProxyStatus(cluster, ns, pod), isSubscribed)
+// populatePodProxyStatus derives xDS status and version comparison from the same Istiod poll.
+func (in *ProxyStatusService) populatePodProxyStatus(cluster, namespace string, pod *models.Pod, isWaypoint bool) {
+	if !isWaypoint && !pod.HasIstioSidecar() {
+		return
+	}
+	if !in.conf.ExternalServices.Istio.IstioAPIEnabled {
+		pod.ProxyStatus = nil
+		pod.ProxyVersion = models.UnknownProxyVersion(models.ProxyVersionReasonIstioAPIDisabled)
+		return
+	}
+
+	status := in.kialiCache.GetPodProxyStatus(cluster, namespace, pod.Name)
+	pod.ProxyStatus = castProxyStatus(status, !isWaypoint)
+	pod.ProxyVersion = proxyVersionComparison(status)
+}
+
+func proxyVersionComparison(ps *kubernetes.ProxyStatus) *models.ProxyVersionComparison {
+	if ps == nil {
+		return models.UnknownProxyVersion(models.ProxyVersionReasonProxyNotConnected)
+	}
+	comparison := &models.ProxyVersionComparison{
+		ProxyVersion:         ps.IstioVersion,
+		ControlPlaneVersion:  ps.ControlPlane.Version,
+		ControlPlaneRevision: ps.ControlPlane.Revision,
+		ControlPlaneCluster:  ps.ControlPlane.Cluster,
+	}
+	if ps.VersionConflict {
+		comparison.State = models.ProxyVersionUnknown
+		comparison.Reason = models.ProxyVersionReasonConflictingIstiodReports
+		return comparison
+	}
+	comparison.State, comparison.Reason = models.CompareProxyVersions(ps.IstioVersion, ps.ControlPlane.Version)
+	return comparison
 }
 
 // castProxyStatus returns a status string depending on the proxyStatus and whether the proxy is subscribed
@@ -46,6 +76,8 @@ func castProxyStatus(ps *kubernetes.ProxyStatus, isSubscribed bool) *models.Prox
 		EDS: xdsStatus(ps.EndpointSent, ps.EndpointAcked, isSubscribed),
 		LDS: xdsStatus(ps.ListenerSent, ps.ListenerAcked, isSubscribed),
 		RDS: xdsStatus(ps.RouteSent, ps.RouteAcked, isSubscribed),
+
+		IstioVersion: ps.IstioVersion,
 	}
 }
 

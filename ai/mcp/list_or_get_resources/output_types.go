@@ -151,14 +151,24 @@ type WorkloadIstioInfo struct {
 }
 
 type PodInfo struct {
-	Containers []string `json:"containers"`
-	IstioInit  string   `json:"istio_init"`
-	IstioProxy string   `json:"istio_proxy"`
-	Name       string   `json:"name"`
-	Status     string   `json:"status"`
+	Containers             []string                `json:"containers"`
+	IstioInit              string                  `json:"istio_init"`
+	IstioProxy             string                  `json:"istio_proxy"`
+	Name                   string                  `json:"name"`
+	ProxyImage             string                  `json:"proxy_image,omitempty"`
+	ProxyVersionComparison *ProxyVersionComparison `json:"proxy_version_comparison,omitempty"`
+	Status                 string                  `json:"status"`
 
 	// Troubleshooting inspects the workload detail before it is serialized for MCP.
 	ContainerFailures []models.ContainerFailure `json:"-"`
+}
+
+type ProxyVersionComparison struct {
+	ControlPlaneRevision string                             `json:"control_plane_revision,omitempty"`
+	ControlPlaneVersion  string                             `json:"control_plane_version,omitempty"`
+	ProxyVersion         string                             `json:"proxy_version,omitempty"`
+	Reason               string                             `json:"reason,omitempty"`
+	State                models.ProxyVersionComparisonState `json:"state"`
 }
 
 type WorkloadDetailResponse struct {

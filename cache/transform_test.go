@@ -28,6 +28,7 @@ func TestGetPodTrimmed(t *testing.T) {
 					Name: "o",
 				},
 			},
+			UID: "pod-uid",
 		},
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{
@@ -71,6 +72,7 @@ func TestGetPodTrimmed(t *testing.T) {
 					Name: "o",
 				},
 			},
+			UID: "pod-uid",
 		},
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{

@@ -132,7 +132,7 @@ func TestParseIstioRawVersion(t *testing.T) {
 	}
 
 	for _, versionToTest := range versionsToTest {
-		p := parseRawIstioVersion(versionToTest.rawVersion)
+		p := ParseIstiodVersion(versionToTest.rawVersion)
 		if p.Name != versionToTest.name {
 			t.Errorf("Cannot validate [%+v] - name is incorrect: %+v", versionToTest, p)
 		}

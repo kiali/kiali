@@ -280,6 +280,9 @@ func TestTransformWorkloadDetail(t *testing.T) {
 					{Name: "istio-proxy", Image: "istio/proxyv2:1.28.0", IsProxy: true, IsReady: true},
 				},
 				ProxyStatus: &models.ProxyStatus{CDS: "Synced", EDS: "Synced", LDS: "Synced", RDS: "Synced"},
+				ProxyVersion: &models.ProxyVersionComparison{
+					State: models.ProxyVersionMatch, ProxyVersion: "1.28.0", ControlPlaneVersion: "1.28.0", ControlPlaneRevision: "default",
+				},
 			},
 		},
 		Services: []models.ServiceOverview{
@@ -317,6 +320,10 @@ func TestTransformWorkloadDetail(t *testing.T) {
 	assert.Equal(t, "100%", result.Status.TrafficSuccessRate.Inbound)
 	assert.Equal(t, "Sidecar", result.Istio.Mode)
 	assert.Equal(t, "1.28.0", result.Istio.ProxyVersion)
+	require.Len(t, result.Pods, 1)
+	assert.Equal(t, "istio/proxyv2:1.28.0", result.Pods[0].ProxyImage)
+	require.NotNil(t, result.Pods[0].ProxyVersionComparison)
+	assert.Equal(t, models.ProxyVersionMatch, result.Pods[0].ProxyVersionComparison.State)
 	assert.NotNil(t, result.Istio.SyncStatus)
 	assert.Equal(t, "Synced", result.Istio.SyncStatus.CDS)
 	assert.Contains(t, result.Istio.Validations, "bookinfo-gw")
@@ -792,4 +799,153 @@ func TestTransformArgoCDAppListFromItems_Empty(t *testing.T) {
 
 	result = TransformArgoCDAppListFromItems([]any{}, "test-cluster")
 	assert.Empty(t, result.Applications)
+}
+
+func TestTransformWorkloadDetail_ProxyVersionIsReportedNotImageTag(t *testing.T) {
+	cases := map[string]struct {
+		image    string
+		reported *models.ProxyVersionComparison
+		expected string
+	}{
+		"digest-only image": {
+			image:    "docker.io/istio/proxyv2@sha256:ae0042b86a8eb4cbf5c784f24a4ddebfff23e69e972f812aa31f30e800f68954",
+			reported: &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.31.4", ControlPlaneVersion: "1.31.4"},
+			expected: "1.31.4",
+		},
+		"tag plus digest image": {
+			image:    "docker.io/istio/proxyv2:1.31.4@sha256:ae0042b86a8eb4cbf5c784f24a4ddebfff23e69e972f812aa31f30e800f68954",
+			reported: &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.31.4", ControlPlaneVersion: "1.31.4"},
+			expected: "1.31.4",
+		},
+		"registry port without tag": {
+			image:    "myregistry:5000/istio/proxyv2",
+			reported: &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.31.4", ControlPlaneVersion: "1.31.4"},
+			expected: "1.31.4",
+		},
+		"no reported version": {
+			image:    "docker.io/istio/proxyv2@sha256:ae0042b86a8eb4cbf5c784f24a4ddebfff23e69e972f812aa31f30e800f68954",
+			reported: models.UnknownProxyVersion(models.ProxyVersionReasonIstioAPIDisabled),
+			expected: "",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			wl := &models.Workload{
+				Pods: models.Pods{{
+					Name:            "details-v1-abc",
+					IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy", Image: tc.image, IsProxy: true, IsReady: true}},
+					ProxyVersion:    tc.reported,
+				}},
+				Validations: models.IstioValidations{},
+			}
+			wl.Name = "details-v1"
+			wl.Namespace = "bookinfo"
+			wl.IstioSidecar = true
+
+			result := TransformWorkloadDetail(wl, nil, nil)
+
+			assert.Equal(t, tc.expected, result.Istio.ProxyVersion)
+			require.Len(t, result.Pods, 1)
+			assert.Equal(t, tc.image, result.Pods[0].ProxyImage)
+			require.NotNil(t, result.Pods[0].ProxyVersionComparison)
+			assert.Equal(t, tc.reported.State, result.Pods[0].ProxyVersionComparison.State)
+		})
+	}
+}
+
+func TestTransformWorkloadDetail_ProxyImagePerPod(t *testing.T) {
+	wl := &models.Workload{
+		Pods: models.Pods{
+			{
+				Name: "regular-sidecar",
+				IstioContainers: []*models.ContainerInfo{
+					{Name: "istio-proxy", Image: "istio/proxyv2:1.31.5", IsProxy: true, IsReady: true},
+				},
+			},
+			{
+				Name: "unready-native-sidecar",
+				IstioInitContainers: []*models.ContainerInfo{
+					{Name: "istio-proxy", Image: "istio/proxyv2:1.32.1", IsProxy: true},
+				},
+			},
+			{
+				Name: "no-proxy",
+				IstioInitContainers: []*models.ContainerInfo{
+					{Name: "istio-init", Image: "istio/proxyv2:1.32.1", IsReady: true},
+				},
+			},
+		},
+	}
+
+	result := TransformWorkloadDetail(wl, nil, nil)
+
+	require.Len(t, result.Pods, 3)
+	assert.Equal(t, "istio/proxyv2:1.31.5", result.Pods[0].ProxyImage)
+	assert.Equal(t, "istio/proxyv2:1.32.1", result.Pods[1].ProxyImage)
+	assert.Equal(t, "None", result.Pods[1].IstioProxy)
+	assert.Empty(t, result.Pods[2].ProxyImage)
+}
+
+func TestTransformWorkloadDetail_WaypointProxyImage(t *testing.T) {
+	const image = "istio/proxyv2:1.32.1"
+	wl := &models.Workload{
+		WorkloadListItem: models.WorkloadListItem{Labels: map[string]string{
+			"gateway.networking.k8s.io/gateway-name": "waypoint",
+		}},
+		Pods: models.Pods{{
+			Name:       "waypoint-pod",
+			Containers: []*models.ContainerInfo{{Name: models.IstioProxy, Image: image}},
+		}},
+	}
+	require.True(t, wl.IsWaypointWorkload())
+	result := TransformWorkloadDetail(wl, nil, nil)
+	require.Len(t, result.Pods, 1)
+	assert.Equal(t, image, result.Pods[0].ProxyImage)
+}
+
+func TestTransformWorkloadDetail_ProxyVersionRequiresAgreement(t *testing.T) {
+	proxyPod := func(name string, reported *models.ProxyVersionComparison) *models.Pod {
+		return &models.Pod{
+			Name:            name,
+			IstioContainers: []*models.ContainerInfo{{Name: "istio-proxy"}},
+			ProxyVersion:    reported,
+		}
+	}
+	first := proxyPod("first", &models.ProxyVersionComparison{State: models.ProxyVersionMatch, ProxyVersion: "1.31.5"})
+	sameVersion := proxyPod("same-version", &models.ProxyVersionComparison{
+		State: models.ProxyVersionUnknown, ProxyVersion: "1.31.5", Reason: models.ProxyVersionReasonControlPlaneVersionMissing,
+	})
+	differentVersion := proxyPod("different-version", &models.ProxyVersionComparison{State: models.ProxyVersionSkew, ProxyVersion: "1.32.1"})
+	missingVersion := proxyPod("missing-version", models.UnknownProxyVersion(models.ProxyVersionReasonProxyVersionMissing))
+	missingComparison := proxyPod("missing-comparison", nil)
+	noProxy := &models.Pod{Name: "no-proxy"}
+
+	cases := map[string]struct {
+		expected string
+		pods     models.Pods
+	}{
+		"reported versions agree":                   {expected: "1.31.5", pods: models.Pods{first, sameVersion, noProxy}},
+		"mixed versions":                            {pods: models.Pods{first, differentVersion}},
+		"mixed versions in reverse order":           {pods: models.Pods{differentVersion, first}},
+		"missing reported version":                  {pods: models.Pods{first, missingVersion}},
+		"missing reported version in reverse order": {pods: models.Pods{missingVersion, first}},
+		"missing comparison":                        {pods: models.Pods{first, missingComparison}},
+		"no proxies":                                {pods: models.Pods{noProxy}},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			result := TransformWorkloadDetail(&models.Workload{Pods: tc.pods}, nil, nil)
+
+			assert.Equal(t, tc.expected, result.Istio.ProxyVersion)
+			require.Len(t, result.Pods, len(tc.pods))
+			for i, pod := range tc.pods {
+				if pod.ProxyVersion != nil {
+					require.NotNil(t, result.Pods[i].ProxyVersionComparison)
+					assert.Equal(t, pod.ProxyVersion.ProxyVersion, result.Pods[i].ProxyVersionComparison.ProxyVersion)
+				}
+			}
+		})
+	}
 }
