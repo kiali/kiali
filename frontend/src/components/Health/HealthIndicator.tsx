@@ -24,7 +24,7 @@ export const HealthIndicator: React.FC<HealthIndicatorProps> = (props: HealthInd
         aria-label={t('Health indicator')}
         content={
           <div>
-            <strong>{globalStatus.name}</strong>
+            <strong>{H.getHealthStatusLabel(props.health, globalStatus)}</strong>
             <HealthDetails health={props.health} />
           </div>
         }

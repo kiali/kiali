@@ -3,6 +3,8 @@ import { kialiUrl } from './kialiUrl';
 
 type HealthResponse = {
   health?: {
+    workloadStatus?: { desiredReplicas: number };
+    workloadStatuses?: { desiredReplicas: number }[];
     status?: {
       status?: string;
     };
@@ -12,6 +14,7 @@ type HealthResponse = {
 type HealthProbe = {
   httpStatus: number;
   status?: string;
+  scaledToZero?: boolean;
 };
 
 /** Single health read. `status` is absent when the resource is not resolvable yet (non-2xx). */
@@ -22,7 +25,13 @@ const probeHealthStatus = async (request: APIRequestContext, resourcePath: strin
       return { httpStatus: response.status() };
     }
     const body = (await response.json()) as HealthResponse;
-    return { httpStatus: response.status(), status: body.health?.status?.status };
+    const workloads =
+      body.health?.workloadStatuses ?? (body.health?.workloadStatus ? [body.health.workloadStatus] : []);
+    return {
+      httpStatus: response.status(),
+      status: body.health?.status?.status,
+      scaledToZero: workloads.length > 0 && workloads.every(workload => workload.desiredReplicas === 0)
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.includes('Target page, context or browser has been closed')) {
@@ -36,7 +45,8 @@ const waitForResourceHealthStatus = async (
   request: APIRequestContext,
   resourcePath: string,
   expectedStatus: string,
-  timeoutMs = 90_000
+  timeoutMs = 90_000,
+  requireScaledToZero = false
 ): Promise<void> => {
   const deadline = Date.now() + timeoutMs;
   let lastStatus: string | undefined;
@@ -46,14 +56,30 @@ const waitForResourceHealthStatus = async (
     const probe = await probeHealthStatus(request, resourcePath);
     lastHttpStatus = probe.httpStatus;
     lastStatus = probe.status ?? lastStatus;
-    if (probe.status === expectedStatus) {
+    if (probe.status === expectedStatus && (!requireScaledToZero || probe.scaledToZero)) {
       return;
     }
     await new Promise(resolve => setTimeout(resolve, 5_000));
   }
 
+  const expected = requireScaledToZero ? `${expectedStatus} with zero desired replicas` : expectedStatus;
   throw new Error(
-    `Timeout waiting for ${resourcePath} to reach ${expectedStatus}. Last status: ${lastStatus ?? 'unknown'}, last HTTP: ${lastHttpStatus ?? 'unknown'}`
+    `Timeout waiting for ${resourcePath} to reach ${expected}. Last status: ${lastStatus ?? 'unknown'}, last HTTP: ${lastHttpStatus ?? 'unknown'}`
+  );
+};
+
+export const waitForScaledToZeroHealth = async (
+  request: APIRequestContext,
+  namespace: string,
+  kind: 'apps' | 'workloads',
+  name: string
+): Promise<void> => {
+  await waitForResourceHealthStatus(
+    request,
+    `/api/namespaces/${namespace}/${kind}/${name}?health=true`,
+    'Healthy',
+    90_000,
+    true
   );
 };
 

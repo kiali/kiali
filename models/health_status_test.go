@@ -64,14 +64,14 @@ func TestWorkloadStatusHealth(t *testing.T) {
 			expected: HealthStatusNA,
 		},
 		{
-			name: "Desired 0 returns NotReady (scaled down)",
+			name: "Desired 0 is healthy (scaled down)",
 			ws: &WorkloadStatus{
 				DesiredReplicas:   0,
 				CurrentReplicas:   0,
 				AvailableReplicas: 0,
 				SyncedProxies:     -1,
 			},
-			expected: HealthStatusNotReady,
+			expected: HealthStatusHealthy,
 		},
 		{
 			name: "All replicas healthy",

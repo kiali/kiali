@@ -1116,6 +1116,7 @@
   "Running {{name}}…": "Running {{name}}…",
   "Runtimes": "런타임",
   "Save": "저장",
+  "Scaled to 0": "0개로 축소됨",
   "Scheme value...": "스킴 값...",
   "Secret Name: {{secretName}}": "시크릿 이름: {{secretName}}",
   "Security": "보안",

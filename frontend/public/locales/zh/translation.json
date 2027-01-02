@@ -1138,6 +1138,7 @@
   "Running {{name}}…": "Running {{name}}…",
   "Runtimes": "运行时",
   "Save": "保存",
+  "Scaled to 0": "已缩容至 0",
   "Scheme value...": "方案值...",
   "Secret Name: {{secretName}}": "秘钥名称",
   "Security": "安全",

@@ -19,6 +19,7 @@ import (
 	"github.com/kiali/kiali/kubernetes/kubetest"
 	"github.com/kiali/kiali/models"
 	"github.com/kiali/kiali/prometheus/prometheustest"
+	"github.com/kiali/kiali/util"
 )
 
 var emptyResult = map[string]map[string]float64{}
@@ -400,6 +401,74 @@ func TestGetNamespaceWorkloadsHealthMultiCluster(t *testing.T) {
 	assert.Nil(err)
 	assert.Len(workloadsHealth, 1)
 	assert.NotContains(workloadsHealth["httpbin"].Requests.Inbound["http"], "500")
+}
+
+func TestGetNamespaceHealthWithScaledToZeroWorkloads(t *testing.T) {
+	previousClock := util.Clock
+	util.Clock = util.RealClock{}
+	t.Cleanup(func() { util.Clock = previousClock })
+
+	conf := config.NewConfig()
+	conf.ExternalServices.Istio.IstioAPIEnabled = false
+	conf.IstioLabels.AppLabelName = "app"
+	conf.KialiInternal.HealthCache.Enabled = false
+	config.Set(conf)
+
+	deployment := func(namespace string, desired int32) *apps_v1.Deployment {
+		labels := map[string]string{"app": "worker"}
+		return &apps_v1.Deployment{
+			ObjectMeta: meta_v1.ObjectMeta{Labels: labels, Name: "worker", Namespace: namespace},
+			Spec: apps_v1.DeploymentSpec{
+				Replicas: &desired,
+				Selector: &meta_v1.LabelSelector{MatchLabels: labels},
+				Template: core_v1.PodTemplateSpec{ObjectMeta: meta_v1.ObjectMeta{Labels: labels}},
+			},
+		}
+	}
+
+	ciLabels := map[string]string{"app": "agent"}
+	client := kubetest.NewFakeK8sClient(
+		kubetest.FakeNamespace("ci"),
+		kubetest.FakeNamespace("idle"),
+		kubetest.FakeNamespace("broken"),
+		&apps_v1.DaemonSet{
+			ObjectMeta: meta_v1.ObjectMeta{Labels: ciLabels, Name: "agent", Namespace: "ci"},
+			Spec: apps_v1.DaemonSetSpec{
+				Selector: &meta_v1.LabelSelector{MatchLabels: ciLabels},
+				Template: core_v1.PodTemplateSpec{
+					ObjectMeta: meta_v1.ObjectMeta{Labels: ciLabels},
+					Spec:       core_v1.PodSpec{NodeSelector: map[string]string{"ci-node": "true"}},
+				},
+			},
+		},
+		deployment("idle", 0),
+		deployment("broken", 1),
+	)
+	prom := new(prometheustest.PromClientMock)
+	prom.On("GetAllRequestRates", mock.Anything, mock.Anything, conf.KubernetesConfig.ClusterName, "5m", mock.AnythingOfType("time.Time")).
+		Return(model.Vector{}, nil)
+
+	health := NewLayerBuilder(t, conf).WithClient(client).WithProm(prom).Build().Health
+	result, _, err := health.GetNamespaceHealth(context.Background(), []string{"ci", "idle", "broken"},
+		conf.KubernetesConfig.ClusterName, []string{"app", "workload"}, "5m")
+	require.NoError(t, err)
+	require.Empty(t, result.UnavailableNamespaces)
+
+	for _, tc := range []struct {
+		namespace string
+		resource  string
+		status    models.HealthStatus
+	}{
+		{namespace: "ci", resource: "agent", status: models.HealthStatusHealthy},
+		{namespace: "idle", resource: "worker", status: models.HealthStatusHealthy},
+		{namespace: "broken", resource: "worker", status: models.HealthStatusFailure},
+	} {
+		t.Run(tc.namespace, func(t *testing.T) {
+			require.Equal(t, tc.status, (*result.AppHealth[tc.namespace])[tc.resource].Status.Status)
+			require.Equal(t, tc.status, (*result.WorkloadHealth[tc.namespace])[tc.resource].Status.Status)
+			require.Equal(t, string(tc.status), result.NamespaceHealth[tc.namespace].WorstStatus)
+		})
+	}
 }
 
 var (

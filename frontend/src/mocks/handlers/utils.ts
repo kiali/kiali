@@ -1,5 +1,7 @@
 import { InstanceType } from '../../types/Common';
-import { Metric } from '../../types/Metrics';
+import type { Metric } from '../../types/Metrics';
+import type { RequestHealth, WorkloadStatus } from '../../types/Health';
+import type { MockHealthStatus } from '../scenarios';
 import { getItemHealthStatus, getScenarioConfig } from '../scenarios';
 
 const generateDatapoints = (baseValue: number, variance: number, points = 61): Array<[number, number]> => {
@@ -271,7 +273,7 @@ export interface MockWorkloadListItem {
   appLabel: boolean;
   cluster: string;
   gvk: { Group: string; Kind: string; Version: string };
-  health: Record<string, unknown>;
+  health: MockWorkloadHealth;
   instanceType: InstanceType;
   isAmbient: boolean;
   isGateway: boolean;
@@ -336,18 +338,72 @@ export const serviceGVK = {
   Version: 'v1'
 };
 
-export const toBackendStatus = (healthStatus: 'healthy' | 'degraded' | 'unhealthy' | 'notready'): string => {
+type MockBackendHealthStatus = 'Healthy' | 'Degraded' | 'Failure';
+
+export type MockRequestHealth = {
+  requests: RequestHealth;
+  status: { errorRatio: number; status: MockBackendHealthStatus };
+};
+
+export type MockAppHealth = MockRequestHealth & { workloadStatuses: WorkloadStatus[] };
+export type MockWorkloadHealth = MockRequestHealth & { workloadStatus: WorkloadStatus };
+
+export const toBackendStatus = (healthStatus: MockHealthStatus): MockBackendHealthStatus => {
   switch (healthStatus) {
     case 'unhealthy':
       return 'Failure';
     case 'degraded':
       return 'Degraded';
-    case 'notready':
-      return 'Not Ready';
     default:
       return 'Healthy';
   }
 };
+
+export const createMockRequestHealth = (healthStatus: MockHealthStatus): MockRequestHealth => {
+  const errorRate = getScenarioConfig().errorRate;
+  let httpResponses: Record<string, number> = { '200': 100 };
+  if (healthStatus === 'unhealthy') {
+    httpResponses = { '200': 100 - errorRate - 10, '500': errorRate, '503': 10 };
+  } else if (healthStatus === 'degraded') {
+    httpResponses = { '200': 100 - Math.floor(errorRate / 2) - 5, '500': Math.floor(errorRate / 2), '503': 5 };
+  } else if (healthStatus === 'scaledToZero') {
+    httpResponses = {};
+  }
+
+  return {
+    requests: {
+      inbound: { http: httpResponses },
+      outbound: { http: httpResponses },
+      healthAnnotations: {}
+    },
+    status: {
+      status: toBackendStatus(healthStatus),
+      errorRatio: healthStatus === 'unhealthy' ? errorRate : healthStatus === 'degraded' ? errorRate / 2 : 0
+    }
+  };
+};
+
+const createMockReplicaStatus = (name: string, healthStatus: MockHealthStatus): WorkloadStatus => {
+  const replicas = healthStatus === 'scaledToZero' ? 0 : 1;
+  const availableReplicas = healthStatus === 'unhealthy' ? 0 : replicas;
+  return {
+    name,
+    desiredReplicas: replicas,
+    currentReplicas: replicas,
+    availableReplicas,
+    syncedProxies: availableReplicas
+  };
+};
+
+export const createMockWorkloadHealth = (name: string, healthStatus: MockHealthStatus): MockWorkloadHealth => ({
+  ...createMockRequestHealth(healthStatus),
+  workloadStatus: createMockReplicaStatus(name, healthStatus)
+});
+
+export const createMockAppHealth = (workloadName: string, healthStatus: MockHealthStatus): MockAppHealth => ({
+  ...createMockRequestHealth(healthStatus),
+  workloadStatuses: [createMockReplicaStatus(workloadName, healthStatus)]
+});
 
 export const createMockWorkloadListItem = (
   name: string,
@@ -357,15 +413,6 @@ export const createMockWorkloadListItem = (
   cluster = 'cluster-default'
 ): MockWorkloadListItem => {
   const healthStatus = getItemHealthStatus(name, namespace, cluster);
-  const errorRate = getScenarioConfig().errorRate;
-
-  let httpResponses: Record<string, number> = { '200': 100 };
-  if (healthStatus === 'unhealthy') {
-    httpResponses = { '200': 100 - errorRate - 10, '500': errorRate, '503': 10 };
-  } else if (healthStatus === 'degraded') {
-    httpResponses = { '200': 100 - Math.floor(errorRate / 2) - 5, '500': Math.floor(errorRate / 2), '503': 5 };
-  }
-
   let validations: MockWorkloadListItem['validations'] = undefined;
   const baseName = name.replace(/-v\d+$/, '');
 
@@ -405,9 +452,6 @@ export const createMockWorkloadListItem = (
     };
   }
 
-  const isNotReady = healthStatus === 'notready';
-  const isUnhealthy = healthStatus === 'unhealthy';
-
   const ambientEnabled = getScenarioConfig().ambientEnabled;
   const isZtunnel = ambientEnabled && name === 'ztunnel';
   const isWaypoint = ambientEnabled && name === 'waypoint';
@@ -433,24 +477,7 @@ export const createMockWorkloadListItem = (
     appLabel: true,
     versionLabel: true,
     validations,
-    health: {
-      workloadStatus: {
-        name,
-        desiredReplicas: isNotReady ? 0 : 1,
-        currentReplicas: isNotReady ? 0 : 1,
-        availableReplicas: isNotReady || isUnhealthy ? 0 : 1,
-        syncedProxies: isNotReady || isUnhealthy ? 0 : 1
-      },
-      requests: {
-        inbound: { http: httpResponses },
-        outbound: { http: httpResponses },
-        healthAnnotations: {}
-      },
-      status: {
-        status: toBackendStatus(healthStatus),
-        errorRatio: healthStatus === 'unhealthy' ? errorRate : healthStatus === 'degraded' ? errorRate / 2 : 0
-      }
-    }
+    health: createMockWorkloadHealth(name, healthStatus)
   };
 };
 
@@ -461,15 +488,7 @@ export const createMockServiceListItem = (
   serviceRegistry = 'Kubernetes'
 ): MockServiceListItem => {
   const healthStatus = getItemHealthStatus(name, namespace, cluster);
-  const errorRate = getScenarioConfig().errorRate;
   const isExternal = serviceRegistry === 'External';
-
-  let httpResponses: Record<string, number> = { '200': 100 };
-  if (healthStatus === 'unhealthy') {
-    httpResponses = { '200': 100 - errorRate - 10, '500': errorRate, '503': 10 };
-  } else if (healthStatus === 'degraded') {
-    httpResponses = { '200': 100 - Math.floor(errorRate / 2) - 5, '500': Math.floor(errorRate / 2), '503': 5 };
-  }
 
   return {
     name,
@@ -485,17 +504,7 @@ export const createMockServiceListItem = (
     serviceRegistry,
     labels: isExternal ? {} : { app: name },
     ports: isExternal ? { https: 443 } : { http: 9080 },
-    health: {
-      requests: {
-        inbound: { http: httpResponses },
-        outbound: { http: httpResponses },
-        healthAnnotations: {}
-      },
-      status: {
-        status: toBackendStatus(healthStatus),
-        errorRatio: healthStatus === 'unhealthy' ? errorRate : healthStatus === 'degraded' ? errorRate / 2 : 0
-      }
-    },
+    health: createMockRequestHealth(healthStatus),
     validation: {
       name: name,
       objectGVK: serviceGVK,
@@ -512,17 +521,6 @@ export const createMockAppListItem = (
   cluster = 'cluster-default'
 ): MockAppListItem => {
   const healthStatus = getItemHealthStatus(name, namespace, cluster);
-  const errorRate = getScenarioConfig().errorRate;
-
-  let httpResponses: Record<string, number> = { '200': 100 };
-  if (healthStatus === 'unhealthy') {
-    httpResponses = { '200': 100 - errorRate - 10, '500': errorRate, '503': 10 };
-  } else if (healthStatus === 'degraded') {
-    httpResponses = { '200': 100 - Math.floor(errorRate / 2) - 5, '500': Math.floor(errorRate / 2), '503': 5 };
-  }
-
-  const isNotReady = healthStatus === 'notready';
-  const isUnhealthy = healthStatus === 'unhealthy';
 
   return {
     name,
@@ -538,30 +536,26 @@ export const createMockAppListItem = (
     labels: {
       app: name
     },
-    health: {
-      requests: {
-        inbound: { http: httpResponses },
-        outbound: { http: httpResponses },
-        healthAnnotations: {}
-      },
-      workloadStatuses: [
-        {
-          name: `${name}-v1`,
-          desiredReplicas: isNotReady ? 0 : 1,
-          currentReplicas: isNotReady ? 0 : 1,
-          availableReplicas: isNotReady || isUnhealthy ? 0 : 1,
-          syncedProxies: isNotReady || isUnhealthy ? 0 : 1
-        }
-      ],
-      status: {
-        status: toBackendStatus(healthStatus),
-        errorRatio: healthStatus === 'unhealthy' ? errorRate : healthStatus === 'degraded' ? errorRate / 2 : 0
-      }
-    }
+    health: createMockAppHealth(`${name}-v1`, healthStatus)
   };
 };
 
+export const scaledToZeroAppDefinitions: Record<string, string[]> = {
+  'idle-ns-1': ['idle-api-1', 'idle-worker-1'],
+  'idle-ns-2': ['idle-api-2', 'idle-worker-2'],
+  'idle-ns-3': ['idle-api-3', 'idle-worker-3'],
+  'idle-ns-4': ['idle-api-4', 'idle-worker-4']
+};
+
+export const scaledToZeroWorkloadDefinitions = Object.fromEntries(
+  Object.entries(scaledToZeroAppDefinitions).map(([namespace, apps]) => [
+    namespace,
+    apps.map(app => ({ app, name: `${app}-v1`, version: 'v1' }))
+  ])
+);
+
 export const workloadDefinitions: Record<string, Array<{ app: string; name: string; version: string }>> = {
+  ...scaledToZeroWorkloadDefinitions,
   alpha: [
     { name: 'alpha-api-v1', app: 'alpha-api', version: 'v1' },
     { name: 'alpha-worker-v1', app: 'alpha-worker', version: 'v1' }
@@ -609,6 +603,7 @@ export const workloadDefinitions: Record<string, Array<{ app: string; name: stri
 };
 
 export const serviceDefinitions: Record<string, string[]> = {
+  ...scaledToZeroAppDefinitions,
   alpha: ['alpha-api', 'alpha-worker'],
   beta: ['beta-api', 'beta-db'],
   bookinfo: ['productpage', 'details', 'reviews', 'ratings'],

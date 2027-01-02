@@ -510,19 +510,19 @@ func TestComputeHealthFromWorkloads_Degraded(t *testing.T) {
 	assert.Equal(t, "DEGRADED", computeHealthFromWorkloads(wlHealth))
 }
 
-func TestComputeHealthFromWorkloads_NotReady(t *testing.T) {
+func TestComputeHealthFromWorkloads_ScaledToZero(t *testing.T) {
 	wlHealth := models.NamespaceWorkloadHealth{
 		"reviews-v1": &models.WorkloadHealth{
 			WorkloadStatus: &models.WorkloadStatus{AvailableReplicas: 0, DesiredReplicas: 0},
 		},
 	}
-	assert.Equal(t, "NOT_READY", computeHealthFromWorkloads(wlHealth))
+	assert.Equal(t, "HEALTHY", computeHealthFromWorkloads(wlHealth))
 }
 
 func TestComputeHealthFromWorkloads_ErrorRate(t *testing.T) {
 	wlHealth := models.NamespaceWorkloadHealth{
 		"reviews-v1": &models.WorkloadHealth{
-			WorkloadStatus: &models.WorkloadStatus{AvailableReplicas: 2, DesiredReplicas: 2},
+			WorkloadStatus: &models.WorkloadStatus{DesiredReplicas: 0},
 			Requests: models.RequestHealth{
 				Inbound: map[string]map[string]float64{
 					"http": {"200": 80, "500": 20},
@@ -559,7 +559,7 @@ func TestEvaluateAppStatus_ScaledToZero(t *testing.T) {
 			{AvailableReplicas: 0, DesiredReplicas: 0},
 		},
 	}
-	assert.Equal(t, "NOT_READY", evaluateAppStatus(app))
+	assert.Equal(t, "HEALTHY", evaluateAppStatus(app))
 }
 
 func TestEvaluateAppStatus_PartialReplicas(t *testing.T) {
@@ -617,7 +617,7 @@ func TestMergeStatus(t *testing.T) {
 	assert.Equal(t, "UNHEALTHY", mergeStatus("UNHEALTHY", "HEALTHY"))
 }
 
-func TestComputeHealthFromApps_NotReady(t *testing.T) {
+func TestComputeHealthFromApps_WithScaledToZeroApp(t *testing.T) {
 	appHealth := models.NamespaceAppHealth{
 		"reviews": &models.AppHealth{
 			WorkloadStatuses: []*models.WorkloadStatus{
@@ -630,7 +630,7 @@ func TestComputeHealthFromApps_NotReady(t *testing.T) {
 			},
 		},
 	}
-	assert.Equal(t, "NOT_READY", computeHealthFromApps(appHealth))
+	assert.Equal(t, "HEALTHY", computeHealthFromApps(appHealth))
 }
 
 func TestTransformToSummary_DataPlane_EmptyNotNull(t *testing.T) {

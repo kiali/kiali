@@ -2,8 +2,9 @@ import { URLParam } from '../../app/History';
 import { camelCase } from 'lodash-es';
 import { categoryFilter, healthFilter, modeFilter, NamespaceCategory } from '../Namespaces/Filters';
 import { isMultiCluster, Paths } from '../../config';
-import { DEGRADED, FAILURE, HealthStatusId, NOT_READY } from '../../types/Health';
-import { IstioConfigStatusLabel } from 'hooks/istioConfigs';
+import type { HealthStatusId } from '../../types/Health';
+import { DEGRADED, FAILURE } from '../../types/Health';
+import type { IstioConfigStatusLabel } from 'hooks/istioConfigs';
 import { getIstioObjectGVK } from 'utils/IstioConfigUtils';
 
 const typeFilterParam = camelCase(categoryFilter.category);
@@ -49,7 +50,6 @@ export const buildUnhealthyDataPlanesUrl = (): string => {
   // Use ids (not translated titles) to keep the URL stable across locales.
   params.append(healthFilterParam, FAILURE.id);
   params.append(healthFilterParam, DEGRADED.id);
-  params.append(healthFilterParam, NOT_READY.id);
 
   return `/${Paths.NAMESPACES}?${params.toString()}`;
 };

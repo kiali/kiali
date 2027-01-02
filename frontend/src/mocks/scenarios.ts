@@ -8,6 +8,8 @@ export type MockScenario =
   | 'multicluster' // Multiple clusters with timeout simulation
   | 'ambient'; // Ambient mesh enabled
 
+export type MockHealthStatus = 'healthy' | 'degraded' | 'unhealthy' | 'scaledToZero';
+
 // API endpoints that can be configured to timeout or return empty data
 export type ApiEndpoint = 'applications' | 'clusters' | 'controlPlanes' | 'istioConfig' | 'namespaces' | 'workloads';
 
@@ -37,12 +39,12 @@ export interface ScenarioConfig {
   // Istio config
   mtlsEnabled: boolean;
 
-  // Items (apps/workloads) that show NOT READY status (blue minus icon).
-  notReadyItems: string[];
-  notReadyNamespaces: string[];
-
   // Response delay in milliseconds (for testing loading states)
   responseDelay?: number;
+
+  // Apps and workloads with zero desired replicas.
+  scaledToZeroItems: string[];
+  scaledToZeroNamespaces: string[];
 
   // APIs that should simulate timeout errors (for testing error states)
   timeoutApis?: ApiEndpoint[];
@@ -76,8 +78,8 @@ export interface ClusterConfig {
   isHome: boolean;
   name: string;
   namespaces: string[];
-  // Items (apps/workloads) that show NOT READY status in this specific cluster (scaled down workloads). */
-  notReadyItems?: string[];
+  // Apps and workloads with zero desired replicas in this cluster.
+  scaledToZeroItems?: string[];
   // Items (apps/workloads) that show FAILURE status in this specific cluster. */
   unhealthyItems?: string[];
   // Number of Istio configuration validation errors to simulate for this cluster. */
@@ -92,9 +94,9 @@ export interface AIrights {
 }
 
 export interface AIConfig {
-  enabled?: boolean;
   chat?: ChatAIConfig;
   consumption?: AIrights;
+  enabled?: boolean;
 }
 
 export interface ChatAIConfig {
@@ -162,8 +164,8 @@ const scenarios: Record<MockScenario, ScenarioConfig> = {
     degradedItems: [],
     unhealthyNamespaces: [],
     unhealthyItems: [],
-    notReadyNamespaces: [],
-    notReadyItems: [],
+    scaledToZeroNamespaces: [],
+    scaledToZeroItems: [],
     errorRate: 0,
     latencyMultiplier: 1,
     ambientEnabled: false,
@@ -221,8 +223,8 @@ const scenarios: Record<MockScenario, ScenarioConfig> = {
     degradedItems: [],
     unhealthyNamespaces: [],
     unhealthyItems: [],
-    notReadyNamespaces: [],
-    notReadyItems: [],
+    scaledToZeroNamespaces: [],
+    scaledToZeroItems: [],
     errorRate: 0,
     latencyMultiplier: 1,
     ambientEnabled: false,
@@ -252,8 +254,8 @@ const scenarios: Record<MockScenario, ScenarioConfig> = {
     unhealthyItems: ['reviews', 'ratings', 'flights', 'viaggi', 'grafana'],
     // Specific items that are degraded (yellow) - will have some errors but available
     degradedItems: ['hotels', 'voyages', 'prometheus'],
-    notReadyNamespaces: [],
-    notReadyItems: [],
+    scaledToZeroNamespaces: [],
+    scaledToZeroItems: [],
     errorRate: 30,
     latencyMultiplier: 2,
     ambientEnabled: false,
@@ -269,7 +271,7 @@ const scenarios: Record<MockScenario, ScenarioConfig> = {
   multicluster: {
     clusters: [
       {
-        // HEALTHY CLUSTER - Has empty namespaces (NA) and not-ready namespaces to exceed popover limits
+        // HEALTHY CLUSTER - Has empty namespaces (NA) and namespaces with workloads scaled to zero
         name: 'cluster-east',
         isHome: true,
         accessible: true,
@@ -296,8 +298,8 @@ const scenarios: Record<MockScenario, ScenarioConfig> = {
           }
         ],
         healthStatus: 'Healthy',
-        // Not-ready items (scaled down workloads) to exceed popover limit
-        notReadyItems: ['idle-api-1', 'idle-api-2', 'idle-api-3', 'idle-api-4'],
+        // Workloads scaled to zero
+        scaledToZeroItems: ['idle-api-1', 'idle-api-2', 'idle-api-3', 'idle-api-4'],
         validationErrors: 0,
         validationWarnings: 0
       },
@@ -375,9 +377,9 @@ const scenarios: Record<MockScenario, ScenarioConfig> = {
     // Multiple unhealthy namespaces to exceed the 3-item popover limit
     unhealthyNamespaces: ['gamma', 'delta', 'epsilon', 'zeta'],
     unhealthyItems: ['grafana', 'delta-api', 'epsilon-api', 'zeta-api'],
-    // Multiple not-ready namespaces to exceed the 3-item popover limit
-    notReadyNamespaces: ['idle-ns-1', 'idle-ns-2', 'idle-ns-3', 'idle-ns-4'],
-    notReadyItems: ['idle-api-1', 'idle-api-2', 'idle-api-3', 'idle-api-4'],
+    // Namespaces with workloads scaled to zero
+    scaledToZeroNamespaces: ['idle-ns-1', 'idle-ns-2', 'idle-ns-3', 'idle-ns-4'],
+    scaledToZeroItems: ['idle-api-1', 'idle-api-2', 'idle-api-3', 'idle-api-4'],
     errorRate: 15,
     latencyMultiplier: 1.2,
     ambientEnabled: false,
@@ -404,8 +406,8 @@ const scenarios: Record<MockScenario, ScenarioConfig> = {
     degradedItems: [],
     unhealthyNamespaces: [],
     unhealthyItems: [],
-    notReadyNamespaces: [],
-    notReadyItems: [],
+    scaledToZeroNamespaces: [],
+    scaledToZeroItems: [],
     errorRate: 0,
     latencyMultiplier: 1,
     ambientEnabled: true,
@@ -454,22 +456,18 @@ export const shouldApiReturnEmpty = (api: ApiEndpoint): boolean => {
 };
 
 // Helper to check namespace health status
-export const getNamespaceHealthStatus = (namespace: string): 'healthy' | 'degraded' | 'unhealthy' | 'notready' => {
+export const getNamespaceHealthStatus = (namespace: string): MockHealthStatus => {
   const config = getScenarioConfig();
   if (config.unhealthyNamespaces.includes(namespace)) return 'unhealthy';
   if (config.degradedNamespaces.includes(namespace)) return 'degraded';
-  if (config.notReadyNamespaces.includes(namespace)) return 'notready';
+  if (config.scaledToZeroNamespaces.includes(namespace)) return 'scaledToZero';
   return 'healthy';
 };
 
 // Helper to check individual item (app/workload/service) health status
 // itemName can be workload name (e.g., 'reviews-v1') or app/service name (e.g., 'reviews')
 // clusterName is optional to check cluster-specific health configuration
-export const getItemHealthStatus = (
-  itemName: string,
-  namespace?: string,
-  clusterName?: string
-): 'healthy' | 'degraded' | 'unhealthy' | 'notready' => {
+export const getItemHealthStatus = (itemName: string, namespace?: string, clusterName?: string): MockHealthStatus => {
   const config = getScenarioConfig();
 
   // Extract base name (remove version suffix like -v1, -v2, etc.)
@@ -485,8 +483,8 @@ export const getItemHealthStatus = (
       if (cluster.degradedItems?.includes(baseName) || cluster.degradedItems?.includes(itemName)) {
         return 'degraded';
       }
-      if (cluster.notReadyItems?.includes(baseName) || cluster.notReadyItems?.includes(itemName)) {
-        return 'notready';
+      if (cluster.scaledToZeroItems?.includes(baseName) || cluster.scaledToZeroItems?.includes(itemName)) {
+        return 'scaledToZero';
       }
     }
   }
@@ -498,8 +496,8 @@ export const getItemHealthStatus = (
   if (config.degradedItems.includes(baseName) || config.degradedItems.includes(itemName)) {
     return 'degraded';
   }
-  if (config.notReadyItems.includes(baseName) || config.notReadyItems.includes(itemName)) {
-    return 'notready';
+  if (config.scaledToZeroItems.includes(baseName) || config.scaledToZeroItems.includes(itemName)) {
+    return 'scaledToZero';
   }
 
   // Fall back to namespace-level health if no item-level config

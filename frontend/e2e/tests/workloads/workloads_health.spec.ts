@@ -1,22 +1,18 @@
 import { test } from '../../fixtures/kialiFixtures';
 import { ensureDemoApp } from '../../utils/demoApps';
-import { waitForWorkloadHealthStatus } from '../../utils/health';
+import { waitForScaledToZeroHealth, waitForWorkloadHealthStatus } from '../../utils/health';
 import { core2 } from '../../utils/suite-tags';
 
-test.describe('Workloads list idle health', () => {
+test.describe('Workloads list scale-to-zero health', () => {
   test.use({ demoToScaleDown: { app: 'sleep' } });
 
-  test(
-    'The idle status of a workload is reported in the list of workloads',
-    core2,
-    async ({ workloadsPage, request, scaledDownDeployment }) => {
-      const { deployment, namespace } = scaledDownDeployment;
-      await waitForWorkloadHealthStatus(request, namespace, deployment, 'Not Ready');
-      await workloadsPage.openListWithNamespace(namespace);
-      await workloadsPage.expectWorkloadListedAs(namespace, deployment, 'idle');
-      await workloadsPage.expectWorkloadHealthStatus(namespace, deployment, 'Not Ready');
-    }
-  );
+  test('a scaled-to-zero workload is healthy', core2, async ({ workloadsPage, request, scaledDownDeployment }) => {
+    const { deployment, namespace } = scaledDownDeployment;
+    await waitForScaledToZeroHealth(request, namespace, 'workloads', deployment);
+    await workloadsPage.openListWithNamespace(namespace);
+    await workloadsPage.expectWorkloadListedAs(namespace, deployment, 'healthy');
+    await workloadsPage.expectWorkloadHealthStatus(namespace, deployment, 'Scaled to 0');
+  });
 });
 
 test.describe('Workloads list error-rates health statuses', () => {

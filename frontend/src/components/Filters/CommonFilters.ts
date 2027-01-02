@@ -2,10 +2,10 @@ import { t } from 'utils/I18nUtils';
 import type { FilterType, FilterValue, ActiveFiltersInfo } from '../../types/Filters';
 import { FILTER_ACTION_APPEND, FILTER_ACTION_UPDATE, AllFilterTypes, filterText } from '../../types/Filters';
 import type { Status } from '../../types/Health';
-import { HEALTHY, DEGRADED, FAILURE, NA, NOT_READY } from '../../types/Health';
+import { HEALTHY, DEGRADED, FAILURE, NA } from '../../types/Health';
 import { removeDuplicatesArray } from '../../utils/Common';
 
-const allStatuses: Status[] = [HEALTHY, DEGRADED, FAILURE, NOT_READY, NA];
+const healthStatuses: Status[] = [HEALTHY, DEGRADED, FAILURE, NA];
 
 export const presenceValues: FilterValue[] = [
   {
@@ -31,28 +31,7 @@ export const healthFilter: FilterType = {
   placeholder: filterText('Filter by Health'),
   filterType: AllFilterTypes.select,
   action: FILTER_ACTION_APPEND,
-  filterValues: [
-    {
-      id: HEALTHY.id,
-      title: HEALTHY.name
-    },
-    {
-      id: DEGRADED.id,
-      title: DEGRADED.name
-    },
-    {
-      id: FAILURE.id,
-      title: FAILURE.name
-    },
-    {
-      id: NOT_READY.id,
-      title: NOT_READY.name
-    },
-    {
-      id: NA.id,
-      title: NA.name
-    }
-  ]
+  filterValues: healthStatuses.map(({ id, name }) => ({ id, title: name }))
 };
 
 export const labelFilter: FilterType = {
@@ -84,7 +63,7 @@ export const getPresenceFilterValue = (filter: FilterType, activeFilters: Active
 // translated titles (from dropdown selection) or raw IDs (from URL params).
 export const filterByHealth = (items: any[], filterValues: string[]): any[] => {
   const matchingIds = new Set(
-    allStatuses.filter(s => filterValues.includes(s.id) || filterValues.includes(s.name)).map(s => s.id)
+    healthStatuses.filter(s => filterValues.includes(s.id) || filterValues.includes(s.name)).map(s => s.id)
   );
   return items.filter(itemWithHealth => matchingIds.has(itemWithHealth.health.getStatus().id));
 };

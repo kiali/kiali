@@ -1136,6 +1136,7 @@
   "Running {{name}}…": "Running {{name}}…",
   "Runtimes": "ランタイム",
   "Save": "保存",
+  "Scaled to 0": "0 にスケール済み",
   "Scheme value...": "スキーム値...",
   "Secret Name: {{secretName}}": "シークレット名: {{secretName}}",
   "Security": "セキュリティ",

@@ -12,7 +12,6 @@ const listQuery: [string, string][] = [
 const unhealthyQuery: [string, string][] = [
   ...listQuery,
   ['health', 'Failure'],
-  ['health', 'Not Ready'],
   ['health', 'Degraded'],
   ['opLabel', 'or']
 ];

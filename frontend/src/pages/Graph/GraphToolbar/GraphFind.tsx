@@ -28,7 +28,7 @@ import { TourStop } from 'components/Tour/TourStop';
 import { GraphTourStops } from 'pages/Graph/GraphHelpTour';
 import type { KialiDispatch } from 'types/Redux';
 import { AutoComplete } from 'utils/AutoComplete';
-import { HEALTHY, NA, NOT_READY } from 'types/Health';
+import { HEALTHY, NA } from 'types/Health';
 import { GraphFindOptions } from './GraphFindOptions';
 import { location, HistoryManager, URLParam } from '../../../app/History';
 import { isValid } from 'utils/Common';
@@ -1126,8 +1126,7 @@ export class GraphFindComponent extends React.Component<GraphFindProps, GraphFin
           selector: isNegation
             ? [
                 { prop: NodeAttr.healthStatus, op: '!=', val: HEALTHY.id },
-                { prop: NodeAttr.healthStatus, op: '!=', val: NA.id },
-                { prop: NodeAttr.healthStatus, op: '!=', val: NOT_READY.id }
+                { prop: NodeAttr.healthStatus, op: '!=', val: NA.id }
               ]
             : { prop: NodeAttr.healthStatus, val: HEALTHY.id }
         };

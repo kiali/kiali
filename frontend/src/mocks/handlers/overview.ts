@@ -1,18 +1,7 @@
 import { http, HttpResponse } from 'msw/http';
 import { getAllNamespaces, getItemHealthStatus } from '../scenarios';
 
-const toBackendHealthStatus = (healthStatus: 'healthy' | 'degraded' | 'unhealthy' | 'notready'): string => {
-  switch (healthStatus) {
-    case 'unhealthy':
-      return 'Failure';
-    case 'degraded':
-      return 'Degraded';
-    case 'notready':
-      return 'Not Ready';
-    default:
-      return 'Healthy';
-  }
-};
+import { scaledToZeroAppDefinitions, toBackendStatus } from './utils';
 
 const appDefinitions: Record<string, string[]> = {
   alpha: ['alpha-api', 'alpha-worker'],
@@ -22,10 +11,7 @@ const appDefinitions: Record<string, string[]> = {
   delta: ['delta-api', 'delta-worker'],
   epsilon: ['epsilon-api', 'epsilon-db'],
   gamma: ['gamma-frontend', 'gamma-backend'],
-  'idle-ns-1': ['idle-api-1', 'idle-worker-1'],
-  'idle-ns-2': ['idle-api-2', 'idle-worker-2'],
-  'idle-ns-3': ['idle-api-3', 'idle-worker-3'],
-  'idle-ns-4': ['idle-api-4', 'idle-worker-4'],
+  ...scaledToZeroAppDefinitions,
   'istio-system': ['istiod', 'istio-ingressgateway'],
   kappa: ['kappa-api', 'kappa-worker'],
   lambda: ['lambda-api', 'lambda-db'],
@@ -73,11 +59,11 @@ export const overviewHandlers = [
       const nsApps = appDefinitions[ns.name] || [];
       nsApps.forEach(appName => {
         const healthStatus = getItemHealthStatus(`${appName}-v1`, ns.name, ns.cluster);
-        const hasTraffic = !ns.name.startsWith('idle-');
+        const hasTraffic = healthStatus !== 'scaledToZero';
         apps.push({
           appName,
           cluster: ns.cluster,
-          healthStatus: toBackendHealthStatus(healthStatus),
+          healthStatus: toBackendStatus(healthStatus),
           namespace: ns.name,
           requestRateIn: hasTraffic ? Math.random() * 10 : 0,
           requestRateOut: hasTraffic ? Math.random() * 5 : 0
@@ -108,7 +94,7 @@ export const overviewHandlers = [
         const healthStatus = getItemHealthStatus(`${serviceName}-v1`, ns.name, ns.cluster);
         services.push({
           cluster: ns.cluster,
-          healthStatus: toBackendHealthStatus(healthStatus),
+          healthStatus: toBackendStatus(healthStatus),
           latency: 10 + Math.random() * 40,
           namespace: ns.name,
           serviceName
@@ -149,7 +135,7 @@ export const overviewHandlers = [
         services.push({
           cluster: ns.cluster,
           errorRate,
-          healthStatus: toBackendHealthStatus(healthStatus),
+          healthStatus: toBackendStatus(healthStatus),
           namespace: ns.name,
           requestRate: 0.5 + Math.random() * 2,
           serviceName

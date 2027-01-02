@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { createStore } from 'redux';
 import { NamespaceHealthStatus } from '../NamespaceHealthStatus';
-import { NamespaceStatus } from '../../../types/NamespaceInfo';
+import type { NamespaceStatus } from '../../../types/NamespaceInfo';
 import { setServerConfig } from '../../../config/ServerConfig';
 import { healthConfig } from '../../../types/__testData__/HealthConfig';
 import { naTextStyle } from 'styles/HealthStyle';
@@ -164,7 +164,7 @@ describe('NamespaceHealthStatus', () => {
     expect(naIcon!.closest(`.${namespaceNaIconStyle}`)).toBeTruthy();
   });
 
-  it('prioritizes FAILURE over other statuses', () => {
+  it('counts only failures and warnings as issues', () => {
     const statusApp: NamespaceStatus = {
       inError: ['app1'],
       inWarning: ['app2'],
@@ -176,7 +176,7 @@ describe('NamespaceHealthStatus', () => {
     renderStatus({ ...defaultProps, statusApp, worstStatus: 'Failure' });
 
     expect(screen.getByText('Failure')).toBeInTheDocument();
-    expect(screen.getByText('3 issues')).toBeInTheDocument();
+    expect(screen.getByText('2 issues')).toBeInTheDocument();
   });
 
   it('prioritizes DEGRADED over HEALTHY and NA', () => {

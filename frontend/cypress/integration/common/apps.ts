@@ -31,6 +31,7 @@ const waitForAppHealthStatus = (
   namespace: string,
   app: string,
   expectedStatus: string,
+  requireScaledToZero = false,
   timeoutMs = 90000
 ): Cypress.Chainable => {
   const startTime = Date.now();
@@ -56,7 +57,9 @@ const waitForAppHealthStatus = (
         const actualStatus = response.body?.health?.status?.status;
         cy.log(`App ${app} health status: ${actualStatus} (expecting ${expectedStatus})`);
 
-        if (actualStatus === expectedStatus) {
+        const workloads: { desiredReplicas: number }[] = response.body?.health?.workloadStatuses ?? [];
+        const scaledToZero = workloads.length > 0 && workloads.every(workload => workload.desiredReplicas === 0);
+        if (actualStatus === expectedStatus && (!requireScaledToZero || scaledToZero)) {
           cy.log(`✓ App ${app} reached ${expectedStatus} status`);
           return cy.wrap(response.body);
         } else if (Date.now() - startTime < timeoutMs) {
@@ -85,7 +88,7 @@ Given('an idle sleep application in the cluster', function () {
 
   cy.exec('kubectl scale -n sleep --replicas=0 deployment/sleep');
 
-  waitForAppHealthStatus(this.targetNamespace, this.targetApp, 'Not Ready');
+  waitForAppHealthStatus(this.targetNamespace, this.targetApp, 'Healthy', true);
 });
 
 Given('a failing application in the mesh', function () {

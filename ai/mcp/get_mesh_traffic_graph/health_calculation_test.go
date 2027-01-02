@@ -80,10 +80,10 @@ func TestStatusFromCachedHealth_MissingStatus(t *testing.T) {
 	assert.Empty(t, issue)
 }
 
-func TestEvaluateWorkloadHealth_UsesCachedStatus(t *testing.T) {
+func TestEvaluateWorkloadHealth_ScaledToZero(t *testing.T) {
 	wl := &models.WorkloadHealth{
 		Status: &models.CalculatedHealthStatus{
-			Status: models.HealthStatusNotReady,
+			Status: models.HealthStatusHealthy,
 		},
 		WorkloadStatus: &models.WorkloadStatus{
 			AvailableReplicas: 0,
@@ -93,8 +93,14 @@ func TestEvaluateWorkloadHealth_UsesCachedStatus(t *testing.T) {
 
 	status, issue := evaluateWorkloadHealth(wl)
 
-	assert.Equal(t, "NOT_READY", status)
-	assert.Contains(t, issue, "scaled to 0 replicas")
+	assert.Equal(t, "HEALTHY", status)
+	assert.Empty(t, issue)
+}
+
+func TestIssueFromCachedStatus_ScaleToZeroWithTrafficErrors(t *testing.T) {
+	cached := &models.CalculatedHealthStatus{ErrorRatio: 12, Status: models.HealthStatusFailure}
+	workloads := []*models.WorkloadStatus{{DesiredReplicas: 0}}
+	assert.Equal(t, "error rate: 12.00%", issueFromCachedStatus(cached, workloads))
 }
 
 func TestIssueFromCachedStatus_PrefersWorkloadIssueOverErrorRate(t *testing.T) {

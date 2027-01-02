@@ -12,6 +12,7 @@ const waitForWorkloadHealthStatus = (
   namespace: string,
   workload: string,
   expectedStatus: string,
+  requireScaledToZero = false,
   timeoutMs = 90000
 ): Cypress.Chainable => {
   const startTime = Date.now();
@@ -37,7 +38,8 @@ const waitForWorkloadHealthStatus = (
         const actualStatus = response.body?.health?.status?.status;
         cy.log(`Workload ${workload} health status: ${actualStatus} (expecting ${expectedStatus})`);
 
-        if (actualStatus === expectedStatus) {
+        const scaledToZero = response.body?.health?.workloadStatus?.desiredReplicas === 0;
+        if (actualStatus === expectedStatus && (!requireScaledToZero || scaledToZero)) {
           cy.log(`✓ Workload ${workload} reached ${expectedStatus} status`);
           return cy.wrap(response.body);
         } else if (Date.now() - startTime < timeoutMs) {
@@ -85,7 +87,7 @@ Given('an idle sleep workload in the cluster', function () {
 
   cy.exec('kubectl scale -n sleep --replicas=0 deployment/sleep');
 
-  waitForWorkloadHealthStatus(this.targetNamespace, this.targetWorkload, 'Not Ready');
+  waitForWorkloadHealthStatus(this.targetNamespace, this.targetWorkload, 'Healthy', true);
 });
 
 Given('a failing workload in the mesh', function () {

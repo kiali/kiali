@@ -288,11 +288,8 @@ func issueFromCachedStatus(cached *models.CalculatedHealthStatus, workloadStatus
 	})
 
 	for _, ws := range sorted {
-		if ws == nil {
+		if ws == nil || ws.DesiredReplicas == 0 {
 			continue
-		}
-		if ws.DesiredReplicas == 0 {
-			return "scaled to 0 replicas"
 		}
 		if ws.AvailableReplicas < ws.DesiredReplicas {
 			return fmt.Sprintf("%d/%d replicas available", ws.AvailableReplicas, ws.DesiredReplicas)

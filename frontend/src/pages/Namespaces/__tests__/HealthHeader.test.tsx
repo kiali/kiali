@@ -44,8 +44,7 @@ describe('HealthPopoverBody', () => {
     );
     expect(container.textContent).toContain('Degraded');
     expect(container.textContent).toContain('The component is functional but performing below optimal thresholds.');
-    expect(container.textContent).toContain('Not ready');
-    expect(container.textContent).toContain('The component exists but cannot serve traffic yet.');
+    expect(container.textContent).not.toContain('Not ready');
   });
 
   it('contains n/a status description', () => {

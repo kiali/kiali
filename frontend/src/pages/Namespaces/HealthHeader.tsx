@@ -26,9 +26,6 @@ export const HealthPopoverBody: React.FC = () => {
         <li>
           <strong>{t('Degraded')}</strong>: {t('The component is functional but performing below optimal thresholds.')}
         </li>
-        <li>
-          <strong>{t('Not ready')}</strong>: {t('The component exists but cannot serve traffic yet.')}
-        </li>
       </ul>
       <div>
         <strong>{'n/a'}</strong>: {t('No components available to monitor.')}

@@ -8,7 +8,7 @@ import { useKialiTranslation } from 'utils/I18nUtils';
 import { kialiStyle } from 'styles/StyleUtils';
 import { useApplications } from 'hooks/applications';
 import { cardStyle, cardBodyStyle, iconStyle } from './OverviewStyles';
-import { DEGRADED, FAILURE, HEALTHY, NA, NOT_READY } from 'types/Health';
+import { DEGRADED, FAILURE, HEALTHY, NA } from 'types/Health';
 import { FilterSelected } from 'components/Filters/StatefulFilters';
 import { useKialiSelector } from 'hooks/redux';
 import { namespaceItemsSelector } from 'store/Selectors';
@@ -80,7 +80,6 @@ export const ApplicationStats: React.FC = () => {
   let healthy = 0;
   let degraded = 0;
   let failure = 0;
-  let notReady = 0;
   let noHealthInfo = 0;
 
   apps.forEach(app => {
@@ -93,9 +92,6 @@ export const ApplicationStats: React.FC = () => {
         break;
       case 'Failure':
         failure++;
-        break;
-      case 'Not Ready':
-        notReady++;
         break;
       default:
         noHealthInfo++;
@@ -120,11 +116,10 @@ export const ApplicationStats: React.FC = () => {
     { x: t('Failure'), y: failure },
     { x: t('Degraded'), y: degraded },
     { x: t('Healthy'), y: healthy },
-    { x: t('Not ready'), y: notReady },
     { x: t('No health information'), y: noHealthInfo }
   ];
 
-  const colorScale = [PFColors.Danger, PFColors.Warning, PFColors.Success, PFColors.Color200, PFColors.Color100];
+  const colorScale = [PFColors.Danger, PFColors.Warning, PFColors.Success, PFColors.Color100];
 
   const renderContent = (): React.ReactNode => {
     if (isLoading) {
@@ -208,16 +203,6 @@ export const ApplicationStats: React.FC = () => {
               {createIcon({ ...HEALTHY, className: legendIconStyle })}
               <span>
                 {healthy} {t('Healthy')}
-              </span>
-            </KialiLink>
-            <KialiLink
-              to={buildApplicationsUrl(namespaceNames)}
-              onClick={() => setHealthFilter(NOT_READY.id)}
-              className={legendItemStyle}
-            >
-              {createIcon({ ...NOT_READY, className: legendIconStyle })}
-              <span>
-                {notReady} {t('Not ready')}
               </span>
             </KialiLink>
             <KialiLink

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { render } from '@testing-library/react';
 
 import { HealthIndicator } from '../HealthIndicator';
-import { AppHealth, DEGRADED, FAILURE, HEALTHY, NOT_READY } from '../../../types/Health';
+import { AppHealth, DEGRADED, FAILURE, HEALTHY } from '../../../types/Health';
 import { setServerConfig } from '../../../config/ServerConfig';
 import { healthConfig } from '../../../types/__testData__/HealthConfig';
 import { createIcon } from 'config/KialiIcon';
@@ -73,12 +73,12 @@ describe('HealthIndicator', () => {
       ],
       { inbound: {}, outbound: {}, healthAnnotations: {} },
       { rateInterval: 300, hasSidecar: true, hasAmbient: false },
-      { status: 'Not Ready' }
+      { status: 'Healthy' }
     );
 
     const { container } = render(<HealthIndicator id="svc" health={health} />);
     const html = container.innerHTML;
-    expect(html).toContain(getIconHtml(createIcon(NOT_READY)));
+    expect(html).toContain(getIconHtml(createIcon(HEALTHY)));
   });
 
   it('renders all workloads down', () => {
@@ -91,12 +91,12 @@ describe('HealthIndicator', () => {
       ],
       { inbound: {}, outbound: {}, healthAnnotations: {} },
       { rateInterval: 300, hasSidecar: true, hasAmbient: false },
-      { status: 'Not Ready' }
+      { status: 'Healthy' }
     );
 
     const { container } = render(<HealthIndicator id="svc" health={health} />);
     const html = container.innerHTML;
-    expect(html).toContain(getIconHtml(createIcon(NOT_READY)));
+    expect(html).toContain(getIconHtml(createIcon(HEALTHY)));
   });
 
   it('renders error rate failure', () => {

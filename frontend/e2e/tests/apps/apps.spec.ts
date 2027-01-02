@@ -1,7 +1,7 @@
 import { test } from '../../fixtures/kialiFixtures';
 import { ensureDemoApp } from '../../utils/demoApps';
 import { selectNamespace } from '../../utils/namespace';
-import { waitForAppHealthStatus } from '../../utils/health';
+import { waitForAppHealthStatus, waitForScaledToZeroHealth } from '../../utils/health';
 import { core1, core1AndOffline } from '../../utils/suite-tags';
 
 test.describe('Apps list', () => {
@@ -67,21 +67,17 @@ test.describe('Apps list', () => {
   );
 });
 
-test.describe('Apps list idle health', () => {
+test.describe('Apps list scale-to-zero health', () => {
   test.use({ demoToScaleDown: { app: 'sleep' } });
 
-  test(
-    'The idle status of a logical mesh application is reported in the list',
-    core1,
-    async ({ appsPage, page, request, scaledDownDeployment }) => {
-      const { namespace } = scaledDownDeployment;
-      await waitForAppHealthStatus(request, namespace, 'sleep', 'Not Ready');
-      await appsPage.openList();
-      await selectNamespace(page, namespace);
-      await appsPage.expectApplicationListedAs(namespace, 'sleep', 'idle');
-      await appsPage.expectApplicationHealthStatus(namespace, 'sleep', 'Not Ready');
-    }
-  );
+  test('a scaled-to-zero application is healthy', core1, async ({ appsPage, page, request, scaledDownDeployment }) => {
+    const { namespace } = scaledDownDeployment;
+    await waitForScaledToZeroHealth(request, namespace, 'apps', 'sleep');
+    await appsPage.openList();
+    await selectNamespace(page, namespace);
+    await appsPage.expectApplicationListedAs(namespace, 'sleep', 'healthy');
+    await appsPage.expectApplicationHealthStatus(namespace, 'sleep', 'Scaled to 0');
+  });
 });
 
 test.describe('Apps list health statuses', () => {

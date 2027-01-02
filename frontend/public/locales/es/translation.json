@@ -1148,6 +1148,7 @@
   "Running {{name}}…": "Running {{name}}…",
   "Runtimes": "Entornos de ejecución",
   "Save": "Guardar",
+  "Scaled to 0": "Escalado a 0",
   "Scheme value...": "Valor de esquema...",
   "Secret Name: {{secretName}}": "Nombre del secreto: {{secretName}}",
   "Security": "Seguridad",

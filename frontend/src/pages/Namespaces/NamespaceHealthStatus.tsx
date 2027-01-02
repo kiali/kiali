@@ -1,21 +1,13 @@
 import * as React from 'react';
-import {
-  DEGRADED,
-  FAILURE,
-  HEALTHY,
-  HealthStatusId,
-  NA,
-  NOT_READY,
-  Status,
-  statusFromString
-} from '../../types/Health';
-import { NamespaceStatus } from '../../types/NamespaceInfo';
+import type { HealthStatusId, Status } from '../../types/Health';
+import { DEGRADED, FAILURE, HEALTHY, NA, statusFromString } from '../../types/Health';
+import type { NamespaceStatus } from '../../types/NamespaceInfo';
 import { useKialiTranslation } from 'utils/I18nUtils';
 import { createIcon } from '../../config/KialiIcon';
-import { KialiAppState } from '../../store/Store';
+import type { KialiAppState } from '../../store/Store';
 import { connect } from 'react-redux';
 import { durationSelector, refreshIntervalSelector } from '../../store/Selectors';
-import { DurationInSeconds, IntervalInMilliseconds } from '../../types/Common';
+import type { DurationInSeconds, IntervalInMilliseconds } from '../../types/Common';
 import { pluralize, Popover, PopoverPosition } from '@patternfly/react-core';
 import { namespaceNaIconStyle, statusIconStyle, statusTextStyle } from './NamespaceStyle';
 import { naTextStyle } from 'styles/HealthStyle';
@@ -52,27 +44,13 @@ type Props = ReduxProps & {
 type UnhealthyCounts = {
   degraded: number;
   failure: number;
-  notReady: number;
 };
 
 const NamespaceHealthStatusComponent: React.FC<Props> = (props: Props) => {
   const { t } = useKialiTranslation();
   const healthFilterParam = camelCase(healthFilter.category);
 
-  // Count total unhealthy components (errors + warnings + not ready)
-  const getUnhealthyCount = (): number => {
-    let count = 0;
-    [props.statusApp, props.statusService, props.statusWorkload].forEach(status => {
-      if (status) {
-        count += (status.inError?.length ?? 0) + (status.inWarning?.length ?? 0) + (status.inNotReady?.length ?? 0);
-      }
-    });
-    return count;
-  };
-
   const worstStatus = statusFromString(props.worstStatus);
-
-  const unhealthyCount = getUnhealthyCount();
   const isHealthy = worstStatus === HEALTHY;
   const isNA = worstStatus === NA;
 
@@ -92,25 +70,23 @@ const NamespaceHealthStatusComponent: React.FC<Props> = (props: Props) => {
 
   const statusCounts = (status?: NamespaceStatus | null): UnhealthyCounts => ({
     degraded: status?.inWarning?.length ?? 0,
-    failure: status?.inError?.length ?? 0,
-    notReady: status?.inNotReady?.length ?? 0
+    failure: status?.inError?.length ?? 0
   });
 
   const appCounts = statusCounts(props.statusApp);
   const serviceCounts = statusCounts(props.statusService);
   const workloadCounts = statusCounts(props.statusWorkload);
+  const unhealthyCount = [appCounts, serviceCounts, workloadCounts].reduce(
+    (total, { failure, degraded }) => total + failure + degraded,
+    0
+  );
 
-  const unhealthyHealthIds: HealthStatusId[] = [
-    FAILURE.id as HealthStatusId,
-    DEGRADED.id as HealthStatusId,
-    NOT_READY.id as HealthStatusId
-  ];
+  const unhealthyHealthIds: HealthStatusId[] = [FAILURE.id as HealthStatusId, DEGRADED.id as HealthStatusId];
 
   const renderResourceHealthSummary = (counts: UnhealthyCounts): React.ReactNode => {
     const cols: Array<{ count: number; status: Status }> = [
       { count: counts.failure, status: FAILURE },
-      { count: counts.degraded, status: DEGRADED },
-      { count: counts.notReady, status: NOT_READY }
+      { count: counts.degraded, status: DEGRADED }
     ];
 
     const items = cols.filter(c => c.count > 0);
@@ -139,7 +115,7 @@ const NamespaceHealthStatusComponent: React.FC<Props> = (props: Props) => {
   };
 
   const renderResourceRow = (targetPage: Paths, label: string, counts: UnhealthyCounts): React.ReactNode => {
-    const total = counts.failure + counts.degraded + counts.notReady;
+    const total = counts.failure + counts.degraded;
     if (total === 0) {
       return null;
     }
@@ -157,11 +133,6 @@ const NamespaceHealthStatusComponent: React.FC<Props> = (props: Props) => {
       </div>
     );
   };
-
-  const hasIssueDetails =
-    (appCounts.failure + appCounts.degraded + appCounts.notReady ||
-      serviceCounts.failure + serviceCounts.degraded + serviceCounts.notReady ||
-      workloadCounts.failure + workloadCounts.degraded + workloadCounts.notReady) > 0;
 
   const iconClassName = classes(statusIconStyle, isNA ? namespaceNaIconStyle : '');
   const inlineIconStyle: React.CSSProperties | undefined = props.inlineIssueCount
@@ -214,7 +185,7 @@ const NamespaceHealthStatusComponent: React.FC<Props> = (props: Props) => {
     <div style={{ textAlign: 'left' }}>
       <div style={rowStyle}>
         {worstStatus ? (
-          !isHealthy && !isNA && hasIssueDetails ? (
+          !isHealthy && !isNA && unhealthyCount > 0 ? (
             <Popover
               aria-label={t('Namespace health details')}
               position={PopoverPosition.right}
